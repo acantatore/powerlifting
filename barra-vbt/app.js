@@ -4,7 +4,7 @@ let lift='Sentadilla'
 ;['Sentadilla','Banca','Peso muerto'].forEach((n,i)=>{
  let b=document.createElement('button')
  b.innerHTML=icon(['M3 8h22M6 5v6m16-6v6M14 5a2 2 0 1 0-.1 0M10 8l-2 5 5 4-6 2-2 6m8-8 7 2 2 6M18 8l2 5-7 4','M2 19h23M5 19v6m17-6v6M4 15a2 2 0 1 0 .1 0M8 16h11l6 7M11 16V6M5 6h13M7 3v6m9-6v6','M19 7a2.5 2.5 0 1 0-.1 0M16 9l-8 5 5 4-2 7m5-16 1 11M3 20h22M6 17v6m16-6v6'][i])+n
- b.onclick=()=>{if(busy)return;lift=n;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length)calculate()}
+ b.onclick=()=>{if(busy)return;if(rearView&&n!=="Sentadilla")setView(false);lift=n;$("views").hidden=i!==0;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length)calculate()}
  if(!i)b.className='sel';$('tabs').append(b)
 })
 ;[['M3 7h15v14H3zM18 12l7-4v12l-7-4','Filmá de perfil','Cámara fija y disco completo a la vista.'],['M3 11V4h7m8 0h7v7M3 17v7h7m8 0h7v-7M14 8v12M8 14h12','Calibrá el disco','Marcá sus bordes y confirmá el diámetro.'],['M4 4v20h21M9 18v-5m6 5V7m6 11V10','Revisá la serie','Compará las subidas y exportá los datos.']].forEach(([d,a,b])=>$('tips').innerHTML+='<div class=row>'+icon(d)+'<div><b>'+a+'</b><small>'+b+'</small></div></div>')
@@ -21,6 +21,32 @@ cylinder(31,20,28,'url(#metal)','#494f45');cylinder(51,141,20,'url(#metal)','#22
 for(let j=56;j<190;j+=4)art+='<path stroke="#0c110b" opacity=".45" d="M'+j+' -20a12 20 0 0 0 0 40"/>'
 $('art').innerHTML=art+'</g><g stroke="'+lime+'" stroke-width="1.5"><circle cx="432" cy="80" r="26"/><path d="M422 80h20m-10-10v20M432 112v154" stroke-dasharray="4 5"/><path d="M80 82V245m-6-155 6-8 6 8m-12 147 6 8 6-8"/></g>'
 let busy=false,halt=false,marks=[],points=[],reps=[],all=[],url,example=false,start=0,scale,warning=''
+let rearView=false
+const viewName=()=>rearView?'¾ trasero':'Perfil'
+const requiredMarks=()=>rearView?3:2
+function setView(value){
+ if(busy||rearView===value)return
+ rearView=value
+ $('side').setAttribute('aria-pressed',String(!value))
+ $('rear').setAttribute('aria-pressed',String(value))
+ $('rearHelp').hidden=!value
+ $('tips').querySelector('b').textContent=value?'Filmá a ¾ trasero':'Filmá de perfil'
+ loadProfile()
+ if(!$('work').hidden&&v.readyState>=2){
+  if(example){loadVideo();return}
+  let t=points.length?start:v.currentTime
+  resetMarks();v.currentTime=t
+ }
+}
+$('side').onclick=()=>setView(false)
+$('rear').onclick=()=>setView(true)
+function paint(){
+ let w=canvas.width,h=canvas.height
+ if(example&&rearView){
+  ctx.fillStyle='#171c1e';ctx.fillRect(0,0,w,h)
+  ctx.drawImage(v,w*.15,0,w*.70,h)
+ }else ctx.drawImage(v,0,0,w,h)
+}
 const msg=t=>$('msg').textContent=t
 function loadVideo(f){
  if(busy)return
@@ -40,30 +66,46 @@ v.onloadeddata=()=>{
  canvas.width=Math.round(k*v.videoWidth);canvas.height=Math.round(k*v.videoHeight)
  $('seek').max=Math.max(0,v.duration-.01);$('work').hidden=false;$('drop').hidden=true;$('tips').hidden=true
  resetMarks()
- if(example){marks=[[320,16],[320,196]];draw();run()}
+ if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
 $('reset').onclick=()=>{v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];if(url)URL.revokeObjectURL(url)}
-function resetMarks(){marks=[];points=[];$('out').hidden=true;msg('Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){marks=[];points=[];$('out').hidden=true;msg(rearView?'Elegí el inicio y tocá el punto más alto de la cara del disco cercano.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
-function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,Math.hypot(c-a,d-b)/2]}
+function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
- ctx.drawImage(v,0,0,canvas.width,canvas.height)
+ paint()
  $('seek').value=v.currentTime;$('time').textContent=v.currentTime.toFixed(2)+' s'
- $('run').disabled=busy||marks.length!==2||!!points.length
+ $('run').disabled=busy||marks.length!==requiredMarks()||!!points.length
  if(!marks.length)return
  ctx.lineWidth=2;ctx.strokeStyle=lime;ctx.fillStyle=lime
  if(marks.length===1){ctx.beginPath();ctx.arc(...marks[0],5,0,7);ctx.fill();return}
  let [x,y,r]=center()
  if(!p&&points.length)p=points.reduce((a,b)=>Math.abs(a.t-v.currentTime)<Math.abs(b.t-v.currentTime)?a:b)
  if(p){x=p.x;y=p.y;ctx.beginPath();for(let a of points)if(a.t<=p.t)ctx.lineTo(a.x,a.y);ctx.stroke()}
- ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.stroke();ctx.beginPath();ctx.moveTo(x-10,y);ctx.lineTo(x+10,y);ctx.moveTo(x,y-10);ctx.lineTo(x,y+10);ctx.stroke()
+ ctx.beginPath();if(rearView){
+  if(marks.length===2){ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);ctx.moveTo(x-r,y);ctx.lineTo(x+r,y)}
+  else ctx.ellipse(x,y,Math.abs(marks[2][0]-center()[0]),r,0,0,Math.PI*2)
+ }else ctx.arc(x,y,r,0,7)
+ ctx.stroke();ctx.beginPath();ctx.moveTo(x-10,y);ctx.lineTo(x+10,y);ctx.moveTo(x,y-10);ctx.lineTo(x,y+10);ctx.stroke()
 }
 canvas.onclick=e=>{
  if(busy||points.length||v.seeking)return
  let b=canvas.getBoundingClientRect()
- if(marks.length===2)marks=[]
+ if(marks.length===requiredMarks())marks=[]
  marks.push([(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height])
  if(marks.length===2&&(center()[2]<16||marks[1][1]<=marks[0][1])){resetMarks();msg('Marcá de arriba hacia abajo. El disco debe medir al menos 32 píxeles.');return}
+ if(rearView&&marks.length>=2){
+  let [x,y,r]=center()
+  if(Math.abs(marks[0][0]-marks[1][0])>r*.35){resetMarks();msg('Alineá los puntos superior e inferior en vertical. Volvé a marcar arriba.');return}
+  if(marks.length===3){
+   let width=Math.abs(marks[2][0]-x)
+   if(width<Math.max(9,r*.3)||width>r*1.05||Math.abs(marks[2][1]-y)>r*.32){
+    marks.pop();msg('Tocá el borde lateral a media altura. Si el disco se ve muy angosto, filmá más de costado.');draw();return
+   }
+   msg('Verificá que el óvalo siga el contorno del disco y confirmá el diámetro real.')
+  }else msg('Tocá el borde izquierdo o derecho de la misma cara sobre la línea horizontal.')
+  draw();return
+ }
  msg(marks.length===1?'Ahora tocá el borde inferior del mismo disco.':'Verificá el círculo y el diámetro. Si hace falta, volvé a marcar.')
  draw()
 }
@@ -77,20 +119,25 @@ function seek(t){return new Promise((ok,fail)=>{
  v.addEventListener('seeked',done,{once:true});v.currentTime=t
 })}
 function lock(on){
- busy=on;for(let id of ['clear','reset','seek','back','next','diam'])$(id).disabled=on
+ busy=on;$('rear').disabled=$('side').disabled=on;for(let id of ['clear','reset','seek','back','next','diam'])$(id).disabled=on
  $('stop').hidden=!on;$('run').hidden=on
 }
 $('stop').onclick=()=>halt=true
 function frame(){
- ctx.drawImage(v,0,0,canvas.width,canvas.height)
+ paint()
  return ctx.getImageData(0,0,canvas.width,canvas.height).data
 }
 function tracker(data,x,y,r){
+ let rx=rearView?Math.abs(marks[2][0]-x):r
  let w=canvas.width,h=canvas.height,size=Math.max(6,Math.round(r*.36)),step=Math.ceil(size/11),offset=[],ref=[],mean=0
+ let halfWidth=size,halfHeight=size
+ if(rearView){halfWidth=Math.round(rx*.88);halfHeight=Math.round(r*.88)}
  function value(d,k){return (d[k]+2*d[k+1]+d[k+2])/4}
  x=Math.round(x);y=Math.round(y)
- if(x<size||y<size||x+size>=w||y+size>=h)throw Error('Elegí un centro alejado del borde.')
- for(let j=-size;j<=size;j+=step)for(let i=-size;i<=size;i+=step){
+ if(x<halfWidth||y<halfHeight||x+halfWidth>=w||y+halfHeight>=h)throw Error('Elegí un centro alejado del borde.')
+ let sx=rearView?Math.max(1,Math.round(halfWidth/12)):step,sy=rearView?Math.max(1,Math.round(halfHeight/12)):step
+ for(let j=-halfHeight;j<=halfHeight;j+=sy)for(let i=-halfWidth;i<=halfWidth;i+=sx){
+ if(rearView&&(i/halfWidth)**2+(j/halfHeight)**2>1)continue
  let k=4*(j*w+i);offset.push(k);let a=value(data,4*(y*w+x)+k);ref.push(a);mean+=a}
  mean/=ref.length
  let contrast=Math.sqrt(ref.reduce((s,a)=>s+(a-mean)**2,0)/ref.length)
@@ -99,7 +146,7 @@ function tracker(data,x,y,r){
  return d=>{
  let best=Infinity,bx=x,by=y,limit=Math.max(8,Math.ceil(r*.39)),stride=Math.max(1,Math.floor(limit/13))
  function test(a,b){
- if(a<size||b<size||a+size>=w||b+size>=h)return
+ if(a<halfWidth||b<halfHeight||a+halfWidth>=w||b+halfHeight>=h)return
  let k=4*(b*w+a),err=.045*Math.hypot(a-x-dx,b-y-dy)*ref.length
  for(let i=0;i<ref.length;i++){err+=Math.abs(value(d,k+offset[i])-ref[i]);if(err>=best)return}
  best=err;bx=a;by=b
@@ -113,7 +160,7 @@ function tracker(data,x,y,r){
  }
 }
 async function run(){
- if(busy||v.seeking||marks.length!==2)return
+ if(busy||v.seeking||marks.length!==requiredMarks())return
  if(!$('diam').value||!$('diam').checkValidity())return msg('Ingresá un diámetro de 5 a 100 cm.')
  let [x,y,r]=center();scale=+$('diam').value/200/r;start=v.currentTime
  let end=Math.min(start+90,v.duration-.01)
@@ -156,7 +203,7 @@ function detect(P,s,min){
 function calculate(){all=detect(points,scale,lift==='Banca'?.08:.14);reps=all.slice();render()}
 function fmt(x){return x.toFixed(2).replace('.',',')}
 function render(){
- $('out').hidden=false;$('title').textContent=lift+' · '+reps.length+' rep.'
+ $('out').hidden=false;$('title').textContent=lift+(rearView?' · ¾ trasero':'')+' · '+reps.length+' rep.'
  $('rows').replaceChildren()
  const m=metrics(reps,configValues());reps.forEach((r,i)=>{
  let row=$('rows').insertRow()

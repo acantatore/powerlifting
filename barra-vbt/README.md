@@ -1,6 +1,6 @@
 # BARRA VBT
 
-Aplicación web para analizar sentadilla, press de banca y peso muerto desde un video de perfil. Funciona con HTML, CSS y JavaScript sin dependencias externas.
+Aplicación web para analizar sentadilla, press de banca y peso muerto desde un video de perfil. Para sentadilla también admite tomas a ¾ trasero. Funciona con HTML, CSS y JavaScript sin dependencias externas.
 
 ## Ejecutar
 
@@ -18,6 +18,14 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 2. Elegí el ejercicio y configurá el objetivo de velocidad y el límite de pérdida.
 3. Cargá el video y buscá el cuadro previo a la primera repetición. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
 4. Analizá la serie y comprobá que la cruz siga el centro del disco. Excluí las detecciones incorrectas antes de guardar la serie o exportar el CSV.
+
+## Sentadilla a ¾ trasero
+
+Elegí **Sentadilla → ¾ trasero**. Filmá en diagonal desde atrás, de cualquiera de los dos lados, con la cámara fija y nivelada a media altura del recorrido. Evitá la vista totalmente posterior. Mantené visible la cara exterior del disco más cercano.
+
+Marcá el punto más alto y el más bajo de esa cara, y luego el borde izquierdo o derecho a media altura. El diámetro vertical da la escala y el tercer punto determina el ancho de la región elíptica de seguimiento. Revisá que el óvalo acompañe al disco durante toda la serie. El ejemplo simula el acortamiento horizontal del disco.
+
+La medición es una aproximación 2D con escala fija. Los cambios de distancia a la cámara, la inclinación y las oclusiones pueden afectar los resultados. El historial y los objetivos se separan por ángulo. El CSV incluye la columna Angulo.
 
 ## Mediciones y límites
 

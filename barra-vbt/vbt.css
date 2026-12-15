@@ -18,3 +18,7 @@
 #config details{border-top:1px solid var(--edge);padding-top:16px;margin-top:16px}
 #out th,#out td{white-space:nowrap;padding:10px 7px}#effort{align-items:end}
 @media(max-width:580px){#stats{grid-template-columns:1fr 1fr}#stats b{font-size:20px}#config{padding:14px}summary span{display:block;margin:5px 0 0 16px}.speed{grid-template-columns:21px 1fr 52px 56px;gap:5px;font-size:13px}}
+#views{margin:0 0 18px}#views b{font-size:14px;color:#c9cdd0;margin-right:5px}
+#views button{padding:9px 14px;font-size:14px}
+#views button[aria-pressed=true]{background:#253018;color:var(--lime);border-color:#94ba49}
+#rearHelp{display:flex;align-items:center;gap:14px;margin:12px 0}#rearHelp svg{width:58px;height:76px;flex:none;color:var(--lime)}
