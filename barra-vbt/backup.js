@@ -28,6 +28,8 @@
     }
     for (const k in data.entries) {
       if (typeof data.entries[k] !== 'string') return { ok: false, error: 'Entrada inválida: ' + k };
+      let p; try { p = JSON.parse(data.entries[k]); } catch (e) { p = null; }
+      if (p && typeof p === 'object' && !Array.isArray(p.entries)) return { ok: false, error: 'Perfil inválido: ' + k };
     }
     const keys = Object.keys(data.entries);
     const conflicts = keys.filter(k => localStorage.getItem(k) !== null);

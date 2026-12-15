@@ -73,6 +73,7 @@
     }
     if (res.conflict) res = VBT.importBackup(text, { force: true });
     setStatus(res.ok ? 'Respaldo restaurado' : 'Respaldo inválido: ' + (res.error || ''), res.ok ? 'ok' : 'bad');
+    if (res.ok && typeof loadProfile === 'function') loadProfile();
     restoreInput.value = '';
   });
 
@@ -96,8 +97,8 @@
 
         /* Ceder el control cuando la app está idle, para no cortar un análisis. */
         const release = () => {
-          const ctrl = navigator.serviceWorker.controller;
-          if (ctrl) ctrl.postMessage({ type: 'SKIP_WAITING' });
+          const w = reg.waiting || navigator.serviceWorker.controller;
+          if (w) w.postMessage({ type: 'SKIP_WAITING' });
         };
         if (updateBtn) updateBtn.addEventListener('click', release);
         document.addEventListener('visibilitychange', () => {

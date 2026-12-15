@@ -169,6 +169,16 @@ function fire(sw, type, ev) {
     assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
   });
 
+  await test('respaldo: perfil con entries no-array se rechaza sin escribir', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":{}}' } });
+    const res = sb.VBT.importBackup(text);
+    assert.equal(res.ok, false);
+    assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
+  });
+
   await test('respaldo: conflicto se reporta sin escribir; force sí escribe', () => {
     const ls = memLocalStorage();
     ls.setItem('barra.2.Sentadilla', 'viejo');
