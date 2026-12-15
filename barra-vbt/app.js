@@ -257,3 +257,5 @@ $('csv').onclick=()=>{
  let data=exportData()
  a.href=URL.createObjectURL(new Blob(['\ufeff'+data.join('\r\n')],{type:'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
+/* pwa.js lo usa para no activar una actualización durante un análisis. */
+window.BARRA_BUSY=()=>busy

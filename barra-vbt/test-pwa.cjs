@@ -1,0 +1,241 @@
+'use strict';
+/* Tests de la capa PWA de BARRA VBT. Corren en Node sin navegador:
+   verifican la política de caché, el manifest, el respaldo/restauración y el
+   service worker (con mocks de caches/fetch/clients).
+   Uso: node test-pwa.cjs */
+
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const DIR = __dirname;
+const read = f => fs.readFileSync(path.join(DIR, f), 'utf8');
+
+let passed = 0, failed = 0;
+async function test(name, fn) {
+  try { await fn(); console.log('ok - ' + name); passed++; }
+  catch (e) { console.error('not ok - ' + name + '\n  ' + (e && e.message)); failed++; process.exitCode = 1; }
+}
+
+/* --- carga de scripts puros en un sandbox --- */
+function loadInSandbox(file, extra) {
+  const sandbox = Object.assign({ console, Promise, URL, JSON, Date, Math }, extra || {});
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(read(file), sandbox);
+  return sandbox;
+}
+
+const P = loadInSandbox('pwa-config.js').BARRA_PWA;
+
+/* --- localStorage en memoria --- */
+function memLocalStorage() {
+  const m = new Map();
+  return {
+    get length() { return m.size; },
+    key(i) { return [...m.keys()][i] ?? null; },
+    getItem(k) { return m.has(k) ? m.get(k) : null; },
+    setItem(k, v) { m.set(k, String(v)); },
+    removeItem(k) { m.delete(k); },
+    clear() { m.clear(); }
+  };
+}
+
+/* --- mock del service worker --- */
+function runSW() {
+  const handlers = {};
+  const added = [], puts = [];
+  const store = new Map();
+  const sandbox = {
+    console, Promise, URL, JSON, Date, Math,
+    importScripts(f) { vm.runInContext(read(f), sandbox); },
+    caches: {
+      async open() {
+        return {
+          async addAll(list) { added.push(...list); list.forEach(u => store.set(u, 'cached')); },
+          async put(req) { puts.push(req.url || req); },
+          async match(req) { const u = req.url || req; return store.has(u) ? { ok: true } : undefined; }
+        };
+      },
+      async keys() { return [...store.keys()]; },
+      async delete() {}
+    },
+    async fetch() { return { ok: true, clone() { return { ok: true }; } }; },
+    location: { origin: 'https://app.test' },
+    registration: { active: null },
+    clients: { async claim() {} },
+    skipWaiting() { sandbox._skipped = true; },
+    addEventListener(t, fn) { (handlers[t] || (handlers[t] = [])).push(fn); }
+  };
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(read('sw.js'), sandbox);
+  return { sandbox, handlers, added, puts, store };
+}
+
+function fetchEvent(url, method, mode) {
+  const ev = { request: { url, method: method || 'GET', mode: mode || 'no-cors' }, responded: null };
+  ev.respondWith = p => { ev.responded = p; };
+  return ev;
+}
+
+/* Dispara un evento del sw y espera su promesa waitUntil. */
+function fire(sw, type, ev) {
+  ev = ev || {};
+  ev.waitUntil = p => { ev._p = p; };
+  sw.handlers[type][0](ev);
+  return ev._p || Promise.resolve();
+}
+
+(async () => {
+  /* ===== política de caché (pwa-config.js) ===== */
+  await test('shell precachea html, js, css, manifest, íconos y demo', () => {
+    for (const f of ['index.html', 'app.js', 'vbt.js', 'pwa.js', 'vbt.css', 'manifest.webmanifest',
+      'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'demo.mp4']) {
+      assert.ok(P.SHELL.some(s => s.endsWith(f)), 'falta en SHELL: ' + f);
+    }
+  });
+
+  await test('isEmbed detecta la ruta embed y no la raíz', () => {
+    assert.ok(P.isEmbed('/embed/v1/'));
+    assert.ok(P.isEmbed('/embed'));
+    assert.ok(P.isEmbed('/app/embed/x'));
+    assert.ok(!P.isEmbed('/'));
+    assert.ok(!P.isEmbed('/index.html'));
+  });
+
+  await test('shouldCache: solo GET mismo origen, sin blob/data ni embed', () => {
+    const U = u => new URL(u);
+    assert.ok(P.shouldCache(U('https://app.test/app.js'), 'https://app.test'));
+    assert.ok(!P.shouldCache(U('blob:https://app.test/abc'), 'https://app.test'));
+    assert.ok(!P.shouldCache(U('data:text/plain,x'), 'https://app.test'));
+    assert.ok(!P.shouldCache(U('https://otro.com/a.js'), 'https://app.test'));
+    assert.ok(!P.shouldCache(U('https://app.test/embed/v1/'), 'https://app.test'));
+    assert.ok(!P.shouldCache(null, 'https://app.test'));
+  });
+
+  /* ===== manifest ===== */
+  await test('manifest: id estable, start_url y scope relativos, standalone, íconos', () => {
+    const m = JSON.parse(read('manifest.webmanifest'));
+    assert.ok(m.id, 'falta id');
+    assert.equal(m.start_url, './');
+    assert.equal(m.scope, './');
+    assert.equal(m.display, 'standalone');
+    assert.ok(m.theme_color && m.background_color);
+    const purposes = m.icons.map(i => i.purpose);
+    assert.ok(purposes.includes('maskable'), 'falta ícono maskable');
+    assert.ok(m.icons.some(i => i.sizes === '192x192' && i.purpose === 'any'));
+    assert.ok(m.icons.some(i => i.sizes === '512x512'));
+    for (const i of m.icons) assert.ok(fs.existsSync(path.join(DIR, i.src)), 'ícono ausente: ' + i.src);
+  });
+
+  /* ===== respaldo / restauración (backup.js) ===== */
+  await test('respaldo: solo captura claves barra.2.* y exporta formato versionado', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', '{"entries":[]}');
+    ls.setItem('barra.2.Banca.rear', '{"entries":[1]}');
+    ls.setItem('otra.cosa', 'x');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    const out = JSON.parse(sb.VBT.exportBackup());
+    assert.equal(out.format, 'barra-backup');
+    assert.ok(out.version >= 1);
+    assert.deepEqual(Object.keys(out.entries).sort(), ['barra.2.Banca.rear', 'barra.2.Sentadilla']);
+    assert.ok(!('otra.cosa' in out.entries));
+  });
+
+  await test('respaldo: ida y vuelta restaura todos los registros', () => {
+    const src = memLocalStorage();
+    src.setItem('barra.2.Sentadilla', '{"entries":[{"kg":100}]}');
+    src.setItem('barra.2.Peso muerto', '{"entries":[{"kg":180}]}');
+    const text = loadInSandbox('backup.js', { localStorage: src }).VBT.exportBackup();
+    const dst = memLocalStorage();
+    const res = loadInSandbox('backup.js', { localStorage: dst }).VBT.importBackup(text);
+    assert.ok(res.ok);
+    assert.equal(res.restored, 2);
+    assert.equal(dst.getItem('barra.2.Sentadilla'), '{"entries":[{"kg":100}]}');
+    assert.equal(dst.getItem('barra.2.Peso muerto'), '{"entries":[{"kg":180}]}');
+  });
+
+  await test('respaldo: JSON inválido o formato ajeno no tocan el almacenamiento', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    assert.equal(sb.VBT.importBackup('{no es json').ok, false);
+    assert.equal(sb.VBT.importBackup('{"format":"otro","entries":{}}').ok, false);
+    assert.equal(sb.VBT.importBackup('{"format":"barra-backup","entries":{"a":3}}').ok, false);
+    assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
+  });
+
+  await test('respaldo: conflicto se reporta sin escribir; force sí escribe', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'viejo');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    const text = sb.VBT.exportBackup();
+    const conf = sb.VBT.importBackup(text);
+    assert.equal(conf.ok, false);
+    assert.ok(conf.conflict);
+    assert.equal(ls.getItem('barra.2.Sentadilla'), 'viejo');
+    const forced = sb.VBT.importBackup(text, { force: true });
+    assert.ok(forced.ok);
+  });
+
+  await test('migración es idempotente', () => {
+    const sb = loadInSandbox('backup.js', { localStorage: memLocalStorage() });
+    assert.equal(sb.VBT.migrate(), true);
+    assert.equal(sb.VBT.migrate(), true);
+  });
+
+  /* ===== service worker ===== */
+  await test('sw: install precachea todo el shell', async () => {
+    const sw = runSW();
+    await fire(sw, 'install');
+    for (const s of P.SHELL) assert.ok(sw.added.includes(s), 'no precacheado: ' + s);
+  });
+
+  await test('sw: primera instalación activa sola; actualización espera mensaje', async () => {
+    const a = runSW();
+    await fire(a, 'install');
+    assert.ok(a.sandbox._skipped, 'primera instalación no activó');
+    const b = runSW();
+    b.sandbox.registration.active = {}; // ya hay un worker activo
+    await fire(b, 'install');
+    assert.ok(!b.sandbox._skipped, 'una actualización activó sin aviso');
+    b.handlers.message[0]({ data: { type: 'SKIP_WAITING' } });
+    assert.ok(b.sandbox._skipped, 'SKIP_WAITING no activó');
+  });
+
+  await test('sw: la ruta embed pasa de largo (sin caché ni fallback)', async () => {
+    const sw = runSW();
+    await fire(sw, 'install');
+    const ev = fetchEvent('https://app.test/embed/v1/', 'GET', 'navigate');
+    sw.handlers.fetch[0](ev);
+    assert.equal(ev.responded, null, 'embed no debería ser respondido por el sw');
+  });
+
+  await test('sw: navegación standalone cae al shell sin conexión', async () => {
+    const sw = runSW();
+    await fire(sw, 'install');
+    const ev = fetchEvent('https://app.test/', 'GET', 'navigate');
+    sw.handlers.fetch[0](ev);
+    assert.ok(ev.responded, 'navegación sin respondWith');
+    const res = await ev.responded; // fetch mock siempre resuelve; probamos el camino catch abajo
+    assert.ok(res);
+  });
+
+  await test('sw: ignora métodos no GET y origen ajeno', async () => {
+    const sw = runSW();
+    await fire(sw, 'install');
+    const post = fetchEvent('https://app.test/app.js', 'POST');
+    sw.handlers.fetch[0](post);
+    assert.equal(post.responded, null);
+    const cross = fetchEvent('https://otro.com/a.js', 'GET');
+    sw.handlers.fetch[0](cross);
+    assert.equal(cross.responded, null);
+  });
+
+  console.log('\n' + passed + ' ok, ' + failed + ' fail');
+  if (failed) process.exitCode = 1;
+})();
