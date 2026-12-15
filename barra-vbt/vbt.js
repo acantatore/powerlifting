@@ -1,0 +1,109 @@
+function metrics(rs,c){
+ let best=0,loss=[],mean=0,peak=0,hit=0,first=null
+ rs.forEach((r,i)=>{
+  best=Math.max(best,r.mean);peak=Math.max(peak,r.peak);mean+=r.mean
+  let vl=(1-r.mean/best)*100
+  loss.push(vl)
+  if(c.goal&&r.mean>=c.goal)hit++
+  if(c.limit&&first===null&&vl+1e-8>=c.limit)first=i+1
+ })
+ return {...c,best,peak,mean:mean/(rs.length||1),loss,hit,first,n:rs.length,volume:c.kg*rs.length,intensity:c.rm?100*c.kg/c.rm:null}
+}
+function model(data,v){
+ let map=new Map()
+ for(let {kg,best} of data)map.set(kg,Math.max(best,map.get(kg)||0))
+ let pairs=[...map],n=pairs.length
+ if(n<3)return {n}
+ let x=0,y=0,xx=0,xy=0,yy=0
+ for(let [a,b] of pairs){x+=a/n;y+=b/n}
+ for(let [a,b] of pairs){xx+=(a-x)**2;xy+=(a-x)*(b-y);yy+=(b-y)**2}
+ let slope=xy/xx,intercept=y-x*slope
+ if(!(slope<0))return {n,invalid:true}
+ let r2=xy*xy/(xx*yy),max=Math.max(...map.keys()),min=Math.min(...map.keys())
+ let estimate=v?(v-intercept)/slope:null
+ return {n,slope,intercept,r2,max,min,estimate:v&&r2>=.8&&estimate>=max&&estimate<=max*1.5&&min<=.85*max?estimate:null}
+}
+const num=id=>$(id).value&&$(id).checkValidity()?Number($(id).value):null
+const configValues=()=>Object.fromEntries(['goal','limit','kg','rm','rpe','mvt'].map(k=>[k,num(k)]))
+let entries=[]
+const key=()=>'barra.2.'+lift
+function persist(){
+ const {goal,limit,rm,mvt}=configValues()
+ try{localStorage.setItem(key(),JSON.stringify({entries,goal,limit,rm,mvt}));return true}
+ catch{$('notice').textContent='No hay almacenamiento local disponible. Descargá el CSV antes de salir.';return false}
+}
+function loadProfile(){
+ let d={goal:.42,limit:20}
+ try{d=JSON.parse(localStorage.getItem(key()))||d}catch{}
+ entries=d.entries||[]
+ for(let id of ['goal','limit','rm','mvt'])$(id).value=d[id]??''
+ $('saved').textContent=''
+ profile()
+}
+function profile(){
+ let {goal,limit,mvt}=configValues()
+ $('badge').textContent=lift+' · '+(goal?fmt(goal)+' m/s':'Sin objetivo')+' · '+(limit?limit+' % de pérdida':'Sin límite')
+ for(let b of $('targets').children)b.classList.toggle('sel',+b.value===goal)
+ let fit=model(entries,mvt)
+ let result=fit.n<3?'Faltan '+(3-fit.n)+' cargas distintas para calcular tu perfil.':fit.invalid?'La velocidad no disminuye con la carga. Revisá los registros.':
+ 'Ajuste R² '+fmt(fit.r2)+' · '+fit.n+' cargas · '+fmt(fit.slope*10)+' m/s por cada 10 kg adicionales.'+
+ (fit.estimate?' <strong>1RM estimado ≈ '+Math.round(fit.estimate)+' kg</strong>':!mvt?' Ingresá tu velocidad personal a 1RM para estimarlo.':' Estimación omitida. Se exige R² ≥ 0,80, un rango de al menos 15 % de la carga mayor y una estimación entre 100 % y 150 % de esa carga.')
+ $('fit').innerHTML=result
+ $('history').replaceChildren()
+ entries.forEach((e,i)=>{
+ let div=document.createElement('div');div.className='row wrap'
+ div.textContent=e.date+' · '+e.kg+' kg · '+fmt(e.best)+' m/s'+(e.n?' · '+e.n+' rep. · pérdida '+fmt(e.loss)+' %':'')+(e.rpe?' · RPE '+e.rpe:'')
+ let b=document.createElement('button');b.textContent='Quitar'
+ b.onclick=()=>{entries.splice(i,1);persist();profile();$('saved').textContent=''}
+ div.append(b);$('history').prepend(div)
+ })
+}
+for(let v of [.32,.42,.51,.59]){
+ let b=document.createElement('button');b.textContent=fmt(v)+' m/s';b.value=v
+ b.onclick=()=>{$('goal').value=v;refresh()};$('targets').append(b)
+}
+function refresh(){persist();profile();if(points.length&&!busy)render()}
+for(let id of ['goal','limit','rm','mvt','kg'])$(id).oninput=refresh
+$('edit').onclick=()=>{$('config').open=true;$('config').scrollIntoView({behavior:'smooth'})}
+function save(e){
+ entries.push({...e,date:new Date().toLocaleDateString('es-AR')})
+ let ok=persist();profile();return ok
+}
+$('add').onclick=()=>{
+ if(!num('mass')||!num('speed')){$('notice').textContent='Completá la carga y la velocidad media con valores válidos.';return}
+ $('notice').textContent='';save({kg:num('mass'),best:num('speed')});$('mass').value=$('speed').value=''
+}
+$('saveSet').onclick=()=>{
+ let m=metrics(reps,configValues())
+ if(!m.kg||!m.n||example||warning)return
+ if(!$('rpe').reportValidity())return
+ if(save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe})){
+ $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+ }
+}
+function extra(m,i){
+ let v=reps[i].mean
+ return [fmt(m.loss[i]),m.goal?fmt(v-m.goal):'—',m.kg?Math.round(m.kg*9.81*v):'—']
+}
+function showMetrics(m){
+ $('stats').replaceChildren();$('bars').replaceChildren()
+ $('saveSet').disabled=!!(example||warning||!m.kg||!m.n)
+ $('saved').textContent=example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':''
+ if(!m.n){$('summary').textContent='Sin repeticiones';return}
+ let list=[['Mejor media',fmt(m.best)+' m/s'],['Media de la serie',fmt(m.mean)+' m/s'],['Pico máximo',fmt(m.peak)+' m/s'],['Pérdida final',m.n>1?fmt(m.loss.at(-1))+' %':'—']]
+ if(m.kg)list.push(['Volumen',+m.volume.toFixed(2)+' kg'],['Potencia media¹',Math.round(m.kg*9.81*m.mean)+' W'])
+ if(m.intensity)list.push(['Carga / 1RM',fmt(m.intensity)+' %'])
+ $('stats').innerHTML=list.map(([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>').join('')
+ let max=Math.max(m.best,m.goal||0)*1.05
+ reps.forEach((r,i)=>{
+ let el=document.createElement('div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
+ el.innerHTML='<b>'+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',',')+' %</span>'
+ $('bars').append(el)
+ })
+ $('summary').textContent=(m.goal?m.hit+' de '+m.n+' alcanzaron '+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?'Límite del '+m.limit+' % alcanzado en la repetición '+m.first+'.':'No alcanzaste el límite del '+m.limit+' %.'):'')
+}
+function exportData(){
+ let m=metrics(reps,configValues())
+ return ['Ejercicio;Carga_kg;Diametro_cm;Rep;Media_m_s;Perdida_pct;Delta_objetivo_m_s;Potencia_gravedad_W;Pico_m_s;Recorrido_cm;Duracion_s;Inicio_s;Objetivo_m_s;Limite_pct;Primera_rep_limite;Media_serie_m_s;Volumen_kg;1RM_real_kg;Intensidad_pct;RPE;Estado',...reps.map((r,i)=>[lift,m.kg,Number($('diam').value),i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t),m.goal,m.limit,m.first,fmt(m.mean),m.volume||null,m.rm,m.intensity?fmt(m.intensity):null,m.rpe,example?'Simulado':warning?'Parcial':'Completo'].map(x=>x==null||x==='—'?'':String(x).replace('.',',')).join(';'))]
+}
+loadProfile()
