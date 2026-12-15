@@ -1,1 +1,44 @@
 # powerlifting
+
+Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, una aplicación web que mide la velocidad de la barra en sentadilla, press de banca y peso muerto a partir de un video. No se instala nada, no tiene dependencias externas y el video se procesa por completo en el dispositivo.
+
+## BARRA VBT
+
+Analiza cada serie desde un video de perfil y, en sentadilla, también desde ¾ trasero. Sigue el centro del disco por comparación de plantillas y usa el diámetro real del disco como escala para pasar de píxeles a metros. Por repetición calcula:
+
+- Velocidad media de subida y pico (ventana de 0,1 s).
+- Pérdida de velocidad respecto de la mejor repetición hasta ese punto.
+- Recorrido, duración, volumen y potencia media contra gravedad.
+- Intensidad respecto del 1RM cuando lo cargás.
+
+Además arma un **perfil carga-velocidad** con ajuste lineal (requiere al menos tres cargas distintas y R² ≥ 0,80) y estima el 1RM extrapolando hasta tu velocidad personal a 1RM. Permite fijar un objetivo de velocidad y un límite de pérdida por ejercicio, guarda el historial y los perfiles en el navegador separados por ejercicio y ángulo, y exporta todo a CSV.
+
+### Ejecutar
+
+Con Python 3 instalado, desde la raíz del repositorio:
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1 --directory barra-vbt
+```
+
+En Windows también podés usar `py` en lugar de `python`. Abrí <http://127.0.0.1:8000/> y tocá **Ver ejemplo** para probar con el video simulado (dos subidas de 50 cm en 1 y 1,4 segundos, que deberían dar velocidades medias cercanas a 0,50 y 0,36 m/s).
+
+### Probar
+
+Con Node.js y FFmpeg instalados, desde `barra-vbt/`:
+
+```sh
+node test.cjs
+```
+
+Verifica el seguimiento y el filtro de salida del rack contra el video de ejemplo, en ambas vistas.
+
+## Estructura del repositorio
+
+- `barra-vbt/` — la aplicación completa.
+  - `index.html`, `app.js`, `vbt.js`, `vbt.css` — interfaz, seguimiento y análisis.
+  - `test.cjs` — prueba con el video simulado.
+  - `demo.mp4` — video de ejemplo.
+  - `README.md` — guía detallada de uso, calibración, ¾ trasero y mediciones.
+
+La documentación completa de uso, filmación, calibración y mediciones está en [barra-vbt/README.md](barra-vbt/README.md).
