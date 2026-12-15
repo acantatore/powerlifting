@@ -69,7 +69,7 @@ v.onloadeddata=()=>{
  if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
 $('reset').onclick=()=>{v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];if(url)URL.revokeObjectURL(url)}
-function resetMarks(){marks=[];points=[];$('out').hidden=true;msg(rearView?'Elegí el inicio y tocá el punto más alto de la cara del disco cercano.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){marks=[];points=[];$('out').hidden=true;msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
@@ -96,7 +96,7 @@ canvas.onclick=e=>{
  if(marks.length===2&&(center()[2]<16||marks[1][1]<=marks[0][1])){resetMarks();msg('Marcá de arriba hacia abajo. El disco debe medir al menos 32 píxeles.');return}
  if(rearView&&marks.length>=2){
   let [x,y,r]=center()
-  if(Math.abs(marks[0][0]-marks[1][0])>r*.35){resetMarks();msg('Alineá los puntos superior e inferior en vertical. Volvé a marcar arriba.');return}
+  if(Math.abs(marks[0][0]-marks[1][0])>r*.72){resetMarks();msg('Alineá los puntos superior e inferior en vertical. Volvé a marcar arriba.');return}
   if(marks.length===3){
    let width=Math.abs(marks[2][0]-x)
    if(width<Math.max(9,r*.3)||width>r*1.05||Math.abs(marks[2][1]-y)>r*.32){
@@ -143,19 +143,38 @@ function tracker(data,x,y,r){
  let contrast=Math.sqrt(ref.reduce((s,a)=>s+(a-mean)**2,0)/ref.length)
  if(contrast<7)throw Error('Falta contraste en el centro. Probá con mejor luz o una marca visible en el extremo de la barra.')
  let dx=0,dy=0
+ // Keep a separate reference for each part of the descent.
+ const samples=new Map(), originY=y, bin=Math.max(6,Math.round(r*.19))
+ const level=b=>Math.round((b-originY)/bin)
+ samples.set(0,ref.slice())
+ let previous=ref.slice(),lost=0
  return d=>{
  let best=Infinity,bx=x,by=y,limit=Math.max(8,Math.ceil(r*.39)),stride=Math.max(1,Math.floor(limit/13))
+ const anchor=samples.get(level(y+dy))
  function test(a,b){
  if(a<halfWidth||b<halfHeight||a+halfWidth>=w||b+halfHeight>=h)return
  let k=4*(b*w+a),err=.045*Math.hypot(a-x-dx,b-y-dy)*ref.length
- for(let i=0;i<ref.length;i++){err+=Math.abs(value(d,k+offset[i])-ref[i]);if(err>=best)return}
+ for(let i=0;i<ref.length;i++){
+   let v=value(d,k+offset[i])
+   err+=rearView?Math.abs(v-previous[i])*.65+Math.abs(v-(anchor||previous)[i])*.35:Math.abs(v-ref[i])
+   if(err>=best)return
+ }
  best=err;bx=a;by=b
  }
  test(x,y)
  for(let j=-limit;j<=limit;j+=stride)for(let i=-limit;i<=limit;i+=stride)test(x+i,y+j)
  let u=bx,z=by
  for(let j=-stride;j<=stride;j++)for(let i=-stride;i<=stride;i++)test(u+i,z+j)
- if(best/ref.length>Math.max(16,contrast*.74))throw Error('Se perdió el centro del disco. Revisá la trayectoria y recalibrá antes de continuar.')
+ if(rearView){
+  const patch=offset.map(j=>value(d,4*(by*w+bx)+j))
+  const avg=patch.reduce((s,a)=>s+a,0)/patch.length
+  const sd=Math.sqrt(patch.reduce((s,a)=>s+(a-avg)**2,0)/patch.length)
+  const poor=sd<Math.max(5,contrast*.2)||best/ref.length>Math.max(14,contrast*.65)
+  lost=poor?lost+1:0
+  if(!poor&&!samples.has(level(by)))samples.set(level(by),patch)
+  previous=patch
+ }
+ if(rearView?lost>=3||best/ref.length>Math.max(25,contrast):best/ref.length>Math.max(16,contrast*.74))throw Error('Se perdió el centro del disco. Revisá la trayectoria y recalibrá antes de continuar.')
  dx=bx-x;dy=by-y;x=bx;y=by;return {x,y}
  }
 }
@@ -181,18 +200,29 @@ async function run(){
 }
 $('run').onclick=run
 $('diam').onchange=()=>{if(points.length&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
-function detect(P,s,min){
+function detect(P,s,min,requireDescent=false){
  const H=P.map(p=>(P[0].y-p.y)*s),A=H.map((a,i)=>(2*a+(H[i-1]??a)+(H[i+1]??a))/4)
- let bottom=0,top=0,result=[]
+ let bottom=0,top=0,result=[],lastTop=0
  function finish(){
  if(A[top]-A[bottom]<min)return
+ if(requireDescent){
+  let high=A[lastTop]
+  for(let k=lastTop;k<=bottom;k++)high=Math.max(high,A[k])
+  if(high-A[bottom]<Math.max(.08,.45*(A[top]-A[bottom])))return
+ }
  let a=bottom,b=top
  while(a+1<b&&A[a+1]-A[bottom]<.0015)a++
  while(b-1>a&&A[top]-A[b-1]<.0015)b--
+ // Ignore small rebounds at lockout and subsequent sway.
+ if(requireDescent){
+  for(let k=a+1;k<b;k++){
+   if(A[top]-A[k]<.02&&A[k]>=A[k-1]&&A[k]>=A[k+1]){b=k;break}
+  }
+ }
  let duration=P[b].t-P[a].t,dist=A[b]-A[a],peak=0
  if(duration<.16||dist/duration>3)return
  for(let i=a;i<=b-3;i++)peak=Math.max(peak,(A[i+3]-A[i])/(P[i+3].t-P[i].t))
- result.push({a,b,mean:dist/duration,peak,dist,duration,t:P[a].t})
+ lastTop=top;result.push({a,b,mean:dist/duration,peak,dist,duration,t:P[a].t})
  }
  for(let i=1;i<A.length;i++){
  if(A[i]>A[top])top=i
@@ -200,7 +230,7 @@ function detect(P,s,min){
  }
  finish();return result
 }
-function calculate(){all=detect(points,scale,lift==='Banca'?.08:.14);reps=all.slice();render()}
+function calculate(){all=detect(points,scale,lift==='Banca'?.08:.14,rearView);reps=all.slice();render()}
 function fmt(x){return x.toFixed(2).replace('.',',')}
 function render(){
  $('out').hidden=false;$('title').textContent=lift+(rearView?' · ¾ trasero':'')+' · '+reps.length+' rep.'

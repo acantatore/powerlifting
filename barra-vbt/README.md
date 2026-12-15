@@ -21,9 +21,11 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 
 ## Sentadilla a ¾ trasero
 
-Elegí **Sentadilla → ¾ trasero**. Filmá en diagonal desde atrás, de cualquiera de los dos lados, con la cámara fija y nivelada a media altura del recorrido. Evitá la vista totalmente posterior. Mantené visible la cara exterior del disco más cercano.
+Elegí **Sentadilla → ¾ trasero**. Filmá en diagonal desde atrás, de cualquiera de los dos lados, con la cámara fija y nivelada a media altura del recorrido. Evitá la vista totalmente posterior. Calibrá cuando ya saliste del rack, justo antes de bajar. Usá un disco grande de diámetro conocido, incluso si tiene otro más chico delante.
 
 Marcá el punto más alto y el más bajo de esa cara, y luego el borde izquierdo o derecho a media altura. El diámetro vertical da la escala y el tercer punto determina el ancho de la región elíptica de seguimiento. Revisá que el óvalo acompañe al disco durante toda la serie. El ejemplo simula el acortamiento horizontal del disco.
+
+El seguimiento combina la imagen anterior con referencias tomadas a distintas alturas. Para excluir la salida del rack se requiere una bajada previa. El análisis busca el primer máximo local cercano al bloqueo para excluir pequeños rebotes.
 
 La medición es una aproximación 2D con escala fija. Los cambios de distancia a la cámara, la inclinación y las oclusiones pueden afectar los resultados. El historial y los objetivos se separan por ángulo. El CSV incluye la columna Angulo.
 
@@ -34,3 +36,7 @@ La app analiza hasta 90 segundos a 30 muestras por segundo. Calcula la velocidad
 El perfil usa la mejor velocidad por carga. El 1RM estimado requiere al menos tres cargas distintas, un ajuste lineal suficiente y la velocidad personal a 1RM. Es una estimación orientativa. El seguimiento aún no se validó contra un encoder en levantamientos reales.
 
 El video se procesa en el dispositivo. Los perfiles y el historial se guardan en el navegador para cada origen. Al ejecutar la app localmente, el historial de la versión alojada queda separado.
+
+## Pruebas
+
+Ejecutá `node test.cjs` con Node.js y FFmpeg instalados para comprobar ambas vistas con el video simulado y verificar el filtro de salida del rack.
