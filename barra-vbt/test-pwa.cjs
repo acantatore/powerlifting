@@ -18,6 +18,25 @@ async function test(name, fn) {
   catch (e) { console.error('not ok - ' + name + '\n  ' + (e && e.message)); failed++; process.exitCode = 1; }
 }
 
+/* --- localStorage con cuota real (lanza al excederse) --- */
+function quotaStore(quota) {
+  const m = new Map();
+  return {
+    get length() { return m.size; },
+    key(i) { return [...m.keys()][i] ?? null; },
+    getItem(k) { return m.has(k) ? m.get(k) : null; },
+    setItem(k, v) {
+      v = String(v);
+      let t = 0;
+      for (const [kk, vv] of m) if (kk !== k) t += vv.length;
+      if (t + v.length > quota) throw new Error('QuotaExceededError');
+      m.set(k, v);
+    },
+    removeItem(k) { m.delete(k); },
+    clear() { m.clear(); }
+  };
+}
+
 /* --- mock de DOM/ventana para pwa.js --- */
 function pwaMock() {
   const events = { window: {}, document: {} };
@@ -295,6 +314,22 @@ function fire(sw, type, ev) {
     assert.equal(ls.getItem('barra.2.B'), 'origB');
     /* la tercera clave, no incluida en el respaldo, no debe tocarse */
     assert.equal(ls.getItem('barra.2.C'), 'origC');
+  });
+
+  await test('respaldo: rollback en orden inverso no rebasa la cuota al revertir', () => {
+    const ls = quotaStore(193);
+    ls.setItem('barra.2.A', 'a'.repeat(123));
+    ls.setItem('barra.2.B', 'b'.repeat(35));
+    ls.setItem('barra.2.C', 'c'.repeat(35));
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: {
+      'barra.2.A': 'x'.repeat(35), 'barra.2.B': 'y'.repeat(123), 'barra.2.C': 'z'.repeat(123) } });
+    const res = sb.VBT.importBackup(text, { force: true });
+    assert.equal(res.ok, false);
+    /* los tres originales intactos tras el rollback inverso */
+    assert.equal(ls.getItem('barra.2.A'), 'a'.repeat(123));
+    assert.equal(ls.getItem('barra.2.B'), 'b'.repeat(35));
+    assert.equal(ls.getItem('barra.2.C'), 'c'.repeat(35));
   });
 
   await test('pwa: la primera adquisición de control refresca el estado sin recargar', async () => {

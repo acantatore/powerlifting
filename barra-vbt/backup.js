@@ -45,7 +45,12 @@
     try {
       for (const k of keys) { localStorage.setItem(k, data.entries[k]); written.push(k); }
     } catch (e) {
-      for (const k of written) { if (prev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, prev[k]); }
+      /* deshacer en orden inverso: liberar espacio antes de reescribir las
+         claves anteriores, para no rebasar la cuota al revertir. */
+      for (let i = written.length - 1; i >= 0; i--) {
+        const k = written[i];
+        try { if (prev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, prev[k]); } catch (e2) { /* mejor esfuerzo */ }
+      }
       return { ok: false, error: 'No se pudo escribir el respaldo' };
     }
     return { ok: true, restored: keys.length };
