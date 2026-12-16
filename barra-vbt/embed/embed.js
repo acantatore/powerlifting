@@ -6,7 +6,8 @@
 (function () {
   'use strict';
   const cfg = self.BARRA_EMBED_CONFIG || {};
-  const allowed = Array.isArray(cfg.allowedOrigins) ? cfg.allowedOrigins : [];
+  /* Origen opaco ('null'/'') nunca es un origen permitido real: se filtra. */
+  const allowed = (Array.isArray(cfg.allowedOrigins) ? cfg.allowedOrigins : []).filter(o => o && o !== 'null');
   const frame = self.BARRA_EMBED.createFrame({ allowedOrigins: allowed, send: msg => send(msg) });
   const $ = id => document.getElementById(id);
   const liftSel = $('e-lift'), viewSel = $('e-view');
@@ -129,9 +130,9 @@
   /* Mensaje del host: ventana real + origen exacto + instancia negociada. */
   window.addEventListener('message', ev => {
     if (!handshake) {
-      /* padre real + origen permitido y no opaco; todo lo demás se descarta */
+      /* padre real + origen permitido, no opaco (''/'null'); resto se descarta */
       if (ev.source !== window.parent) return;
-      if (!ev.origin || allowed.indexOf(ev.origin) === -1) return;
+      if (!ev.origin || ev.origin === 'null' || allowed.indexOf(ev.origin) === -1) return;
     } else {
       if (ev.source !== parentWindow || ev.origin !== parentOrigin) return;
     }
@@ -153,7 +154,7 @@
         /* sólo se encola un reset válido; un error (p. ej. WRONG_INSTANCE) se
            entrega ya, sin ejecutar cleanup. */
         if (rep && rep.type === 'reset') resetQ.push(rep);
-        else if (rep) send(rep);
+        else if (rep) send(correlate(rep, msg));
         return;
       }
       send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: (msg && msg.requestId) || null, code: 'RESET_IN_PROGRESS', recoverable: true });
@@ -161,6 +162,9 @@
     }
     const reply = frame.onHostMessage(msg, ev.origin);
     if (!reply) return;
+    /* Todo error (pre y post handshake) correlaciona instanceId/requestId del
+       pedido, sin ligarlos (issue #1: ambos ids en cada mensaje). */
+    if (reply.type === 'error') correlate(reply, msg);
     /* Errores pre-handshake: se devuelven al event.source real con su origen
        exacto (parentWindow aún no está ligado); no se liga en el fallo. */
     if (reply.type === 'error' && !handshake) { sendTo(ev.source, ev.origin, correlate(reply, msg)); return; }

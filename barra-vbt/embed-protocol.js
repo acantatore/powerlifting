@@ -92,8 +92,9 @@
     function onHostMessage(msg, origin) {
       if (!msg || typeof msg !== 'object') return err('MALFORMED', true, msg && msg.requestId);
       if (msg.version !== PROTOCOL) return err('INCOMPATIBLE_VERSION', false, msg.requestId);
-      /* Origen: debe estar en la allowlist. Origen opaco (null/'') se rechaza. */
-      if (!origin || allowedOrigins.indexOf(origin) === -1) return err('ORIGIN_NOT_ALLOWED', false, msg.requestId);
+      /* Origen: debe estar en la allowlist. Origen opaco (null/'') se rechaza
+         explícitamente, incluso si la configuración lo incluyera por error. */
+      if (!origin || origin === 'null' || allowedOrigins.indexOf(origin) === -1) return err('ORIGIN_NOT_ALLOWED', false, msg.requestId);
       const idErr = needIds(msg);
       if (idErr) return idErr;
 

@@ -135,8 +135,8 @@ function runSW() {
   return { sandbox, handlers, added, puts, store };
 }
 
-function fetchEvent(url, method, mode) {
-  const ev = { request: { url, method: method || 'GET', mode: mode || 'no-cors' }, responded: null };
+function fetchEvent(url, method, mode, referrer) {
+  const ev = { request: { url, method: method || 'GET', mode: mode || 'no-cors', referrer: referrer || '' }, responded: null };
   ev.respondWith = p => { ev.responded = p; };
   return ev;
 }
@@ -633,6 +633,27 @@ function makeSWVer(appVersion, byName) {
     sb.BARRA_UNSAVED_WORK = () => false;    /* guardó el segundo */
     (m.__events.document.visibilitychange || []).forEach(fn => fn());
     assert.equal(sb.__reloads.length, 1, 'no recargó tras guardar el segundo');
+  });
+
+  /* ===== P1 (review): el embed no recibe JS viejo del shell standalone ===== */
+  await test('sw: el embed no recibe JS viejo del shell standalone (dos releases)', async () => {
+    const byName = {};
+    const v1 = makeSWVer('1.0.0', byName);
+    let ev = {}; ev.waitUntil = p => { ev._p = p; }; v1.handlers.install[0](ev); await ev._p;
+    /* navegación embed: pasa de largo (sin caché ni fallback) */
+    const nav = fetchEvent('https://app.test/embed/v1/', 'GET', 'navigate'); v1.handlers.fetch[0](nav);
+    assert.equal(nav.responded, null, 'el sw respondió la navegación embed');
+    /* app.js pedido desde el embed (referrer bajo /embed/): no se sirve del shell */
+    const js = fetchEvent('https://app.test/app.js', 'GET', 'default', 'https://app.test/embed/index.html');
+    v1.handlers.fetch[0](js);
+    assert.equal(js.responded, null, 'sirvió app.js del shell a un pedido del embed');
+    /* app.js con URL release-específica (?v=): fuera de la precache -> pasa a la red */
+    const jsV = fetchEvent('https://app.test/app.js?v=1.1.3', 'GET', 'default');
+    v1.handlers.fetch[0](jsV);
+    assert.equal(jsV.responded, null, 'sirvió app.js?v= del shell al embed');
+    /* el standalone sigue servirse de su caché (offline intacto) */
+    const std = fetchEvent('https://app.test/app.js', 'GET', 'default'); v1.handlers.fetch[0](std);
+    assert.ok(std.responded, 'el standalone dejó de servirse de la caché');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

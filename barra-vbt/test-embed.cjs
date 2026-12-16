@@ -261,7 +261,8 @@ const HOST = 'https://host.test';
   /* Integración del controlador con el analizador real (DOM simulado con los
      IDs reales de embed/index.html: embed-status, embed-result, e-share,
      e-cancel, e-video, e-lift, e-view, work, out, kg, diam, goal, limit, tabs). */
-  function makeEmbed() {
+  function makeEmbed(allowedOrigins) {
+    const allowed = allowedOrigins || [HOST];
     const els = {};
     const el = id => {
       if (els[id]) return els[id];
@@ -289,7 +290,7 @@ const HOST = 'https://host.test';
       confirm: () => true };
     sb.window = sb; sb.self = sb; sb.globalThis = sb;
     sb.window.parent = parent;
-    sb.BARRA_EMBED_CONFIG = { allowedOrigins: [HOST] };
+    sb.BARRA_EMBED_CONFIG = { allowedOrigins: allowed };
     sb.window.addEventListener = (t, fn) => { (winH[t] = winH[t] || []).push(fn); };
     vm.createContext(sb);
     vm.runInContext(read('embed-protocol.js'), sb);
@@ -528,6 +529,39 @@ const HOST = 'https://host.test';
     assert.equal(e.m.code, 'INCOMPATIBLE_VERSION');
     assert.equal(e.m.instanceId, 'i9', 'el error no correlaciona el instanceId del pedido');
     assert.equal(e.m.requestId, 'r9', 'el error no correlaciona el requestId del pedido');
+  });
+
+  await test('opaco: origen "null" se rechaza aunque la allowlist lo incluya', async () => {
+    /* protocolo puro */
+    const f = E.createFrame({ allowedOrigins: ['null', HOST] });
+    const r = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, 'null');
+    assert.equal(r.code, 'ORIGIN_NOT_ALLOWED', 'el protocolo aceptó el origen opaco "null"');
+    assert.equal(f.inst.instanceId, null, 'ligó instancia desde un origen opaco');
+    /* controlador: con "null" en la config, un init opaco no negocia */
+    const { fire, parent, sent } = makeEmbed(['null', HOST]);
+    fire(parent, 'null', { type: 'init', version: 1, instanceId: 'i1', requestId: 'r2' });
+    assert.equal(sent.length, 0, 'el controlador respondió a un init de origen opaco "null"');
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r3' });
+    assert.ok(sent.some(s => s.m.type === 'ready'), 'no negoció el origen válido tras el opaco');
+  });
+
+  await test('correlación post-handshake: BUSY y WRONG_INSTANCE llevan instanceId', async () => {
+    const { sb, fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    sb.BARRA_ONPHASE('analyzing'); /* frame en BUSY */
+    const n1 = sent.length;
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'busy', settings: { lift: 'bench_press' } });
+    const busy = sent.slice(n1).find(s => s.m.type === 'error' && s.m.code === 'BUSY');
+    assert.ok(busy, 'no devolvió BUSY');
+    assert.equal(busy.m.instanceId, 'i1', 'BUSY sin instanceId correlacionado');
+    assert.equal(busy.m.requestId, 'busy', 'BUSY sin requestId correlacionado');
+    /* reset de otra instancia post-handshake */
+    const n2 = sent.length;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'otra', requestId: 'r9' });
+    const wi = sent.slice(n2).find(s => s.m.type === 'error' && s.m.code === 'WRONG_INSTANCE');
+    assert.ok(wi, 'no devolvió WRONG_INSTANCE');
+    assert.equal(wi.m.instanceId, 'otra', 'WRONG_INSTANCE sin instanceId correlacionado');
+    assert.equal(wi.m.requestId, 'r9', 'WRONG_INSTANCE sin requestId correlacionado');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
