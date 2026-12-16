@@ -149,6 +149,42 @@ function fire(sw, type, ev) {
   return ev._p || Promise.resolve();
 }
 
+/* SW con una versión de APP_VERSION concreta y cachés por nombre compartidas.
+   Permite simular dos releases (v1 activa, v2 en espera) y comprobar que la
+   navegación y el JS vienen siempre de la MISMA caché versionada. */
+function makeSWVer(appVersion, byName) {
+  const handlers = {};
+  let cfg = read('pwa-config.js');
+  if (appVersion) cfg = cfg.replace("APP_VERSION = '1.0.0'", "APP_VERSION = '" + appVersion + "'");
+  const sandbox = {
+    console, Promise, URL, JSON, Date, Math,
+    importScripts(f) { vm.runInContext(f === 'pwa-config.js' ? cfg : read(f), sandbox); },
+    caches: {
+      async open(n) {
+        if (!byName[n]) byName[n] = new Map();
+        const m = byName[n];
+        return {
+          async addAll(l) { l.forEach(u => m.set(new URL(u, 'https://app.test/').href, { from: n })); },
+          async put(r) { m.set(r.url || r, { from: n }); },
+          async match(r) { const u = new URL(r.url || r, 'https://app.test/').href; return m.has(u) ? m.get(u) : undefined; }
+        };
+      },
+      async keys() { return Object.keys(byName); },
+      async delete(n) { delete byName[n]; }
+    },
+    async fetch() { return { ok: true, clone() { return { ok: true }; } }; },
+    location: { origin: 'https://app.test' },
+    registration: { active: null, scope: 'https://app.test/' },
+    clients: { async claim() {} },
+    skipWaiting() {},
+    addEventListener(t, fn) { (handlers[t] || (handlers[t] = [])).push(fn); }
+  };
+  sandbox.self = sandbox; sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(read('sw.js'), sandbox);
+  return { sandbox, handlers };
+}
+
 (async () => {
   /* ===== política de caché (pwa-config.js) ===== */
   await test('shell precachea html, js, css, manifest, íconos y demo', () => {
@@ -467,6 +503,46 @@ function fire(sw, type, ev) {
     assert.ok(res, 'sin respuesta');
     assert.equal(res.from, P.CACHE_NAME, 'sirvió de una caché ajena');
     assert.ok(opened.every(n => n === P.CACHE_NAME), 'abrió cachés ajenas: ' + opened);
+  });
+
+  /* ===== P1 (review): navegación y JS de la misma release entre dos versiones ===== */
+  await test('sw: navegación y JS vienen de la misma release; tras activar, de la nueva', async () => {
+    const byName = {};
+    const v1 = makeSWVer('1.0.0', byName);
+    let ev = {}; ev.waitUntil = p => { ev._p = p; }; v1.handlers.install[0](ev); await ev._p;
+    const v2 = makeSWVer('1.1.0', byName);
+    ev = {}; ev.waitUntil = p => { ev._p = p; }; v2.handlers.install[0](ev); await ev._p;
+
+    /* v1 controla: navegación y app.js desde la caché v1 */
+    const nav = fetchEvent('https://app.test/', 'GET', 'navigate'); v1.handlers.fetch[0](nav);
+    assert.equal((await nav.responded).from, 'barra-v1.0.0', 'navegación no vino de v1');
+    const js = fetchEvent('https://app.test/app.js', 'GET', 'default'); v1.handlers.fetch[0](js);
+    assert.equal((await js.responded).from, 'barra-v1.0.0', 'JS no vino de v1');
+
+    /* v2 activa y controla: todo desde la caché v2, sin mezclar */
+    const nav2 = fetchEvent('https://app.test/', 'GET', 'navigate'); v2.handlers.fetch[0](nav2);
+    assert.equal((await nav2.responded).from, 'barra-v1.1.0', 'navegación no vino de v2');
+    const js2 = fetchEvent('https://app.test/app.js', 'GET', 'default'); v2.handlers.fetch[0](js2);
+    assert.equal((await js2.responded).from, 'barra-v1.1.0', 'JS no vino de v2');
+  });
+
+  /* ===== P1 (review): procesamiento terminado pero sin guardar no se descarta ===== */
+  await test('pwa: procesamiento terminado pero sin guardar no descarta al volver', async () => {
+    const m = pwaMock();
+    m.location.href = 'https://app.test/';
+    m.navigator.serviceWorker.controller = {};
+    const sb = loadPwa(m);
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    sb.BARRA_BUSY = () => false;            /* terminó el loop de análisis */
+    sb.BARRA_UNSAVED_WORK = () => true;     /* pero hay video/series sin guardar */
+    sb.navigator.serviceWorker.__fire('controllerchange', {});
+    assert.equal(sb.__reloads.length, 0, 'recargó con trabajo sin guardar');
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 0, 'descartó al volver con trabajo sin guardar');
+    sb.BARRA_UNSAVED_WORK = () => false;    /* guardó / exportó / descartó */
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 1, 'no recargó tras guardar el trabajo');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

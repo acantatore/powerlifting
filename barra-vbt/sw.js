@@ -52,11 +52,12 @@ self.addEventListener('fetch', event => {
   if (!P.shouldCache(url, self.registration.scope)) return;
 
   if (req.mode === 'navigate') {
-    /* Navegación de la app standalone: red primero, shell del worker activo
-       como respaldo (solo esta caché versionada, no la de un worker en espera). */
+    /* Navegación cache-first: siempre el shell de ESTA versión, para que el
+       HTML y el JS que pide vengan de la misma caché versionada (sin mezclar
+       releases). La red sólo entra si aún no hay shell cacheado. */
     event.respondWith(
-      fetch(req).catch(() =>
-        caches.open(CACHE_NAME).then(c => c.match('./index.html').then(m => m || c.match('./')))
+      caches.open(CACHE_NAME).then(c =>
+        c.match('./index.html').then(m => m || c.match('./')).then(hit => hit || fetch(req))
       )
     );
     return;

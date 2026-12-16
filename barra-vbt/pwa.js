@@ -20,7 +20,12 @@
   let hadController = false;   /* ¿ya había un worker controlando antes? */
   let pendingReload = false;   /* llegó una actualización con la app ocupada */
 
-  const isBusy = () => !!(self.BARRA_BUSY && BARRA_BUSY());
+  /* Trabajo sin guardar: además del loop de análisis, un video cargado, una
+     calificación o una serie no guardada. Un reload automático sólo cuando no
+     quede nada por guardar/exportar/descartar. */
+  const hasUnsavedWork = () => !!(self.BARRA_UNSAVED_WORK
+    ? BARRA_UNSAVED_WORK()
+    : (self.BARRA_BUSY && BARRA_BUSY()));
 
   function setStatus(text, cls) {
     if (statusEl) { statusEl.textContent = text; statusEl.className = 'pwa-status ' + (cls || ''); }
@@ -110,14 +115,14 @@
           /* Primera adquisición (visita inicial): no recargar, no pierde trabajo. */
           if (!hadController) { hadController = true; refreshStatus(); return; }
           /* Actualización con la app ocupada: posponer la recarga. */
-          if (isBusy()) { pendingReload = true; showUpdate(); return; }
+          if (hasUnsavedWork()) { pendingReload = true; showUpdate(); return; }
           location.reload();
         });
 
         /* Liberar una actualización en espera sólo con la app inerte, y siempre
            hacia reg.waiting (el controlador todavía es el worker viejo). */
         const release = () => {
-          if (isBusy()) return;
+          if (hasUnsavedWork()) return;
           const waiting = reg.waiting;
           if (waiting) waiting.postMessage({ type: 'SKIP_WAITING' });
         };
@@ -125,7 +130,7 @@
 
         /* Al volver a estar inerte: aplicar una recarga pendiente o liberar. */
         document.addEventListener('visibilitychange', () => {
-          if (document.hidden || isBusy()) return;
+          if (document.hidden || hasUnsavedWork()) return;
           if (pendingReload) { pendingReload = false; location.reload(); return; }
           if (updateBtn && !updateBtn.hidden) release();
         });

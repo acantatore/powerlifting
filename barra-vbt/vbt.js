@@ -78,7 +78,8 @@ $('saveSet').onclick=()=>{
  if(!m.kg||!m.n||example||warning)return
  if(!$('rpe').reportValidity())return
  if(save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe})){
- $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+  if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
+  $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
  }
 }
 function extra(m,i){
