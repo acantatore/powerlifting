@@ -80,7 +80,34 @@ $('saveSet').onclick=()=>{
  if(save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe})){
   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
   $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+  persistReviewedSet(m) /* además queda asociada como serie revisada (issue #3) */
  }
+}
+/* Persiste la serie revisada en el store de sesiones con una clave de
+   idempotencia estable, para que un doble tap no duplique. */
+async function persistReviewedSet(m){
+ if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
+ try{
+  const adapter=await BARRA_IDB.open()
+  const idem='reviewed-'+lift+'-'+m.kg+'-'+m.n
+  await BARRA_SESSIONS.saveReviewedSet(adapter,'active',{
+   blockId:null,loadKg:m.kg,view:viewName,algorithmVersion:(self.BARRA_ALGO_VERSION||null),
+   targetVelocityMs:null,lossLimitPct:null
+  },reps.map((r,i)=>({seq:i+1,meanMs:r.mean,peakMs:r.peak,included:r.included!==false})),idem)
+ }catch(e){/* el perfil ya quedó guardado; la sesión es un extra */}
+}
+$('expSessions').onclick=async()=>{
+ if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
+ try{
+  const adapter=await BARRA_IDB.open()
+  const st=BARRA_SESSIONS.createStore(adapter)
+  const sessions=await st.listSessions()
+  const doc={session:{id:'all'},blocks:[],sets:[],reps:[]}
+  for(const s of sessions){const bl=await st.setsOf(s.id);}
+  const csv=BARRA_SESSIONS.toCSV(doc)
+  const blob=new Blob([csv],{type:'text/csv'});const a=document.createElement('a')
+  a.href=URL.createObjectURL(blob);a.download='sesiones.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ }catch(e){}
 }
 function extra(m,i){
  let v=reps[i].mean

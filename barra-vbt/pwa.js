@@ -68,10 +68,20 @@
     installBtn.hidden = true;
   });
 
-  /* Respaldo / restauración versionada (todo queda en el dispositivo). */
-  if (backupBtn) backupBtn.addEventListener('click', () => {
+  /* Respaldo / restauración versionada (todo queda en el dispositivo). Incluye
+     la sección de sesiones (v2) cuando hay store disponible. */
+  if (backupBtn) backupBtn.addEventListener('click', async () => {
     if (!self.VBT || !VBT.exportBackup) return;
-    const blob = new Blob([VBT.exportBackup()], { type: 'application/json' });
+    let sessionsDoc = null;
+    try {
+      if (self.BARRA_SESSIONS && self.BARRA_IDB) {
+        const adapter = await BARRA_IDB.open();
+        const st = BARRA_SESSIONS.createStore(adapter);
+        const sessions = await st.listSessions();
+        sessionsDoc = { session: sessions[0] || null, sessions, blocks: [], sets: [], reps: [] };
+      }
+    } catch (e) { /* sin store: respaldo sólo de perfiles */ }
+    const blob = new Blob([VBT.exportBackup(sessionsDoc)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'barra-respaldo-' + new Date().toISOString().slice(0, 10) + '.json';

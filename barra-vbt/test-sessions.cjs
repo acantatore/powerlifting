@@ -32,7 +32,8 @@ function memAdapter() {
     async putMany(store, objs) { for (const o of objs) await this.put(store, o); return objs; },
     async get(store, id) { return data[store].find(x => x.id === id); },
     async all(store) { return data[store].slice(); },
-    async where(store, idx, val) { return data[store].filter(x => x[idx] === val); }
+    async where(store, idx, val) { return data[store].filter(x => x[idx] === val); },
+    async remove(store, id) { const a = data[store]; const i = a.findIndex(x => x.id === id); if (i >= 0) a.splice(i, 1); }
   };
 }
 
@@ -276,6 +277,37 @@ function buildDoc(spec) {
     assert.equal(sets[0].id, 'idem-1');
     assert.equal(rps.length, 2, 'duplicó las reps en doble tap');
     assert.ok(rps.every(r => r.setId === 'idem-1'));
+  });
+
+  await test('restoreSessions: rechaza bloque colgante, aplica conflicto y hace rollback', async () => {
+    const sb = { console, Promise, URL, JSON, Date, Math, Object, Set, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} } };
+    sb.self = sb; sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(read('sessions.js'), sb);
+    vm.runInContext(read('backup.js'), sb);
+    const doc = { format: 'barra-backup', version: 2, sessions: { sessions: [{ id: 's1' }], blocks: [{ id: 'b1' }], sets: [{ id: 'set1', blockId: 'b9' }], reps: [] } };
+    const text = JSON.stringify(doc);
+    const adapter = memAdapter();
+    const r1 = await sb.VBT.restoreSessions(text, adapter);
+    assert.equal(r1.ok, false);
+    assert.ok(/bloque inexistente/.test(r1.error), 'no rechazó el bloque colgante: ' + r1.error);
+    /* documento válido + sesión ya existente -> conflicto sin force */
+    const good = { format: 'barra-backup', version: 2, sessions: { sessions: [{ id: 's2' }], blocks: [{ id: 'b1' }], sets: [{ id: 'set1', blockId: 'b1' }], reps: [] } };
+    const gtext = JSON.stringify(good);
+    await adapter.put('sessions', { id: 's2' });
+    const r2 = await sb.VBT.restoreSessions(gtext, adapter);
+    assert.equal(r2.ok, false);
+    assert.equal(r2.conflict, true, 'no reportó conflicto sobre sesión existente');
+    const r3 = await sb.VBT.restoreSessions(gtext, adapter, { force: true });
+    assert.ok(r3.ok, 'force no restauró: ' + r3.error);
+    /* rollback ante fallo inyectado en un put */
+    const ad2 = memAdapter();
+    const orig = ad2.put;
+    let n = 0;
+    ad2.put = async (store, obj) => { if (store === 'sets' && ++n === 1) throw new Error('fallo'); return orig(store, obj); };
+    const r4 = await sb.VBT.restoreSessions(gtext, ad2);
+    assert.equal(r4.ok, false, 'no propagó el fallo de escritura');
+    assert.equal((await ad2.all('sessions')).length, 0, 'rollback no deshizo la sesión escrita');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
