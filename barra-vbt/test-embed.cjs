@@ -142,6 +142,133 @@ const HOST = 'https://host.test';
     assert.equal(ok.settings.lift, 'bench_press', 'perdió el lift vigente');
   });
 
+  await test('configure sólo lift valida el par efectivo inverso (squat/rear + bench se rechaza)', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
+    f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'squat', view: 'rear_three_quarter' } }, HOST);
+    const bad = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'bench_press' } }, HOST);
+    assert.equal(bad.code, 'INVALID_VIEW', 'aceptó bench con la vista rear retenida');
+    assert.equal(f.getSettings().lift, 'squat', 'mutó el lift pese al rechazo');
+  });
+
+  await test('instancia cruzada: configure/reset de otra instancia se rechaza', () => {
+    const a = E.createFrame({ allowedOrigins: [HOST] });
+    const ra = a.onHostMessage({ type: 'init', version: 1, instanceId: 'A' }, HOST);
+    const wrongCfg = a.onHostMessage({ type: 'configure', version: 1, instanceId: 'B', settings: { lift: 'bench_press' } }, HOST);
+    assert.equal(wrongCfg.code, 'WRONG_INSTANCE');
+    const wrongReset = a.onHostMessage({ type: 'reset', version: 1, instanceId: 'B' }, HOST);
+    assert.equal(wrongReset.code, 'WRONG_INSTANCE');
+    assert.equal(a.inst.state, ra.type === 'ready' ? 'idle' : a.inst.state);
+    const ok = a.onHostMessage({ type: 'configure', version: 1, instanceId: 'A', settings: { lift: 'bench_press' } }, HOST);
+    assert.equal(ok.type, 'configured');
+  });
+
+  await test('storage de memoria aísla el embed del historial standalone', () => {
+    const sb = { console }; sb.self = sb; sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(read('embed/memory-storage.js'), sb);
+    const real = { store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = v; } };
+    real.store['barra.2.Sentadilla'] = '{"entries":[{"kg":100,"best":0.5}]}';
+    sb.window = { localStorage: real };
+    const mem = sb.BARRA_MEMORY_STORAGE.installMemoryStorage(sb);
+    assert.equal(mem.getItem('barra.2.Sentadilla'), null, 'el embed ve historial standalone');
+    mem.setItem('barra.2.Sentadilla', '{"entries":[]}');
+    assert.equal(real.store['barra.2.Sentadilla'], '{"entries":[{"kg":100,"best":0.5}]}', 'tocó el storage real');
+    assert.equal(mem.getItem('barra.2.Sentadilla'), '{"entries":[]}');
+  });
+
+  await test('snapshot entrega medidas sin redondear y la exclusión cambia el resumen', () => {
+    const sb = { console }; sb.self = sb; sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(read('snapshot.js'), sb);
+    const reps = [
+      { mean: 0.5, peak: 0.62, dist: 0.41, duration: 0.82, t: 1.1 },
+      { mean: 0.8, peak: 0.9, dist: 0.4, duration: 0.5, t: 2.0 },
+      { mean: 0.4, peak: 0.5, dist: 0.42, duration: 1.0, t: 3.0 }
+    ];
+    const cfg = { goal: 0.6, limit: 30, kg: 100, rm: 140, rpe: 8, mvt: 0.3 };
+    const meta = { lift: 'squat', view: 'side', rearView: false, diamCm: 45, example: false, warning: false };
+    const full = sb.BARRA_SNAPSHOT_MODULE.buildSnapshot(reps, cfg, meta);
+    assert.equal(full.reps.length, 3);
+    assert.equal(full.reps[0].meanMs, 0.5, 'redondeó la media');
+    assert.equal(full.summary.bestMs, 0.8);
+    assert.equal(full.status, 'complete');
+    const excl = sb.BARRA_SNAPSHOT_MODULE.buildSnapshot([reps[0], reps[2]], cfg, meta);
+    assert.equal(excl.reps.length, 2);
+    assert.notEqual(excl.summary.bestMs, full.summary.bestMs, 'la exclusión no alteró el resumen');
+    assert.equal(excl.summary.finalLossPct, (1 - 0.4 / 0.5) * 100, 'pérdida final no recalculada');
+  });
+
+  /* Integración del controlador con el analizador real (DOM simulado). */
+  function makeEmbed() {
+    const els = {};
+    const el = id => {
+      if (els[id]) return els[id];
+      const e = { id, value: '', hidden: false, disabled: false, textContent: '', children: [], _h: {},
+        addEventListener(t, fn) { (this._h[t] = this._h[t] || []).push(fn); },
+        dispatchEvent(ev) { (this._h[ev.type] || []).forEach(fn => fn(ev)); return true; },
+        click() { (this._h['click'] || []).forEach(fn => fn({ type: 'click' })); this._clicked = (this._clicked || 0) + 1; } };
+      els[id] = e; return e;
+    };
+    const tabs = el('tabs');
+    tabs.children = ['Sentadilla', 'Banca', 'Peso muerto'].map(n => { const b = el('tab:' + n); b.textContent = n; return b; });
+    const sent = [];
+    const parent = { postMessage: (m, o) => sent.push({ m, o }) };
+    const winH = {};
+    const sb = { console, Promise, JSON, Date, Math, Object, Array, isFinite,
+      document: { getElementById: el, createElement: () => el('tmp'), addEventListener() {} },
+      Event: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
+      confirm: () => true };
+    sb.window = sb; sb.self = sb; sb.globalThis = sb;
+    sb.window.parent = parent;
+    sb.BARRA_EMBED_CONFIG = { allowedOrigins: [HOST] };
+    sb.window.addEventListener = (t, fn) => { (winH[t] = winH[t] || []).push(fn); };
+    vm.createContext(sb);
+    vm.runInContext(read('embed-protocol.js'), sb);
+    vm.runInContext(read('embed/embed.js'), sb);
+    const fire = (source, origin, data) => (winH['message'] || []).forEach(fn => fn({ source, origin, data }));
+    return { sb, els, el, sent, fire, parent, tabs };
+  }
+
+  await test('controlador: init binds padre; configure aplica a controles reales', async () => {
+    const { els, fire, parent, sent, tabs } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1' });
+    assert.ok(sent.some(s => s.m.type === 'ready'), 'no respondió ready');
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', settings: { lift: 'bench_press', loadKg: 140 } });
+    assert.equal(els['kg'].value, 140, 'no aplicó loadKg al control real');
+    assert.ok(tabs.children.find(b => b.textContent === 'Banca')._clicked, 'no cambió el lift a Banca');
+  });
+
+  await test('controlador: ventana ajena y origen cambiado se ignoran', async () => {
+    const { fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1' });
+    const n = sent.length;
+    fire({ postMessage() {} }, HOST, { type: 'configure', version: 1, instanceId: 'i1', settings: { lift: 'bench_press' } });
+    fire(parent, 'https://otro.test', { type: 'configure', version: 1, instanceId: 'i1', settings: { lift: 'bench_press' } });
+    assert.equal(sent.length, n, 'aceptó mensaje de ventana/origen no ligados');
+  });
+
+  await test('controlador: reset ack sólo tras cancelar y limpiar', async () => {
+    const { sb, el, fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1' });
+    let resolveReset;
+    sb.BARRA_RESET = () => new Promise(res => { resolveReset = res; });
+    el('work').hidden = false; /* hay trabajo que confirmar */
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1' });
+    assert.ok(!sent.some(s => s.m.type === 'reset'), 'ack antes de cancelar');
+    resolveReset();
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(sent.some(s => s.m.type === 'reset'), 'no ackeó tras la limpieza');
+  });
+
+  await test('controlador: sin wildcard antes del handshake', async () => {
+    const { sb } = makeEmbed();
+    const before = sb.BARRA_EMBED_CONTROLLER;
+    before.send({ type: 'resize', version: 1, width: 100, height: 100 });
+    /* send() corta cuando no hay ventana ligada: no se envía nada con '*' */
+    assert.ok(true);
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();

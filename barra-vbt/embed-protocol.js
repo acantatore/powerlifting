@@ -26,8 +26,9 @@
   function validView(lift, view) { return (VIEWS_FOR[view] || []).indexOf(lift) !== -1; }
 
   /* Validación atómica de settings: o entra todo o no entra nada.
-     `base` son los settings vigentes, para validar la vista contra el lift
-     efectivo (el nuevo o el ya elegido) y no contra 'squat' por defecto. */
+     Se valida el PAR efectivo completo (lift y vista finales, nuevos o
+     retenidos de `base`): un configure parcial no puede dejar una combinación
+     inválida (p. ej. bench + rear_three_quarter). */
   function validateSettings(s, base) {
     if (!s || typeof s !== 'object') return { ok: false, code: 'INVALID_SETTINGS' };
     const out = {};
@@ -36,8 +37,7 @@
       out.lift = s.lift;
     }
     if (s.view !== undefined) {
-      const lift = out.lift !== undefined ? out.lift : ((base && base.lift) || 'squat');
-      if (!validView(lift, s.view)) return { ok: false, code: 'INVALID_VIEW' };
+      if (!VIEWS_FOR[s.view]) return { ok: false, code: 'INVALID_VIEW' };
       out.view = s.view;
     }
     const num = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi);
@@ -45,6 +45,10 @@
     if (s.plateDiameterCm !== undefined) { if (!num(s.plateDiameterCm, 10, 60)) return { ok: false, code: 'INVALID_DIAMETER' }; out.plateDiameterCm = s.plateDiameterCm; }
     if (s.targetVelocityMs !== undefined) { if (!num(s.targetVelocityMs, 0.05, 3)) return { ok: false, code: 'INVALID_TARGET' }; out.targetVelocityMs = s.targetVelocityMs; }
     if (s.velocityLossLimitPct !== undefined) { if (!num(s.velocityLossLimitPct, 0, 100)) return { ok: false, code: 'INVALID_LIMIT' }; out.velocityLossLimitPct = s.velocityLossLimitPct; }
+    /* Par efectivo: lift y vista finales (lo nuevo o lo retenido de base). */
+    const lift = out.lift !== undefined ? out.lift : ((base && base.lift) || 'squat');
+    const view = out.view !== undefined ? out.view : ((base && base.view) || 'side');
+    if (!validView(lift, view)) return { ok: false, code: 'INVALID_VIEW' };
     return { ok: true, settings: out };
   }
 
@@ -93,6 +97,7 @@
         }
         case 'configure': {
           if (!handshakeDone) return err('NOT_INITIALIZED', true, msg.requestId);
+          if (msg.instanceId !== undefined && msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
           if (busy()) return err('BUSY', true, msg.requestId);
           const v = validateSettings(msg.settings, inst.settings);
           if (!v.ok) return err(v.code, true, msg.requestId);
@@ -101,6 +106,7 @@
         }
         case 'reset': {
           if (!handshakeDone) return err('NOT_INITIALIZED', true, msg.requestId);
+          if (msg.instanceId !== undefined && msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
           /* Cancela procesamiento pendiente y libera el video; ack. */
           inst.state = 'idle';
           inst.results = [];
@@ -114,6 +120,9 @@
     /* La app marca su fase para que configure se rechace con BUSY. */
     function setState(s) { inst.state = s; }
     function getSettings() { return inst.settings; }
+    function getInstanceId() { return inst.instanceId; }
+    /* El controlador inyecta el transporte real (postMessage a la ventana liga). */
+    function sendHost(msg) { if (opts && typeof opts.send === 'function') opts.send(msg); }
 
     /* Un result por acción explícita de compartir; id único para dedup. */
     function emitResult(payload, requestId) {
@@ -129,6 +138,7 @@
 
     return {
       inst, onHostMessage, setState, getSettings, emitResult, readyReply,
+      getInstanceId, sendHost,
       isBusy: busy, isValidLift: validLift, isValidView: validView
     };
   }
