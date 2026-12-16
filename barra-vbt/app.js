@@ -84,7 +84,7 @@ window.BARRA_RESET=()=>new Promise(ok=>{
  const wait=()=>{if(busy)return setTimeout(wait,40);resetVideo();ok()}
  wait()
 })
-function resetMarks(){marks=[];points=[];$('out').hidden=true;msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){marks=[];points=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
@@ -267,8 +267,10 @@ function render(){
  for(let y of [lo,(lo+hi)/2,hi]){g.fillText(Math.round(y),0,Y(y)+7);g.beginPath();g.moveTo(78,Y(y));g.lineTo(w,Y(y));g.stroke()}
  function line(a,b,color){g.strokeStyle=color;g.lineWidth=5;g.beginPath();for(let i=a;i<=b;i++)g.lineTo(X(i),Y(heights[i]));g.stroke()}
  line(0,points.length-1,'#8d9298');for(let r of reps)line(r.a,r.b,lime)
-  /* El embed se entera cuando hay un resultado para revisar (lifecycle #1). */
+  /* El embed se entera cuando hay un resultado para revisar (lifecycle #1).
+     Si ya no quedan reps (excluidas o recalibradas), se invalida el preview. */
   if(window.BARRA_ONRESULT&&reps.length)window.BARRA_ONRESULT({reps:reps.length})
+  else if(window.BARRA_ONWORK)window.BARRA_ONWORK()
  }
 $('restore').onclick=()=>{reps=all.slice();render()}
 $('csv').onclick=()=>{

@@ -15,6 +15,7 @@
 
   let parentWindow = null, parentOrigin = null, handshake = false, firstHandshake = true;
   let resetPending = false, pendingShare = null, reqSeq = 0;
+  const resetQ = []; /* resets encolados hasta que el cleanup actual termine */
   const nextReq = () => 'req-' + Date.now().toString(36) + '-' + (++reqSeq);
 
   const LIFT_TO_TAB = { squat: 'Sentadilla', bench_press: 'Banca', deadlift: 'Peso muerto' };
@@ -37,17 +38,33 @@
     return Math.min(hi, Math.max(lo, v));
   }
   function applySettings(s) {
-    if (!s) return;
+    const rejected = [];
+    if (!s) return { ok: true, rejected };
     if (s.lift && LIFT_TO_TAB[s.lift]) {
       const btn = Array.from($('tabs').children).find(b => b.textContent.trim() === LIFT_TO_TAB[s.lift]);
       if (btn) btn.click();
     }
     if (s.view) { if (s.view === 'rear_three_quarter') $('rear').click(); else $('side').click(); }
-    const setNum = (id, v) => { const el = $(id); if (el && typeof v === 'number' && isFinite(v)) { el.value = clampTo(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); } };
+    const setNum = (id, v) => {
+      const el = $(id);
+      if (el && typeof v === 'number' && isFinite(v)) {
+        const lo = el.min !== '' && el.min != null ? Number(el.min) : -Infinity;
+        const hi = el.max !== '' && el.max != null ? Number(el.max) : Infinity;
+        if (v < lo || v > hi) { rejected.push(id); return; } /* no representable por el control */
+        el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
     setNum('kg', s.loadKg);
     setNum('goal', s.targetVelocityMs);
     setNum('limit', s.velocityLossLimitPct);
-    if (s.plateDiameterCm !== undefined && $('diam')) { $('diam').value = clampTo($('diam'), s.plateDiameterCm); $('diam').dispatchEvent(new Event('change', { bubbles: true })); }
+    if (s.plateDiameterCm !== undefined && $('diam')) {
+      const el = $('diam');
+      const lo = el.min !== '' && el.min != null ? Number(el.min) : -Infinity;
+      const hi = el.max !== '' && el.max != null ? Number(el.max) : Infinity;
+      if (s.plateDiameterCm < lo || s.plateDiameterCm > hi) rejected.push('diam');
+      else { el.value = s.plateDiameterCm; el.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+    return { ok: rejected.length === 0, rejected };
   }
   function syncSelectors() {
     const st = frame.getSettings() || {};
@@ -89,8 +106,13 @@
       if (ev.source !== parentWindow || ev.origin !== parentOrigin) return;
     }
     const msg = ev.data;
-    /* Reset en curso: se ignora cualquier otro mensaje hasta terminar. */
-    if (resetPending && msg && msg.type !== 'reset') { send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: (msg && msg.requestId) || null, code: 'RESET_IN_PROGRESS', recoverable: true }); return; }
+    /* Reset en curso: los demás mensajes se rechazan; un reset se encola y se
+       procesa sólo cuando el cleanup actual termine (serialización). */
+    if (resetPending) {
+      if (msg && msg.type === 'reset') { const rep = frame.onHostMessage(msg, ev.origin); if (rep) resetQ.push(rep); return; }
+      send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: (msg && msg.requestId) || null, code: 'RESET_IN_PROGRESS', recoverable: true });
+      return;
+    }
     const reply = frame.onHostMessage(msg, ev.origin);
     if (!reply) return;
     if (reply.type === 'ready') {
@@ -102,9 +124,17 @@
       reportResize();
     }
     if (reply.type === 'configured' && reply.settings) {
-      applySettings(reply.settings);
+      const r = applySettings(reply.settings);
+      if (!r.ok) {
+        /* algún valor no es representable por los controles: no se ackea como
+           aplicado, se reporta el rechazo correlacionado. */
+        send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: reply.instanceId, requestId: reply.requestId, code: 'SETTINGS_NOT_APPLIED', recoverable: true, fields: r.rejected });
+        return;
+      }
       syncSelectors();
       setStatus('config aplicado');
+      send(reply);
+      return;
     }
     if (reply.type === 'reset') { handleReset(reply); return; } /* ack diferido */
     send(reply);
@@ -119,6 +149,7 @@
     if (!proceed) {
       resetPending = false; /* estado intacto: sigue compartible */
       send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: reply.instanceId, requestId: reply.requestId, code: 'RESET_CANCELED', recoverable: true });
+      drainReset();
       return;
     }
     const done = window.BARRA_RESET ? window.BARRA_RESET() : Promise.resolve();
@@ -129,8 +160,11 @@
       setStatus('reset ok');
       send(reply); /* ack sólo tras cancelar y limpiar */
       reportResize();
+      drainReset();
     });
   }
+  /* Procesa el siguiente reset encolado, si hay. */
+  function drainReset() { if (resetQ.length) handleReset(resetQ.shift()); }
 
   /* Compartir: preview con destino + aprobación explícita en dos pasos. */
   if (shareBtn) shareBtn.addEventListener('click', () => {

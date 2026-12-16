@@ -160,6 +160,27 @@ const HOST = 'https://host.test';
     assert.equal(r.code, 'MALFORMED');
   });
 
+  await test('protocolo: vistas heredadas (constructor/toString/__proto__) dan INVALID_VIEW, no tiran', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
+    for (const view of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const r = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r' + view, settings: { view } }, HOST);
+      assert.equal(r.code, 'INVALID_VIEW', 'view=' + view + ' no dio INVALID_VIEW');
+    }
+  });
+
+  await test('protocolo: un init no idéntico tras el handshake se rechaza correlacionado', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1', settings: { lift: 'squat', loadKg: 100 } }, HOST);
+    const same = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'squat', loadKg: 100 } }, HOST);
+    assert.equal(same.type, 'ready', 'el reintento idéntico debió ackear');
+    const diff = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r3', settings: { lift: 'bench_press', loadKg: 150 } }, HOST);
+    assert.equal(diff.type, 'error');
+    assert.equal(diff.code, 'INIT_NOT_IDENTICAL');
+    assert.equal(diff.requestId, 'r3');
+    assert.equal(f.getSettings().lift, 'squat', 'mutó el estado pese al init no idéntico');
+  });
+
   await test('configure parcial valida contra el lift vigente (bench + rear se rechaza)', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
     f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
@@ -276,14 +297,18 @@ const HOST = 'https://host.test';
     assert.ok(tabs.children.find(b => b.textContent === 'Banca')._clicked, 'no cambió el lift a Banca');
   });
 
-  await test('controlador: applySettings aplica el borde 2000 y clampa a max del input', async () => {
-    const { els, fire, parent } = makeEmbed();
+  await test('controlador: un valor no representable por el input se rechaza, no se clamp', async () => {
+    const { els, fire, parent, sent } = makeEmbed();
     fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
     fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { loadKg: 2000 } });
-    assert.equal(els['kg'].value, 2000, 'el borde 2000 quedó en null en vez de aplicarse');
+    assert.equal(els['kg'].value, 2000, 'el borde 2000 (representable) se aplicó');
     els['kg'].max = '1500'; /* input más estricto que el protocolo */
+    const n = sent.length;
     fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { loadKg: 1800 } });
-    assert.equal(els['kg'].value, 1500, 'no clampó al max real del input');
+    assert.equal(els['kg'].value, 2000, 'no debió cambiar el control al rechazar');
+    const rej = sent.slice(n).find(s => s.m.type === 'error' && s.m.code === 'SETTINGS_NOT_APPLIED');
+    assert.ok(rej, 'no reportó SETTINGS_NOT_APPLIED');
+    assert.deepEqual(rej.m.fields, ['kg']);
   });
 
   await test('controlador: ventana ajena y origen cambiado se ignoran', async () => {
@@ -318,6 +343,26 @@ const HOST = 'https://host.test';
     resolveReset();
     await new Promise(r => setTimeout(r, 0));
     assert.ok(sent.some(s => s.m.type === 'reset'), 'no ackeó tras la limpieza');
+  });
+
+  await test('controlador: dos resets se serializan (el segundo espera al primero)', async () => {
+    const { sb, el, fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    let resolveReset;
+    sb.BARRA_RESET = () => new Promise(res => { resolveReset = res; });
+    el('work').hidden = false;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r2' });
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r3' }); /* encolado */
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(sent.filter(s => s.m.type === 'reset').length, 0, 'ackeó antes de resolver el primero');
+    resolveReset(); /* resuelve el primer reset; el segundo se procesa después */
+    await new Promise(r => setTimeout(r, 0));
+    const acks = sent.filter(s => s.m.type === 'reset');
+    assert.equal(acks.length, 1, 'el primer reset no ackeó');
+    /* el segundo reset ahora puede resolverse */
+    resolveReset();
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(sent.filter(s => s.m.type === 'reset').length, 2, 'el segundo reset no ackeó tras serializarse');
   });
 
   await test('controlador: preview se invalida al cargar trabajo nuevo (set A no se emite tras reset)', async () => {

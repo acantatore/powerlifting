@@ -23,7 +23,11 @@
   });
 
   function validLift(l) { return LIFTS.indexOf(l) !== -1; }
-  function validView(lift, view) { return (VIEWS_FOR[view] || []).indexOf(lift) !== -1; }
+  function validView(lift, view) {
+    if (typeof view !== 'string' || !Object.prototype.hasOwnProperty.call(VIEWS_FOR, view)) return false;
+    const arr = VIEWS_FOR[view];
+    return Array.isArray(arr) && arr.indexOf(lift) !== -1;
+  }
 
   /* Validación atómica de settings: o entra todo o no entra nada.
      Se valida el PAR efectivo completo (lift y vista finales, nuevos o
@@ -37,7 +41,7 @@
       out.lift = s.lift;
     }
     if (s.view !== undefined) {
-      if (!VIEWS_FOR[s.view]) return { ok: false, code: 'INVALID_VIEW' };
+      if (typeof s.view !== 'string' || !Object.prototype.hasOwnProperty.call(VIEWS_FOR, s.view)) return { ok: false, code: 'INVALID_VIEW' };
       out.view = s.view;
     }
     const num = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi);
@@ -65,6 +69,7 @@
     };
     const allowedOrigins = opts.allowedOrigins || [];
     let handshakeDone = false;
+    let initialNegotiation = null; /* payload canónico del primer init */
 
     const busy = () => inst.state !== 'idle';
 
@@ -101,14 +106,17 @@
             validated = v.settings;
           }
           if (handshakeDone) {
-            /* Sólo se permite el reintento idéntico (misma instancia) y no
-               re-aplica settings ni re-liga durante review/análisis. */
+            /* Sólo se permite el reintento idéntico (misma instancia y mismos
+               settings); un init con cambios se rechaza con error correlacionado. */
             if (msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
+            const same = JSON.stringify(msg.settings === undefined ? null : msg.settings) === JSON.stringify(initialNegotiation);
+            if (!same) return err('INIT_NOT_IDENTICAL', true, msg.requestId);
             return readyReply(msg.requestId);
           }
           inst.instanceId = msg.instanceId;
           if (validated) inst.settings = Object.assign({}, inst.settings, validated);
           handshakeDone = true;
+          initialNegotiation = msg.settings === undefined ? null : msg.settings;
           return readyReply(msg.requestId);
         }
         case 'configure': {
