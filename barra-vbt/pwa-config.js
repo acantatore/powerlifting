@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.1.2';
+  const APP_VERSION = '1.1.4';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
