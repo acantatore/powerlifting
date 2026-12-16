@@ -318,6 +318,21 @@ function makeSWVer(appVersion, byName) {
     assert.ok(ok.ok);
   });
 
+  await test('respaldo: rpe null aceptado; n verdadero exige loss finita', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    /* rpe:null (lo que escribe num('rpe') en blanco) es válido */
+    const okNull = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"rpe":null}]}' } }), { force: true });
+    assert.ok(okNull.ok, 'rechazó rpe null');
+    /* n verdadero sin loss finita se rechaza (profile() hace fmt(e.loss)) */
+    const noLoss = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"n":3}]}' } }), { force: true });
+    assert.equal(noLoss.ok, false, 'aceptó n sin loss');
+    /* rpe no numérico y no nulo se rechaza */
+    const badRpe = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"rpe":"x"}]}' } }), { force: true });
+    assert.equal(badRpe.ok, false, 'aceptó rpe no numérico');
+  });
+
   await test('respaldo: conflicto se reporta sin escribir; force sí escribe', () => {
     const ls = memLocalStorage();
     ls.setItem('barra.2.Sentadilla', '{"entries":[{"kg":90,"best":0.7}]}');
@@ -378,38 +393,49 @@ function makeSWVer(appVersion, byName) {
     assert.equal(noVer.ok, false);
   });
 
+  /* Perfil válido serializado de length exacto (el esquema nuevo exige
+     entries con kg/best; el padding va en un campo no validado como note). */
+  function validProfile(targetLen) {
+    const base = JSON.stringify({ entries: [{ kg: 100, best: 0.5, note: '' }] }).length;
+    const pad = Math.max(0, targetLen - base);
+    return JSON.stringify({ entries: [{ kg: 100, best: 0.5, note: 'x'.repeat(pad) }] });
+  }
+
   await test('respaldo: una escritura fallida hace rollback y no deja el respaldo a medias', () => {
     const ls = memLocalStorage();
-    ls.setItem('barra.2.A', 'origA');
-    ls.setItem('barra.2.B', 'origB');
-    ls.setItem('barra.2.C', 'origC');
+    const origA = validProfile(40), origB = validProfile(40), origC = validProfile(40);
+    ls.setItem('barra.2.A', origA);
+    ls.setItem('barra.2.B', origB);
+    ls.setItem('barra.2.C', origC);
     const sb = loadInSandbox('backup.js', { localStorage: ls });
     let n = 0;
     const realSet = ls.setItem.bind(ls);
     ls.setItem = (k, v) => { if (++n === 2) throw new Error('QuotaExceededError'); realSet(k, v); };
-    const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.A': 'newA', 'barra.2.B': 'newB' } });
+    const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.A': validProfile(50), 'barra.2.B': validProfile(50) } });
     const res = sb.VBT.importBackup(text, { force: true });
     assert.equal(res.ok, false);
-    assert.equal(ls.getItem('barra.2.A'), 'origA');
-    assert.equal(ls.getItem('barra.2.B'), 'origB');
+    assert.ok(n >= 2, 'no se alcanzó la fase de escritura');
+    assert.equal(ls.getItem('barra.2.A'), origA);
+    assert.equal(ls.getItem('barra.2.B'), origB);
     /* la tercera clave, no incluida en el respaldo, no debe tocarse */
-    assert.equal(ls.getItem('barra.2.C'), 'origC');
+    assert.equal(ls.getItem('barra.2.C'), origC);
   });
 
   await test('respaldo: rollback en orden inverso no rebasa la cuota al revertir', () => {
-    const ls = quotaStore(193);
-    ls.setItem('barra.2.A', 'a'.repeat(123));
-    ls.setItem('barra.2.B', 'b'.repeat(35));
-    ls.setItem('barra.2.C', 'c'.repeat(35));
+    const ls = quotaStore(200);
+    const oA = validProfile(100), oB = validProfile(50), oC = validProfile(50);
+    ls.setItem('barra.2.A', oA);
+    ls.setItem('barra.2.B', oB);
+    ls.setItem('barra.2.C', oC);
     const sb = loadInSandbox('backup.js', { localStorage: ls });
     const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: {
-      'barra.2.A': 'x'.repeat(35), 'barra.2.B': 'y'.repeat(123), 'barra.2.C': 'z'.repeat(123) } });
+      'barra.2.A': validProfile(50), 'barra.2.B': validProfile(100), 'barra.2.C': validProfile(100) } });
     const res = sb.VBT.importBackup(text, { force: true });
     assert.equal(res.ok, false);
     /* los tres originales intactos tras el rollback inverso */
-    assert.equal(ls.getItem('barra.2.A'), 'a'.repeat(123));
-    assert.equal(ls.getItem('barra.2.B'), 'b'.repeat(35));
-    assert.equal(ls.getItem('barra.2.C'), 'c'.repeat(35));
+    assert.equal(ls.getItem('barra.2.A'), oA);
+    assert.equal(ls.getItem('barra.2.B'), oB);
+    assert.equal(ls.getItem('barra.2.C'), oC);
   });
 
   await test('pwa: la primera adquisición de control refresca el estado sin recargar', async () => {

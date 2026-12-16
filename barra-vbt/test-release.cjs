@@ -7,7 +7,11 @@ const src = fs.readFileSync(path.join(dir, 'pwa-config.js'), 'utf8');
 const ver = src.match(/APP_VERSION = '([^']+)'/)[1];
 const shell = src.match(/const SHELL = \[([\s\S]*?)\]/)[1].match(/'[^']+'/g).map(s => s.slice(1, -1));
 const h = crypto.createHash('sha256');
-for (const p of shell) { if (p === './') continue; try { h.update(fs.readFileSync(path.join(dir, p))); } catch (e) {} }
+/* Normaliza CRLF->LF antes de hashear: la huella debe coincidir entre el
+   árbol local (CRLF en Windows) y los blobs de GitHub (LF), si no el guard
+   falla según desde dónde se corra. */
+const norm = buf => buf.includes(13) ? buf.subarray().toString('latin1').replace(/\r\n/g, '\n') : buf;
+for (const p of shell) { if (p === './') continue; try { const b = fs.readFileSync(path.join(dir, p)); h.update(Buffer.from(norm(b), 'latin1')); } catch (e) {} }
 const hash = h.digest('hex');
 
 let passed = 0, failed = 0;

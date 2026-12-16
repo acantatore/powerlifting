@@ -41,9 +41,14 @@
       for (const e of p.entries) {
         if (!e || typeof e !== 'object' || Array.isArray(e)) return { ok: false, error: 'Registro inválido en ' + k };
         if (!Number.isFinite(e.kg) || !Number.isFinite(e.best)) return { ok: false, error: 'Registro sin kg/best numéricos en ' + k };
-        for (const f of ['n', 'loss', 'rpe']) {
+        /* n y loss exigidos numéricos finitos cuando están presentes. */
+        for (const f of ['n', 'loss']) {
           if (e[f] !== undefined && !Number.isFinite(e[f])) return { ok: false, error: 'Campo ' + f + ' inválido en ' + k };
         }
+        /* rpe es anulable: el productor (num('rpe')) escribe null en blanco. */
+        if (e.rpe !== undefined && e.rpe !== null && !Number.isFinite(e.rpe)) return { ok: false, error: 'Campo rpe inválido en ' + k };
+        /* n verdadero exige pérdida finita: profile() hace fmt(e.loss). */
+        if (e.n && !Number.isFinite(e.loss)) return { ok: false, error: 'Registro con n pero sin loss en ' + k };
         if (e.date !== undefined && typeof e.date !== 'string') return { ok: false, error: 'Campo date inválido en ' + k };
       }
     }
