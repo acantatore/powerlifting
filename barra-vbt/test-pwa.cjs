@@ -104,7 +104,7 @@ function runSW() {
     },
     async fetch() { return { ok: true, clone() { return { ok: true }; } }; },
     location: { origin: 'https://app.test' },
-    registration: { active: null },
+    registration: { active: null, scope: 'https://app.test/' },
     clients: { async claim() {} },
     skipWaiting() { sandbox._skipped = true; },
     addEventListener(t, fn) { (handlers[t] || (handlers[t] = [])).push(fn); }
@@ -263,6 +263,9 @@ function fire(sw, type, ev) {
     assert.ok(!P.shouldCache(U('https://app.test/otra-ruta'), 'https://app.test'));
     assert.ok(P.shouldCache(U('https://app.test/'), 'https://app.test'));
     assert.ok(P.shouldCache(U('https://app.test/app.js'), 'https://app.test'));
+    /* despliegue en subpath (GitHub Pages) */
+    assert.ok(P.shouldCache(U('https://host.test/powerlifting/barra-vbt/app.js'), 'https://host.test/powerlifting/barra-vbt/'));
+    assert.ok(!P.shouldCache(U('https://host.test/powerlifting/barra-vbt/api/x'), 'https://host.test/powerlifting/barra-vbt/'));
   });
 
   await test('respaldo: rechaza versión no soportada y claves fuera de barra.2.', () => {
@@ -280,6 +283,7 @@ function fire(sw, type, ev) {
     const ls = memLocalStorage();
     ls.setItem('barra.2.A', 'origA');
     ls.setItem('barra.2.B', 'origB');
+    ls.setItem('barra.2.C', 'origC');
     const sb = loadInSandbox('backup.js', { localStorage: ls });
     let n = 0;
     const realSet = ls.setItem.bind(ls);
@@ -289,6 +293,8 @@ function fire(sw, type, ev) {
     assert.equal(res.ok, false);
     assert.equal(ls.getItem('barra.2.A'), 'origA');
     assert.equal(ls.getItem('barra.2.B'), 'origB');
+    /* la tercera clave, no incluida en el respaldo, no debe tocarse */
+    assert.equal(ls.getItem('barra.2.C'), 'origC');
   });
 
   await test('pwa: la primera adquisición de control refresca el estado sin recargar', async () => {
@@ -306,16 +312,19 @@ function fire(sw, type, ev) {
     assert.equal(sb.__els['pwa-status'].textContent, 'Listo sin conexión');
   });
 
-  await test('pwa: clic en Actualizar durante un análisis no cede el control', () => {
+  await test('pwa: clic en Actualizar gateado por BARRA_BUSY (busy no cede, idle sí)', async () => {
     const sb = loadPwa(pwaMock());
-    sb.BARRA_BUSY = () => true;
-    sb.__events.window.load.forEach(fn => fn());
     let posted = 0;
     sb.navigator.serviceWorker.register = () => Promise.resolve({ scope: './', updateViaCache: 'imports', addEventListener() {}, unregister: () => Promise.resolve(true), waiting: { postMessage() { posted++; } } });
     sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5)); /* dejar que el .then enganche el click */
+    sb.BARRA_BUSY = () => true;
     sb.__els['pwa-update'].hidden = false;
     sb.__els['pwa-update'].__fire('click');
     assert.equal(posted, 0);
+    sb.BARRA_BUSY = () => false;
+    sb.__els['pwa-update'].__fire('click');
+    assert.equal(posted, 1);
   });
 
   /* ===== service worker ===== */

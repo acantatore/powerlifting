@@ -49,7 +49,7 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(req.url);
   if (P.isEmbed(url.pathname)) return; /* embed: sin caché ni fallback */
-  if (!P.shouldCache(url, self.location.origin)) return;
+  if (!P.shouldCache(url, self.registration.scope)) return;
 
   if (req.mode === 'navigate') {
     /* Navegación de la app standalone: red primero, shell del worker activo

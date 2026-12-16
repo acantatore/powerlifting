@@ -36,13 +36,16 @@
     const keys = Object.keys(data.entries);
     const conflicts = keys.filter(k => localStorage.getItem(k) !== null);
     if (conflicts.length && !opts.force) return { ok: false, conflict: true, keys: conflicts };
-    /* Escritura atómica: snapshot previo y rollback si algún setItem falla
-       (p. ej. QuotaExceededError), para no dejar el respaldo a medio escribir. */
+    /* Escritura atómica: snapshot completo antes de escribir y rollback solo
+       de las claves efectivamente escritas si algún setItem falla
+       (p. ej. QuotaExceededError), sin tocar las no escritas. */
     const prev = {};
+    for (const k of keys) prev[k] = localStorage.getItem(k);
+    const written = [];
     try {
-      for (const k of keys) { prev[k] = localStorage.getItem(k); localStorage.setItem(k, data.entries[k]); }
+      for (const k of keys) { localStorage.setItem(k, data.entries[k]); written.push(k); }
     } catch (e) {
-      for (const k of keys) { if (prev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, prev[k]); }
+      for (const k of written) { if (prev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, prev[k]); }
       return { ok: false, error: 'No se pudo escribir el respaldo' };
     }
     return { ok: true, restored: keys.length };

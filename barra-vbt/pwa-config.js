@@ -34,17 +34,18 @@
   }
 
   /* Qué se puede cachear. Solo GET, mismo origen, ni blob:/data:/filesystem:,
-     ni la ruta embed, y únicamente las rutas del shell explícito (SHELL).
-     Cualquier otra ruta del mismo origen (API, media del usuario, terceros)
-     pasa de largo para no guardar datos ajenos ni servirlos viejos. */
-  function shouldCache(url, origin) {
+     ni la ruta embed, y únicamente las rutas del shell explícito (SHELL)
+     resueltas contra el scope del registro (soporta subpath, p. ej. GitHub
+     Pages). Cualquier otra ruta pasa de largo. */
+  function shouldCache(url, scope) {
     if (!url || !url.protocol) return false;
     if (url.protocol === 'blob:' || url.protocol === 'data:' || url.protocol === 'filesystem:') return false;
-    if (origin && url.origin && url.origin !== origin) return false;
+    if (!scope) return false;
+    let scopeUrl;
+    try { scopeUrl = new URL(scope); } catch (e) { return false; }
+    if (url.origin !== scopeUrl.origin) return false;
     if (isEmbed(url.pathname)) return false;
-    const base = origin || url.origin;
-    if (!base) return false;
-    const rootUrl = base.endsWith('/') ? base : base + '/';
+    const rootUrl = scope.endsWith('/') ? scope : scope + '/';
     return SHELL.some(p => {
       try { return new URL(p, rootUrl).href === url.href; } catch (e) { return false; }
     });
