@@ -77,8 +77,7 @@
       if (self.BARRA_SESSIONS && self.BARRA_IDB) {
         const adapter = await BARRA_IDB.open();
         const st = BARRA_SESSIONS.createStore(adapter);
-        const sessions = await st.listSessions();
-        sessionsDoc = { session: sessions[0] || null, sessions, blocks: [], sets: [], reps: [] };
+        sessionsDoc = await st.exportAll(); /* relaciones reales: sesión+bloques+sets+reps */
       }
     } catch (e) { /* sin store: respaldo sólo de perfiles */ }
     const blob = new Blob([VBT.exportBackup(sessionsDoc)], { type: 'application/json' });
@@ -97,8 +96,19 @@
       restoreInput.value = ''; return;
     }
     if (res.conflict) res = VBT.importBackup(text, { force: true });
-    setStatus(res.ok ? 'Respaldo restaurado' : 'Respaldo inválido: ' + (res.error || ''), res.ok ? 'ok' : 'bad');
-    if (res.ok && typeof loadProfile === 'function') loadProfile();
+    /* Si el respaldo trae sesiones, se restauran sobre el store de sesiones. */
+    let sres = null;
+    if (res.ok && self.BARRA_SESSIONS && self.BARRA_IDB && /"sessions"/.test(text)) {
+      try {
+        const adapter = await BARRA_IDB.open();
+        sres = await BARRA_SESSIONS.restoreSessions(text, adapter, { force: !!res.conflict });
+        if (sres.conflict && !confirm('Ya existen sesiones con esas claves. ¿Reemplazar?')) sres = null;
+        else if (sres.conflict) sres = await BARRA_SESSIONS.restoreSessions(text, adapter, { force: true });
+      } catch (e) { sres = { ok: false, error: e.message }; }
+    }
+    const ok = res.ok && (!sres || sres.ok);
+    setStatus(ok ? 'Respaldo restaurado' : 'Respaldo inválido: ' + ((res.error || (sres && sres.error)) || ''), ok ? 'ok' : 'bad');
+    if (ok && typeof loadProfile === 'function') loadProfile();
     restoreInput.value = '';
   });
 

@@ -63,6 +63,30 @@
               const r = tx('readonly', [store]).objectStore(store).index(index).getAll(value);
               r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error);
             });
+          },
+          remove(store, id) {
+            return new Promise((res, rej) => {
+              const t = tx('readwrite', [store]);
+              t.objectStore(store).delete(id);
+              t.oncomplete = () => res(true);
+              t.onerror = () => rej(t.error);
+              t.onabort = () => rej(t.error || new Error('abort'));
+            });
+          },
+          /* ops: [{store,obj}] o [{del:store,id}] en UNA transacción multi-store;
+             resuelve sólo al completarse toda la transacción (atómico). */
+          tx(ops) {
+            return new Promise((res, rej) => {
+              const names = [...new Set(ops.map(o => o.store || o.del))];
+              const t = tx('readwrite', names);
+              for (const o of ops) {
+                const os = t.objectStore(o.store || o.del);
+                if (o.obj != null) os.put(o.obj); else os.delete(o.id);
+              }
+              t.oncomplete = () => res(true);
+              t.onerror = () => rej(t.error);
+              t.onabort = () => rej(t.error || new Error('abort'));
+            });
           }
         };
         resolve(adapter);

@@ -33,7 +33,13 @@ function memAdapter() {
     async get(store, id) { return data[store].find(x => x.id === id); },
     async all(store) { return data[store].slice(); },
     async where(store, idx, val) { return data[store].filter(x => x[idx] === val); },
-    async remove(store, id) { const a = data[store]; const i = a.findIndex(x => x.id === id); if (i >= 0) a.splice(i, 1); }
+    async remove(store, id) { const a = data[store]; const i = a.findIndex(x => x.id === id); if (i >= 0) a.splice(i, 1); },
+    async tx(ops) {
+      /* atómico: aplica todo o nada (revierte ante fallo). */
+      const snap = {}; for (const k of Object.keys(data)) snap[k] = data[k].slice();
+      try { for (const o of ops) { if (o.obj != null) await this.put(o.store, o.obj); else await this.remove(o.del, o.id); } return true; }
+      catch (e) { for (const k of Object.keys(data)) data[k] = snap[k]; throw e; }
+    }
   };
 }
 
@@ -54,6 +60,7 @@ function buildDoc(spec) {
       doc.sets.push(set);
       for (let r = 0; r < setSpec.reps; r++) {
         doc.reps.push({
+          id: set.id + '-rep-' + (r + 1),
           setId: set.id, seq: r + 1, included: true, startS: r, durationS: 1.5,
           travelCm: 40, meanMs: setSpec.mean, peakMs: setSpec.mean + 0.1, lossPct: r * 2
         });
@@ -229,9 +236,9 @@ function buildDoc(spec) {
     doc.sets.push({ id: 'leg1', blockId: doc.blocks[0].id, loadKg: 120, rpe: null, view: 'side', algorithmVersion: 'v1' });
     const csv = S.toCSV(doc);
     const lines = csv.split('\r\n');
-    assert.ok(lines[0].endsWith('record_type'), 'falta columna record_type');
+    assert.ok(lines[0].includes('record_type'), 'falta columna record_type');
     assert.ok(csv.includes("'=1+1"), 'fórmula sin escapar: ' + lines[1]);
-    const summaryRows = lines.filter(l => l.endsWith(',summary'));
+    const summaryRows = lines.filter(l => l.includes(',summary,'));
     assert.equal(summaryRows.length, 1, 'el set legacy sin reps no se exportó como summary');
     /* aridad constante en todas las filas */
     const countFields = row => { let n = 1, q = false; for (const ch of row) { if (ch === '"') q = !q; else if (ch === ',' && !q) n++; } return n; };
@@ -308,6 +315,64 @@ function buildDoc(spec) {
     const r4 = await sb.VBT.restoreSessions(gtext, ad2);
     assert.equal(r4.ok, false, 'no propagó el fallo de escritura');
     assert.equal((await ad2.all('sessions')).length, 0, 'rollback no deshizo la sesión escrita');
+  });
+
+  await test('CSV legacy: el summary conserva best/n/loss originales', () => {
+    const doc = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 190, reps: 0 }] }] });
+    /* set legacy sin reps pero con métricas guardadas por la migración */
+    doc.sets.push({ id: 'legacy-barra.2.S-0', blockId: doc.blocks[0].id, loadKg: 190, rpe: null, view: 'side', algorithmVersion: 'v1', bestMeanMs: 0.5, n: 2, lossPct: 15 });
+    const csv = S.toCSV(doc);
+    const line = csv.split('\r\n').find(l => l.includes('legacy-barra.2.S-0'));
+    assert.ok(line, 'no hubo fila summary');
+    const cells = line.split(',');
+    /* mean_ms (índice 13) no debe quedar en blanco */
+    assert.ok(cells[13] !== '' && cells[13] != null, 'mean_ms vacío en summary legacy: ' + line);
+    assert.ok(line.includes('2') && line.includes('15'), 'perdió n/loss en el summary: ' + line);
+  });
+
+  await test('saveReviewedSet: dos revisiones igual-carga no colisionan', async () => {
+    const adapter = memAdapter();
+    const base = { blockId: null, loadKg: 190, view: 'Perfil' };
+    await S.saveReviewedSet(adapter, 's1', base, [{ seq: 1, meanMs: 0.5 }], 'rev-A');
+    await S.saveReviewedSet(adapter, 's1', base, [{ seq: 1, meanMs: 0.62 }], 'rev-B');
+    const sets = await adapter.all('sets');
+    assert.equal(sets.length, 2, 'dos revisiones distintas se fundieron en una');
+    assert.equal(new Set(sets.map(s => s.id)).size, 2);
+    const reps = await adapter.all('reps');
+    assert.equal(reps.length, 2, 'reps de revisiones distintas se pisaron');
+  });
+
+  await test('embed: vbt.js carga sin #expSessions (guard de controles standalone)', () => {
+    /* Stub de elemento permissivo: cualquier prop devuelve función/objeto. */
+    const mkEl = () => new Proxy(function () {}, {
+      get(t, p) {
+        if (p === 'value') return '';
+        if (p === 'children') return [];
+        if (p === 'classList') return { toggle() {} };
+        if (p === Symbol.toPrimitive) return () => '';
+        return mkEl();
+      },
+      set() { return true; },
+      apply() { return mkEl(); }
+    });
+    const sb = {
+      console, Promise, URL, JSON, Date, Math, Object, Set, Map, Number, String, Array, Boolean,
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      document: {
+        getElementById: id => id === 'expSessions' ? null : mkEl(),
+        createElement: () => mkEl(), querySelector: () => mkEl(), querySelectorAll: () => []
+      }
+    };
+    sb.self = sb; sb.window = sb; sb.globalThis = sb;
+    /* globals que app.js normalmente define antes que vbt.js */
+    sb.$ = id => sb.document.getElementById(id);
+    sb.lift = 'Sentadilla'; sb.rearView = false; sb.fmt = v => String(v);
+    sb.reps = []; sb.example = false; sb.warning = false;
+    vm.createContext(sb);
+    let threw = null;
+    try { vm.runInContext(read('vbt.js'), sb); } catch (e) { threw = e; }
+    assert.equal(threw, null, 'vbt.js lanzó con #expSessions ausente: ' + (threw && threw.message));
+    assert.equal(typeof sb.$('saveSet').onclick, 'function', 'saveSet quedó sin handler');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

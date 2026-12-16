@@ -88,9 +88,9 @@
      datos. Si el formato cambia, se versiona acá antes de borrar lo viejo. */
   function migrate() { return true; }
 
-  /* Restaura la sección de sesiones (v2) sobre un adaptador de store. Valida
-     referencias (bloque/set), aplica política de conflicto sobre sesiones ya
-     existentes y escribe de forma atómica (rollback si algún put falla). */
+  /* Restaura la sección de sesiones (v2) sobre un adaptador. Valida IDs únicos,
+     campos requeridos y todas las referencias; detecta conflicto en CADA entidad;
+     escribe todo en UNA transacción (atómico) y expone el fallo explícitamente. */
   async function restoreSessions(text, store, opts) {
     opts = opts || {};
     let data;
@@ -98,31 +98,35 @@
     if (!data || data.format !== FORMAT || data.version !== VERSION || !data.sessions) {
       return { ok: false, error: 'Sin sesiones en el respaldo' };
     }
-    const st = root.BARRA_SESSIONS.createStore(store);
     const s = data.sessions;
     const sessions = s.sessions || [], blocks = s.blocks || [], sets = s.sets || [], reps = s.reps || [];
-    /* Validación de integridad referencial antes de escribir nada. */
+    const uniq = (arr, name) => { const seen = new Set(); for (const x of arr) { if (!x || x.id == null) return 'entidad sin id en ' + name; if (seen.has(x.id)) return 'id duplicado en ' + name + ': ' + x.id; seen.add(x.id); } return null; };
+    for (const [arr, name] of [[sessions, 'sessions'], [blocks, 'blocks'], [sets, 'sets'], [reps, 'reps']]) {
+      const err = uniq(arr, name); if (err) return { ok: false, error: err };
+    }
     const blockIds = new Set(blocks.map(b => b.id));
     const setIds = new Set(sets.map(x => x.id));
+    const sessIds = new Set(sessions.map(x => x.id));
+    for (const b of blocks) if (b.sessionId != null && !sessIds.has(b.sessionId)) return { ok: false, error: 'Bloque con sesión inexistente: ' + b.id };
     for (const x of sets) if (x.blockId != null && !blockIds.has(x.blockId)) return { ok: false, error: 'Set con bloque inexistente: ' + x.id };
     for (const r of reps) if (!setIds.has(r.setId)) return { ok: false, error: 'Rep con set inexistente: ' + r.id };
-    /* Política de conflicto: sesión ya presente y sin force -> conflicto. */
-    const existing = [];
-    for (const x of sessions) { const cur = await st.getSession(x.id); if (cur) existing.push(x.id); }
-    if (existing.length && !opts.force) return { ok: false, conflict: true, keys: existing };
-    /* Escritura atómica: snapshot y rollback de lo efectivamente escrito. */
-    const written = [];
+    /* Conflicto en cada entidad ya presente. */
+    const conflicts = [];
+    for (const [arr, name] of [[sessions, 'sessions'], [blocks, 'blocks'], [sets, 'sets'], [reps, 'reps']]) {
+      for (const x of arr) { const cur = await store.get(name, x.id); if (cur) conflicts.push(name + ':' + x.id); }
+    }
+    if (conflicts.length && !opts.force) return { ok: false, conflict: true, keys: conflicts };
+    /* Escritura atómica en una sola transacción multi-store. */
+    const ops = []
+      .concat(sessions.map(x => ({ store: 'sessions', obj: x })))
+      .concat(blocks.map(x => ({ store: 'blocks', obj: x })))
+      .concat(sets.map(x => ({ store: 'sets', obj: x })))
+      .concat(reps.map(x => ({ store: 'reps', obj: x })));
     try {
-      for (const x of sessions) { await st.putSession(x); written.push(['sessions', x.id]); }
-      for (const x of blocks) { await st.putBlock(x); written.push(['blocks', x.id]); }
-      for (const x of sets) { await st.putSet(x); written.push(['sets', x.id]); }
-      for (const x of reps) { await st.putRep(x); written.push(['reps', x.id]); }
+      if (store.tx) await store.tx(ops);
+      else for (const o of ops) await store.put(o.store, o.obj);
     } catch (e) {
-      for (let i = written.length - 1; i >= 0; i--) {
-        const [storeName, id] = written[i];
-        try { await store.remove ? store.remove(storeName, id) : null; } catch (e2) { /* mejor esfuerzo */ }
-      }
-      return { ok: false, error: 'No se pudo escribir el respaldo de sesiones' };
+      return { ok: false, error: 'No se pudo escribir el respaldo de sesiones: ' + (e && e.message || 'fallo') };
     }
     return { ok: true, sessions: sessions.length, blocks: blocks.length, sets: sets.length, reps: reps.length };
   }

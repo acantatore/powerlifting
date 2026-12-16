@@ -33,6 +33,17 @@
     const means = inc.map(r => r.meanMs).filter(v => typeof v === 'number');
     const best = means.length ? Math.max(...means) : null;
     const peak = inc.map(r => r.peakMs).filter(v => typeof v === 'number');
+    /* Sin reps pero con métricas guardadas (p. ej. migración legacy): se usan
+       los valores originales en vez de inventar un resumen vacío. */
+    if (!inc.length && set && typeof set.bestMeanMs === 'number') {
+      return {
+        bestMeanMs: set.bestMeanMs,
+        peakMs: null,
+        finalLossPct: typeof set.lossPct === 'number' ? set.lossPct : null,
+        targetAttainment: null,
+        includedReps: typeof set.n === 'number' ? set.n : 0
+      };
+    }
     /* Pérdida final recalculada desde las reps incluidas (mejor parcial en curso),
        como en el analizador; no se fía del lossPct precomputado de una rep fuera. */
     let finalLoss = null;
@@ -114,14 +125,14 @@
     const setOf = {}; doc.sets.forEach(s => { setOf[s.id] = s; });
     const head = ['session_id', 'block_id', 'set_id', 'rep_seq', 'lift', 'variation', 'view',
       'load_kg', 'rpe', 'included', 'start_s', 'duration_s', 'travel_cm', 'mean_ms', 'peak_ms',
-      'algorithm_version', 'record_type'];
+      'algorithm_version', 'record_type', 'summary_reps', 'summary_loss_pct'];
     const rows = [head.join(',')];
     (doc.reps || []).forEach(r => {
       const s = setOf[r.setId] || {};
       const bl = blockOf[s.blockId] || {};
       rows.push([doc.session.id, s.blockId, r.setId, r.seq, bl.lift || '', bl.variation || '',
         s.view || '', s.loadKg, s.rpe, r.included !== false, r.startS, r.durationS, r.travelCm,
-        r.meanMs, r.peakMs, s.algorithmVersion || '', 'rep'].map(csvField).join(','));
+        r.meanMs, r.peakMs, s.algorithmVersion || '', 'rep', '', ''].map(csvField).join(','));
     });
     /* Sets sin reps (p. ej. legacy materializado): se exportan como registro
        'summary' con sus métricas agregadas, para no perderlos del CSV. */
@@ -132,7 +143,8 @@
       const sum = summarizeSet(s, []);
       rows.push([doc.session.id, s.blockId, s.id, '', bl.lift || '', bl.variation || '',
         s.view || '', s.loadKg, s.rpe, '', '', '', '',
-        sum.bestMeanMs, sum.peakMs, s.algorithmVersion || '', 'summary'].map(csvField).join(','));
+        sum.bestMeanMs, sum.peakMs, s.algorithmVersion || '', 'summary',
+        sum.includedReps, sum.finalLossPct].map(csvField).join(','));
     });
     return rows.join('\r\n');
   }
@@ -186,21 +198,33 @@
       putRep: r => adapter.put('reps', r),
       putMany: (store, objs) => adapter.putMany(store, objs),
       repsOf: setId => adapter.where('reps', 'setId', setId),
-      setsOf: blockId => adapter.where('sets', 'blockId', blockId)
+      setsOf: blockId => adapter.where('sets', 'blockId', blockId),
+      /* Recorre las relaciones reales y arma un documento exportable completo. */
+      exportAll: async sessionId => {
+        const sessions = await adapter.all('sessions');
+        const sess = sessionId ? sessions.find(s => s.id === sessionId) : (sessions[0] || { id: 'all' });
+        const blocks = await adapter.all('blocks');
+        const sets = await adapter.all('sets');
+        const reps = await adapter.all('reps');
+        return { session: sess, blocks, sets, reps };
+      }
     };
   }
 
-  /* Guardado atómico e idempotente de una serie revisada: el id del set se
-     deriva de una clave estable (idemKey), así un doble tap o un reintento
-     sobrescriben el mismo registro en vez de duplicarlo. */
+  /* Guardado atómico e idempotente de una serie revisada: set + reps en UNA
+     transacción multi-store, reemplazando las reps obsoletas del mismo set. El
+     id es estable por revisión (idemKey), así un reintento sobrescribe en vez de
+     duplicar; un fallo deja el store sin cambios parciales. */
   async function saveReviewedSet(store, sessionId, set, reps, idemKey) {
-    const st = createStore(store);
     const id = idemKey || set.id;
     const s = Object.assign({}, set, { id, sessionId });
-    await st.putSet(s);
     const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
-    if (rs.length && st.putMany) await st.putMany('reps', rs);
-    else for (const r of rs) await st.putRep(r);
+    const old = await store.where('reps', 'setId', id);
+    const keep = new Set(rs.map(r => r.id));
+    const ops = [{ store: 'sets', obj: s }].concat(rs.map(r => ({ store: 'reps', obj: r })))
+      .concat(old.filter(o => !keep.has(o.id)).map(o => ({ del: 'reps', id: o.id })));
+    if (store.tx) await store.tx(ops);
+    else { await store.put('sets', s); for (const r of rs) await store.put('reps', r); }
     return s;
   }
 
