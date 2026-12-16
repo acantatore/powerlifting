@@ -149,6 +149,42 @@ function fire(sw, type, ev) {
   return ev._p || Promise.resolve();
 }
 
+/* SW con una versión de APP_VERSION concreta y cachés por nombre compartidas.
+   Permite simular dos releases (v1 activa, v2 en espera) y comprobar que la
+   navegación y el JS vienen siempre de la MISMA caché versionada. */
+function makeSWVer(appVersion, byName) {
+  const handlers = {};
+  let cfg = read('pwa-config.js');
+  if (appVersion) cfg = cfg.replace(/APP_VERSION = '[^']+'/, "APP_VERSION = '" + appVersion + "'");
+  const sandbox = {
+    console, Promise, URL, JSON, Date, Math,
+    importScripts(f) { vm.runInContext(f === 'pwa-config.js' ? cfg : read(f), sandbox); },
+    caches: {
+      async open(n) {
+        if (!byName[n]) byName[n] = new Map();
+        const m = byName[n];
+        return {
+          async addAll(l) { l.forEach(u => m.set(new URL(u, 'https://app.test/').href, { from: n })); },
+          async put(r) { m.set(r.url || r, { from: n }); },
+          async match(r) { const u = new URL(r.url || r, 'https://app.test/').href; return m.has(u) ? m.get(u) : undefined; }
+        };
+      },
+      async keys() { return Object.keys(byName); },
+      async delete(n) { delete byName[n]; }
+    },
+    async fetch() { return { ok: true, clone() { return { ok: true }; } }; },
+    location: { origin: 'https://app.test' },
+    registration: { active: null, scope: 'https://app.test/' },
+    clients: { async claim() {} },
+    skipWaiting() {},
+    addEventListener(t, fn) { (handlers[t] || (handlers[t] = [])).push(fn); }
+  };
+  sandbox.self = sandbox; sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(read('sw.js'), sandbox);
+  return { sandbox, handlers };
+}
+
 (async () => {
   /* ===== política de caché (pwa-config.js) ===== */
   await test('shell precachea html, js, css, manifest, íconos y demo', () => {
@@ -207,15 +243,15 @@ function fire(sw, type, ev) {
 
   await test('respaldo: ida y vuelta restaura todos los registros', () => {
     const src = memLocalStorage();
-    src.setItem('barra.2.Sentadilla', '{"entries":[{"kg":100}]}');
-    src.setItem('barra.2.Peso muerto', '{"entries":[{"kg":180}]}');
+    src.setItem('barra.2.Sentadilla', '{"entries":[{"kg":100,"best":0.8}]}');
+    src.setItem('barra.2.Peso muerto', '{"entries":[{"kg":180,"best":0.9}]}');
     const text = loadInSandbox('backup.js', { localStorage: src }).VBT.exportBackup();
     const dst = memLocalStorage();
     const res = loadInSandbox('backup.js', { localStorage: dst }).VBT.importBackup(text);
     assert.ok(res.ok);
     assert.equal(res.restored, 2);
-    assert.equal(dst.getItem('barra.2.Sentadilla'), '{"entries":[{"kg":100}]}');
-    assert.equal(dst.getItem('barra.2.Peso muerto'), '{"entries":[{"kg":180}]}');
+    assert.equal(dst.getItem('barra.2.Sentadilla'), '{"entries":[{"kg":100,"best":0.8}]}');
+    assert.equal(dst.getItem('barra.2.Peso muerto'), '{"entries":[{"kg":180,"best":0.9}]}');
   });
 
   await test('respaldo: JSON inválido o formato ajeno no tocan el almacenamiento', () => {
@@ -238,15 +274,74 @@ function fire(sw, type, ev) {
     assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
   });
 
+  await test('respaldo: entries con registros no-objeto se rechazan sin escribir', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    for (const bad of ['{"entries":[null]}', '{"entries":[3]}', '{"entries":[{"kg":1},null]}', '{"entries":[[]]}']) {
+      const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': bad } });
+      const res = sb.VBT.importBackup(text, { force: true });
+      assert.equal(res.ok, false, 'aceptó ' + bad);
+    }
+    assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
+    /* un perfil con registros válidos sí pasa */
+    const ok = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8}]}' } }), { force: true });
+    assert.ok(ok.ok);
+  });
+
+  await test('respaldo: perfil inválido (no json, null, sin entries) se rechaza sin tocar storage', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    for (const bad of ['not json', 'null', '3', '"str"', '{"entries":{}}', '{}']) {
+      const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': bad } });
+      const res = sb.VBT.importBackup(text, { force: true });
+      assert.equal(res.ok, false, 'aceptó perfil ' + bad);
+      assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig', 'escribió con perfil ' + bad);
+    }
+  });
+
+  await test('respaldo: registros exigen kg/best finitos y opcionales válidos', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    for (const bad of ['{"entries":[{}]}', '{"entries":[{"kg":100}]}', '{"entries":[{"best":0.8}]}',
+      '{"entries":[{"kg":"100","best":0.8}]}', '{"entries":[{"kg":100,"best":0.8,"n":"x"}]}',
+      '{"entries":[{"kg":100,"best":0.8,"loss":null}]}', '{"entries":[{"kg":100,"best":0.8,"date":5}]}']) {
+      const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': bad } });
+      const res = sb.VBT.importBackup(text, { force: true });
+      assert.equal(res.ok, false, 'aceptó ' + bad);
+      assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig', 'escribió con ' + bad);
+    }
+    /* registro completo válido pasa */
+    const ok = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"n":3,"loss":12.5,"rpe":8,"date":"1/1/2026"}]}' } }), { force: true });
+    assert.ok(ok.ok);
+  });
+
+  await test('respaldo: rpe null aceptado; n verdadero exige loss finita', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    /* rpe:null (lo que escribe num('rpe') en blanco) es válido */
+    const okNull = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"rpe":null}]}' } }), { force: true });
+    assert.ok(okNull.ok, 'rechazó rpe null');
+    /* n verdadero sin loss finita se rechaza (profile() hace fmt(e.loss)) */
+    const noLoss = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"n":3}]}' } }), { force: true });
+    assert.equal(noLoss.ok, false, 'aceptó n sin loss');
+    /* rpe no numérico y no nulo se rechaza */
+    const badRpe = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"rpe":"x"}]}' } }), { force: true });
+    assert.equal(badRpe.ok, false, 'aceptó rpe no numérico');
+  });
+
   await test('respaldo: conflicto se reporta sin escribir; force sí escribe', () => {
     const ls = memLocalStorage();
-    ls.setItem('barra.2.Sentadilla', 'viejo');
+    ls.setItem('barra.2.Sentadilla', '{"entries":[{"kg":90,"best":0.7}]}');
     const sb = loadInSandbox('backup.js', { localStorage: ls });
     const text = sb.VBT.exportBackup();
     const conf = sb.VBT.importBackup(text);
     assert.equal(conf.ok, false);
     assert.ok(conf.conflict);
-    assert.equal(ls.getItem('barra.2.Sentadilla'), 'viejo');
+    assert.equal(ls.getItem('barra.2.Sentadilla'), '{"entries":[{"kg":90,"best":0.7}]}');
     const forced = sb.VBT.importBackup(text, { force: true });
     assert.ok(forced.ok);
   });
@@ -298,38 +393,49 @@ function fire(sw, type, ev) {
     assert.equal(noVer.ok, false);
   });
 
+  /* Perfil válido serializado de length exacto (el esquema nuevo exige
+     entries con kg/best; el padding va en un campo no validado como note). */
+  function validProfile(targetLen) {
+    const base = JSON.stringify({ entries: [{ kg: 100, best: 0.5, note: '' }] }).length;
+    const pad = Math.max(0, targetLen - base);
+    return JSON.stringify({ entries: [{ kg: 100, best: 0.5, note: 'x'.repeat(pad) }] });
+  }
+
   await test('respaldo: una escritura fallida hace rollback y no deja el respaldo a medias', () => {
     const ls = memLocalStorage();
-    ls.setItem('barra.2.A', 'origA');
-    ls.setItem('barra.2.B', 'origB');
-    ls.setItem('barra.2.C', 'origC');
+    const origA = validProfile(40), origB = validProfile(40), origC = validProfile(40);
+    ls.setItem('barra.2.A', origA);
+    ls.setItem('barra.2.B', origB);
+    ls.setItem('barra.2.C', origC);
     const sb = loadInSandbox('backup.js', { localStorage: ls });
     let n = 0;
     const realSet = ls.setItem.bind(ls);
     ls.setItem = (k, v) => { if (++n === 2) throw new Error('QuotaExceededError'); realSet(k, v); };
-    const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.A': 'newA', 'barra.2.B': 'newB' } });
+    const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.A': validProfile(50), 'barra.2.B': validProfile(50) } });
     const res = sb.VBT.importBackup(text, { force: true });
     assert.equal(res.ok, false);
-    assert.equal(ls.getItem('barra.2.A'), 'origA');
-    assert.equal(ls.getItem('barra.2.B'), 'origB');
+    assert.ok(n >= 2, 'no se alcanzó la fase de escritura');
+    assert.equal(ls.getItem('barra.2.A'), origA);
+    assert.equal(ls.getItem('barra.2.B'), origB);
     /* la tercera clave, no incluida en el respaldo, no debe tocarse */
-    assert.equal(ls.getItem('barra.2.C'), 'origC');
+    assert.equal(ls.getItem('barra.2.C'), origC);
   });
 
   await test('respaldo: rollback en orden inverso no rebasa la cuota al revertir', () => {
-    const ls = quotaStore(193);
-    ls.setItem('barra.2.A', 'a'.repeat(123));
-    ls.setItem('barra.2.B', 'b'.repeat(35));
-    ls.setItem('barra.2.C', 'c'.repeat(35));
+    const ls = quotaStore(200);
+    const oA = validProfile(100), oB = validProfile(50), oC = validProfile(50);
+    ls.setItem('barra.2.A', oA);
+    ls.setItem('barra.2.B', oB);
+    ls.setItem('barra.2.C', oC);
     const sb = loadInSandbox('backup.js', { localStorage: ls });
     const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: {
-      'barra.2.A': 'x'.repeat(35), 'barra.2.B': 'y'.repeat(123), 'barra.2.C': 'z'.repeat(123) } });
+      'barra.2.A': validProfile(50), 'barra.2.B': validProfile(100), 'barra.2.C': validProfile(100) } });
     const res = sb.VBT.importBackup(text, { force: true });
     assert.equal(res.ok, false);
     /* los tres originales intactos tras el rollback inverso */
-    assert.equal(ls.getItem('barra.2.A'), 'a'.repeat(123));
-    assert.equal(ls.getItem('barra.2.B'), 'b'.repeat(35));
-    assert.equal(ls.getItem('barra.2.C'), 'c'.repeat(35));
+    assert.equal(ls.getItem('barra.2.A'), oA);
+    assert.equal(ls.getItem('barra.2.B'), oB);
+    assert.equal(ls.getItem('barra.2.C'), oC);
   });
 
   await test('pwa: la primera adquisición de control refresca el estado sin recargar', async () => {
@@ -467,6 +573,66 @@ function fire(sw, type, ev) {
     assert.ok(res, 'sin respuesta');
     assert.equal(res.from, P.CACHE_NAME, 'sirvió de una caché ajena');
     assert.ok(opened.every(n => n === P.CACHE_NAME), 'abrió cachés ajenas: ' + opened);
+  });
+
+  /* ===== P1 (review): navegación y JS de la misma release entre dos versiones ===== */
+  await test('sw: navegación y JS vienen de la misma release; tras activar, de la nueva', async () => {
+    const byName = {};
+    const v1 = makeSWVer('1.0.0', byName);
+    let ev = {}; ev.waitUntil = p => { ev._p = p; }; v1.handlers.install[0](ev); await ev._p;
+    const v2 = makeSWVer('1.1.0', byName);
+    ev = {}; ev.waitUntil = p => { ev._p = p; }; v2.handlers.install[0](ev); await ev._p;
+
+    /* v1 controla: navegación y app.js desde la caché v1 */
+    const nav = fetchEvent('https://app.test/', 'GET', 'navigate'); v1.handlers.fetch[0](nav);
+    assert.equal((await nav.responded).from, 'barra-v1.0.0', 'navegación no vino de v1');
+    const js = fetchEvent('https://app.test/app.js', 'GET', 'default'); v1.handlers.fetch[0](js);
+    assert.equal((await js.responded).from, 'barra-v1.0.0', 'JS no vino de v1');
+
+    /* v2 activa y controla: todo desde la caché v2, sin mezclar */
+    const nav2 = fetchEvent('https://app.test/', 'GET', 'navigate'); v2.handlers.fetch[0](nav2);
+    assert.equal((await nav2.responded).from, 'barra-v1.1.0', 'navegación no vino de v2');
+    const js2 = fetchEvent('https://app.test/app.js', 'GET', 'default'); v2.handlers.fetch[0](js2);
+    assert.equal((await js2.responded).from, 'barra-v1.1.0', 'JS no vino de v2');
+  });
+
+  /* ===== P1 (review): procesamiento terminado pero sin guardar no se descarta ===== */
+  await test('pwa: procesamiento terminado pero sin guardar no descarta al volver', async () => {
+    const m = pwaMock();
+    m.location.href = 'https://app.test/';
+    m.navigator.serviceWorker.controller = {};
+    const sb = loadPwa(m);
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    sb.BARRA_BUSY = () => false;            /* terminó el loop de análisis */
+    sb.BARRA_UNSAVED_WORK = () => true;     /* pero hay video/series sin guardar */
+    sb.navigator.serviceWorker.__fire('controllerchange', {});
+    assert.equal(sb.__reloads.length, 0, 'recargó con trabajo sin guardar');
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 0, 'descartó al volver con trabajo sin guardar');
+    sb.BARRA_UNSAVED_WORK = () => false;    /* guardó / exportó / descartó */
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 1, 'no recargó tras guardar el trabajo');
+  });
+
+  /* ===== P2 (review): re-analizar tras guardar vuelve a marcar trabajo ===== */
+  await test('pwa: re-analizar tras guardar no descarta el segundo resultado', async () => {
+    const m = pwaMock();
+    m.location.href = 'https://app.test/';
+    m.navigator.serviceWorker.controller = {};
+    const sb = loadPwa(m);
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    sb.BARRA_BUSY = () => false;
+    sb.BARRA_UNSAVED_WORK = () => false;    /* primer resultado guardado/exportado */
+    sb.BARRA_UNSAVED_WORK = () => true;     /* recalibró y re-analizó (dirty de nuevo) */
+    sb.navigator.serviceWorker.__fire('controllerchange', {});
+    assert.equal(sb.__reloads.length, 0, 'recargó y descartó el segundo resultado');
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 0, 'descartó al volver con el segundo sin guardar');
+    sb.BARRA_UNSAVED_WORK = () => false;    /* guardó el segundo */
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 1, 'no recargó tras guardar el segundo');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

@@ -20,7 +20,7 @@ for(let x of [-80,-41,-2]){
 cylinder(31,20,28,'url(#metal)','#494f45');cylinder(51,141,20,'url(#metal)','#222622')
 for(let j=56;j<190;j+=4)art+='<path stroke="#0c110b" opacity=".45" d="M'+j+' -20a12 20 0 0 0 0 40"/>'
 $('art').innerHTML=art+'</g><g stroke="'+lime+'" stroke-width="1.5"><circle cx="432" cy="80" r="26"/><path d="M422 80h20m-10-10v20M432 112v154" stroke-dasharray="4 5"/><path d="M80 82V245m-6-155 6-8 6 8m-12 147 6 8 6-8"/></g>'
-let busy=false,halt=false,marks=[],points=[],reps=[],all=[],url,example=false,start=0,scale,warning=''
+let busy=false,halt=false,marks=[],points=[],reps=[],all=[],url,example=false,start=0,scale,warning='',unsaved=false
 let rearView=false
 const viewName=()=>rearView?'¾ trasero':'Perfil'
 const requiredMarks=()=>rearView?3:2
@@ -51,7 +51,7 @@ const msg=t=>$('msg').textContent=t
 function loadVideo(f){
  if(busy)return
  if(url)URL.revokeObjectURL(url)
- example=!f;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:'Ejemplo simulado · 2 repeticiones'
+ example=!f;unsaved=true;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:'Ejemplo simulado · 2 repeticiones'
  $('kg').value='';$('diam').value=45
  v.src=f?(url=URL.createObjectURL(f)):'demo.mp4'
 }
@@ -68,8 +68,8 @@ v.onloadeddata=()=>{
  resetMarks()
  if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
-$('reset').onclick=()=>{v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];if(url)URL.revokeObjectURL(url)}
-function resetMarks(){marks=[];points=[];$('out').hidden=true;msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+$('reset').onclick=()=>{unsaved=false;v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];if(url)URL.revokeObjectURL(url)}
+function resetMarks(){unsaved=true;marks=[];points=[];$('out').hidden=true;msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
@@ -180,6 +180,7 @@ function tracker(data,x,y,r){
 }
 async function run(){
  if(busy||v.seeking||marks.length!==requiredMarks())return
+ unsaved=true /* un nuevo análisis invalida lo ya guardado/exportado */
  if(!$('diam').value||!$('diam').checkValidity())return msg('Ingresá un diámetro de 5 a 100 cm.')
  let [x,y,r]=center();scale=+$('diam').value/200/r;start=v.currentTime
  let end=Math.min(start+90,v.duration-.01)
@@ -238,7 +239,7 @@ function render(){
  const m=metrics(reps,configValues());reps.forEach((r,i)=>{
  let row=$('rows').insertRow()
  for(let x of [i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t)])row.insertCell().textContent=x
- let b=document.createElement('button');b.textContent='×';b.title='Excluir repetición';b.className='plain';b.onclick=()=>{reps.splice(i,1);render()};row.insertCell().append(b)
+ let b=document.createElement('button');b.textContent='×';b.title='Excluir repetición';b.className='plain';b.onclick=()=>{unsaved=true;reps.splice(i,1);render()};row.insertCell().append(b)
  })
  showMetrics(m)
  $('note').textContent=warning+' '+(!all.length?'No se detectaron subidas suficientes. Revisá la escala y el encuadre.':'')
@@ -253,9 +254,14 @@ function render(){
 }
 $('restore').onclick=()=>{reps=all.slice();render()}
 $('csv').onclick=()=>{
+ unsaved=false
  let a=document.createElement('a');a.download='Barra-'+lift+'.csv'
  let data=exportData()
  a.href=URL.createObjectURL(new Blob(['\ufeff'+data.join('\r\n')],{type:'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
-/* pwa.js lo usa para no activar una actualización durante un análisis. */
+/* pwa.js lo usa para no activar una actualización durante un análisis o con
+   trabajo sin guardar (video cargado, calificación o series no guardadas). */
 window.BARRA_BUSY=()=>busy
+window.BARRA_UNSAVED_WORK=()=>unsaved||busy
+window.BARRA_MARK_SAVED=()=>{unsaved=false}
+window.BARRA_MARK_DIRTY=()=>{unsaved=true}
