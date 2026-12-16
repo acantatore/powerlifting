@@ -229,10 +229,16 @@
   }
 
   /* --- ciclo de vida de sesión --- */
-  /* Crea sesión activa + primer bloque inicial; devuelve ambos para enlazar sets. */
+  /* Crea sesión activa + primer bloque inicial; devuelve ambos para enlazar sets.
+     Aplica "una sesión activa por workspace": cierra cualquier sesión activa
+     previa antes de crear la nueva. */
   async function createSession(adapter, opts) {
     const st = createStore(adapter);
     const lift = (opts && opts.lift) || null;
+    const prev = await adapter.all('sessions');
+    for (const s of prev) {
+      if (s.status === 'active') { s.status = 'finished'; s.finishedAt = now(); await st.putSession(s); }
+    }
     const session = { id: newId('ses'), lift, status: 'active', startedAt: now(), finishedAt: null };
     const block = { id: newId('blk'), sessionId: session.id, lift, variation: null, position: 1 };
     await st.putSession(session);

@@ -96,14 +96,22 @@
       restoreInput.value = ''; return;
     }
     if (res.conflict) res = VBT.importBackup(text, { force: true });
-    /* Si el respaldo trae sesiones, se restauran sobre el store de sesiones. */
+    /* Si el respaldo trae sesiones, se restauran sobre el store de sesiones.
+     restoreSessions vive en VBT (backup.js), no en BARRA_SESSIONS. */
     let sres = null;
-    if (res.ok && self.BARRA_SESSIONS && self.BARRA_IDB && /"sessions"/.test(text)) {
+    let hasSessions = false;
+    try { hasSessions = !!JSON.parse(text).sessions; } catch (e) { hasSessions = false; }
+    if (res.ok && self.BARRA_IDB && hasSessions) {
       try {
         const adapter = await BARRA_IDB.open();
-        sres = await BARRA_SESSIONS.restoreSessions(text, adapter, { force: !!res.conflict });
-        if (sres.conflict && !confirm('Ya existen sesiones con esas claves. ¿Reemplazar?')) sres = null;
-        else if (sres.conflict) sres = await BARRA_SESSIONS.restoreSessions(text, adapter, { force: true });
+        sres = await VBT.restoreSessions(text, adapter, { force: !!res.conflict });
+        if (sres.conflict) {
+          if (!confirm('Ya existen sesiones con esas claves. ¿Reemplazar?')) {
+            sres = { ok: false, error: 'sesiones en conflicto (no reemplazadas)' };
+          } else {
+            sres = await VBT.restoreSessions(text, adapter, { force: true });
+          }
+        }
       } catch (e) { sres = { ok: false, error: e.message }; }
     }
     const ok = res.ok && (!sres || sres.ok);

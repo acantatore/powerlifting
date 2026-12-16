@@ -422,6 +422,18 @@ function buildDoc(spec) {
     assert.equal((await adapter.all('reps')).length, 0, 'deleteSession dejó reps');
   });
 
+  await test('createSession: una sola sesión activa por workspace', async () => {
+    const a = memAdapter();
+    const s1 = await S.createSession(a, { lift: 'squat' });
+    const s2 = await S.createSession(a, { lift: 'bench' });
+    const all = await a.all('sessions');
+    const active = all.filter(s => s.status === 'active');
+    assert.equal(active.length, 1, 'quedan varias sesiones activas');
+    assert.equal(active[0].id, s2.session.id, 'la activa debe ser la última creada');
+    const first = all.find(s => s.id === s1.session.id);
+    assert.equal(first.status, 'finished', 'la sesión previa debe quedar cerrada');
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();
