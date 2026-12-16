@@ -133,6 +133,12 @@
       restoreInput.value = ''; return; /* cancelar: nada escrito */
     }
     const force = keys.length > 0;
+    /* Snapshot de los perfiles que se van a sobrescribir, para revertirlos si
+       la transacción de sesiones falla (atomicidad cross-store). */
+    let docEntries = {};
+    try { docEntries = JSON.parse(text).entries || {}; } catch (e) { docEntries = {}; }
+    const snapPrev = {};
+    for (const k of Object.keys(docEntries)) snapPrev[k] = localStorage.getItem(k);
     let res = VBT.importBackup(text, { force });
     if (!res.ok) {
       setStatus('Respaldo inválido: ' + (res.error || ''), 'bad');
@@ -146,7 +152,12 @@
         sres = await VBT.restoreSessions(text, adapter, { force });
       } catch (e) { sres = { ok: false, error: e && e.message || e }; }
       if (!sres.ok) {
-        setStatus('Perfiles restaurados, pero fallaron las sesiones: ' + (sres.error || ''), 'bad');
+        /* Rollback de perfiles: la tx de sesiones falló, se deshacen los
+           perfiles escritos para que ambos stores queden como estaban. */
+        for (const k of Object.keys(snapPrev)) {
+          try { if (snapPrev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, snapPrev[k]); } catch (e2) {}
+        }
+        setStatus('Restauración abortada: fallaron las sesiones, perfiles intactos: ' + (sres.error || ''), 'bad');
         restoreInput.value = ''; return;
       }
     }

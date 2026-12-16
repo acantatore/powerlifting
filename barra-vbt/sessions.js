@@ -226,6 +226,14 @@
         const blks = blocks.filter(b => sessIds.has(b.sessionId));
         const blkIds = new Set(blks.map(b => b.id));
         const sts = sets.filter(s => blkIds.has(s.blockId) || sessIds.has(s.sessionId));
+        /* Exportación completa (sin sessionId): también los registros sin
+           asignar (sin bloque ni sesión), p. ej. la migración legacy, para que
+           no se pierdan del CSV/respaldo. */
+        if (!sessionId) {
+          for (const s of sets) {
+            if (s.blockId == null && s.sessionId == null && !sts.some(x => x.id === s.id)) sts.push(s);
+          }
+        }
         const setIds = new Set(sts.map(s => s.id));
         const rps = reps.filter(r => setIds.has(r.setId));
         return { sessions: sel, session: sel[0] || null, blocks: blks, sets: sts, reps: rps };
@@ -269,6 +277,18 @@
      quedan dos activas a la vez. En modo 'resume' no cierra la previa: reusá
      la activa existente si hay (y su bloque inicial, creándolo si falta). */
   async function createSession(adapter, opts) {
+    /* Serializa creaciones concurrentes (p. ej. Promise.all de dos pestañas o
+       doble click): la lectura de activas + el alta ocurren bajo un mismo lock,
+       de modo que nunca queden dos sesiones activas por contexto. */
+    const run = () => _createSession(adapter, opts);
+    const prev = _createChain;
+    let release;
+    _createChain = new Promise(res => { release = res; });
+    await prev;
+    try { return await run(); } finally { release(); }
+  }
+  let _createChain = Promise.resolve();
+  async function _createSession(adapter, opts) {
     const mode = (opts && opts.mode) || 'new';
     const lift = (opts && opts.lift) || null;
     const prev = await adapter.all('sessions');

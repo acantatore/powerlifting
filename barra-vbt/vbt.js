@@ -81,7 +81,6 @@ $('saveSet').onclick=async()=>{
  if(!$('rpe').reportValidity())return
  if(saveBusy)return /* lock in-flight: una única llamada por revisión */
  if(save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe})){
-  if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
   /* Snapshot inmutable ANTES de cualquier await: view serializable, reps y
      métricas congeladas; id estable por revisión (se reusa sólo en reintentos).
      Unidades de schema: startS/durationS en segundos, travelCm en cm. Se
@@ -108,6 +107,7 @@ $('saveSet').onclick=async()=>{
   try{
    await persistReviewedSet(snap)
    /* saved se marca SOLO tras el commit de la transacción de sesión. */
+   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
    $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
   }catch(e){
    $('saved').textContent='Perfil guardado; la serie de sesión falló ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
@@ -120,10 +120,19 @@ $('saveSet').onclick=async()=>{
    sólo de perfil: no se crean filas huérfanas de sesión. */
 async function persistReviewedSet(snap){
  if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return true
- const sessionId=activeSession?activeSession.id:'active'
- const blockId=activeSession?activeSession.blockId:null /* nunca null cuando hay sesión */
  if(!activeSession)return true
  const adapter=await BARRA_IDB.open()
+ const sessionId=activeSession.id
+ /* Un bloque por lift/variación: si la sesión no tiene uno para este lift, se
+    crea (ordenado) y se liga, en vez de reusar el bloque inicial de otro lift. */
+ let blockId=activeSession.blockId
+ const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===sessionId)
+ let blk=blocks.find(b=>b.lift===snap.lift&&(b.variation||null)===(snap.variation||null))
+ if(!blk){
+  blk={id:BARRA_SESSIONS.newId('blk'),sessionId,lift:snap.lift,variation:snap.variation||null,position:blocks.length+1}
+  await adapter.put('blocks',blk)
+ }
+ blockId=blk.id
  let err
  for(let i=0;i<3;i++){
   try{
@@ -133,7 +142,7 @@ async function persistReviewedSet(snap){
     algorithmVersion:snap.algorithmVersion,targetVelocityMs:snap.targetVelocityMs,
     lossLimitPct:snap.lossLimitPct,ref1RM:snap.ref1RM,
     rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
-   },snap.reps,snap.id)
+   },snap.all,snap.id) /* snap.all conserva reps excluidas con su flag */
    return true /* recién ahora cuenta como guardada: la tx ya hizo commit */
   }catch(e){err=e}
  }
@@ -191,7 +200,9 @@ if(_fs)_fs.onclick=async()=>{
    relaciones (bloques/sets/reps) para edición, borrado y comparación. */
 async function sessionMetrics(adapter,s){
  const st=BARRA_SESSIONS.createStore(adapter)
- const blocks=await adapter.where('blocks','sessionId',s.id)
+ /* El índice blocks.sessionId no existe en el schema real (sólo sets.blockId y
+    reps.setId): se recorre con all() y se filtra por relación, sin índice. */
+ const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===s.id)
  let sets=[]
  for(const b of blocks)sets=sets.concat(await st.setsOf(b.id))
  let reps=[]
@@ -244,6 +255,9 @@ if(_sh)_sh.onclick=async e=>{
    activeSession.blockId=m.blocks.length?m.blocks[0].id:null
    $('sessionStatus').textContent='Sesión activa '+s.id+' (reanudada)'
   }else if(act==='reopen'){
+   /* Reabrir cierra cualquier otra sesión activa para no violar la invariante. */
+   const others=(await adapter.all('sessions')).filter(x=>x.status==='active'&&x.id!==s.id)
+   for(const o of others)await BARRA_SESSIONS.finishSession(adapter,o.id)
    s.status='active';s.finishedAt=null
    await BARRA_SESSIONS.createStore(adapter).putSession(s)
    activeSession=s
@@ -318,3 +332,10 @@ function exportData(){
  return ['Ejercicio;Angulo;Carga_kg;Diametro_cm;Rep;Media_m_s;Perdida_pct;Delta_objetivo_m_s;Potencia_gravedad_W;Pico_m_s;Recorrido_cm;Duracion_s;Inicio_s;Objetivo_m_s;Limite_pct;Primera_rep_limite;Media_serie_m_s;Volumen_kg;1RM_real_kg;Intensidad_pct;RPE;Estado',...reps.map((r,i)=>[lift,viewName(),m.kg,Number($('diam').value),i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t),m.goal,m.limit,m.first,fmt(m.mean),m.volume||null,m.rm,m.intensity?fmt(m.intensity):null,m.rpe,example?'Simulado':warning?'Parcial':'Completo'].map(x=>x==null||x==='—'?'':String(x).replace('.',',')).join(';'))]
 }
 loadProfile()
+/* Inicialización de sesiones al arranque: corre la migración legacy una vez y
+   queda disponible para el historial. Sin IDB o sin sesiones, es inocuo. */
+if (self.BARRA_SESSIONS && self.BARRA_IDB) {
+  BARRA_IDB.open()
+    .then(adapter => BARRA_SESSIONS.initSessions(adapter, typeof localStorage !== 'undefined' ? localStorage : null))
+    .catch(() => {});
+}
