@@ -1,0 +1,35 @@
+/* BARRA VBT — guard de release: cada deploy con shell distinto debe bumps de
+   APP_VERSION, así cada versión de caché es única y no se mezclan releases. */
+'use strict';
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), assert = require('assert');
+const dir = __dirname;
+const src = fs.readFileSync(path.join(dir, 'pwa-config.js'), 'utf8');
+const ver = src.match(/APP_VERSION = '([^']+)'/)[1];
+const shell = src.match(/const SHELL = \[([\s\S]*?)\]/)[1].match(/'[^']+'/g).map(s => s.slice(1, -1));
+const h = crypto.createHash('sha256');
+for (const p of shell) { if (p === './') continue; try { h.update(fs.readFileSync(path.join(dir, p))); } catch (e) {} }
+const hash = h.digest('hex');
+
+let passed = 0, failed = 0;
+function test(name, fn) { try { fn(); passed++; console.log('ok - ' + name); } catch (e) { failed++; console.log('FAIL - ' + name + ': ' + e.message); } }
+
+test('el shell actual tiene huella registrada', () => {
+  const rel = JSON.parse(fs.readFileSync(path.join(dir, '.release.json'), 'utf8'));
+  assert.equal(rel.version, ver, 'APP_VERSION desincronizado de .release.json');
+});
+
+test('shell distinto exige bump de APP_VERSION', () => {
+  const rel = JSON.parse(fs.readFileSync(path.join(dir, '.release.json'), 'utf8'));
+  if (rel.shellHash !== hash) {
+    assert.notEqual(ver, rel.version,
+      'el shell cambió pero APP_VERSION sigue en ' + rel.version + ': subilo para isolar la caché');
+  }
+});
+
+test('APP_VERSION alimenta el nombre de caché', () => {
+  assert.ok(src.includes("CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION"),
+    'CACHE_NAME debe derivar de APP_VERSION');
+});
+
+console.log('\n' + passed + ' ok, ' + failed + ' fail');
+if (failed) process.exitCode = 1;

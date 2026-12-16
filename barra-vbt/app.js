@@ -69,7 +69,7 @@ v.onloadeddata=()=>{
  if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
 $('reset').onclick=()=>{unsaved=false;v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];if(url)URL.revokeObjectURL(url)}
-function resetMarks(){marks=[];points=[];$('out').hidden=true;msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){unsaved=true;marks=[];points=[];$('out').hidden=true;msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
@@ -180,6 +180,7 @@ function tracker(data,x,y,r){
 }
 async function run(){
  if(busy||v.seeking||marks.length!==requiredMarks())return
+ unsaved=true /* un nuevo análisis invalida lo ya guardado/exportado */
  if(!$('diam').value||!$('diam').checkValidity())return msg('Ingresá un diámetro de 5 a 100 cm.')
  let [x,y,r]=center();scale=+$('diam').value/200/r;start=v.currentTime
  let end=Math.min(start+90,v.duration-.01)
@@ -238,7 +239,7 @@ function render(){
  const m=metrics(reps,configValues());reps.forEach((r,i)=>{
  let row=$('rows').insertRow()
  for(let x of [i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t)])row.insertCell().textContent=x
- let b=document.createElement('button');b.textContent='×';b.title='Excluir repetición';b.className='plain';b.onclick=()=>{reps.splice(i,1);render()};row.insertCell().append(b)
+ let b=document.createElement('button');b.textContent='×';b.title='Excluir repetición';b.className='plain';b.onclick=()=>{unsaved=true;reps.splice(i,1);render()};row.insertCell().append(b)
  })
  showMetrics(m)
  $('note').textContent=warning+' '+(!all.length?'No se detectaron subidas suficientes. Revisá la escala y el encuadre.':'')
@@ -263,3 +264,4 @@ $('csv').onclick=()=>{
 window.BARRA_BUSY=()=>busy
 window.BARRA_UNSAVED_WORK=()=>unsaved||busy
 window.BARRA_MARK_SAVED=()=>{unsaved=false}
+window.BARRA_MARK_DIRTY=()=>{unsaved=true}

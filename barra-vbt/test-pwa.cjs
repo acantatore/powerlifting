@@ -155,7 +155,7 @@ function fire(sw, type, ev) {
 function makeSWVer(appVersion, byName) {
   const handlers = {};
   let cfg = read('pwa-config.js');
-  if (appVersion) cfg = cfg.replace("APP_VERSION = '1.0.0'", "APP_VERSION = '" + appVersion + "'");
+  if (appVersion) cfg = cfg.replace(/APP_VERSION = '[^']+'/, "APP_VERSION = '" + appVersion + "'");
   const sandbox = {
     console, Promise, URL, JSON, Date, Math,
     importScripts(f) { vm.runInContext(f === 'pwa-config.js' ? cfg : read(f), sandbox); },
@@ -272,6 +272,21 @@ function makeSWVer(appVersion, byName) {
     const res = sb.VBT.importBackup(text);
     assert.equal(res.ok, false);
     assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
+  });
+
+  await test('respaldo: entries con registros no-objeto se rechazan sin escribir', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    for (const bad of ['{"entries":[null]}', '{"entries":[3]}', '{"entries":[{"kg":1},null]}', '{"entries":[[]]}']) {
+      const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': bad } });
+      const res = sb.VBT.importBackup(text, { force: true });
+      assert.equal(res.ok, false, 'aceptó ' + bad);
+    }
+    assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
+    /* un perfil con registros válidos sí pasa */
+    const ok = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100}]}' } }), { force: true });
+    assert.ok(ok.ok);
   });
 
   await test('respaldo: conflicto se reporta sin escribir; force sí escribe', () => {
@@ -543,6 +558,26 @@ function makeSWVer(appVersion, byName) {
     sb.BARRA_UNSAVED_WORK = () => false;    /* guardó / exportó / descartó */
     (m.__events.document.visibilitychange || []).forEach(fn => fn());
     assert.equal(sb.__reloads.length, 1, 'no recargó tras guardar el trabajo');
+  });
+
+  /* ===== P2 (review): re-analizar tras guardar vuelve a marcar trabajo ===== */
+  await test('pwa: re-analizar tras guardar no descarta el segundo resultado', async () => {
+    const m = pwaMock();
+    m.location.href = 'https://app.test/';
+    m.navigator.serviceWorker.controller = {};
+    const sb = loadPwa(m);
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    sb.BARRA_BUSY = () => false;
+    sb.BARRA_UNSAVED_WORK = () => false;    /* primer resultado guardado/exportado */
+    sb.BARRA_UNSAVED_WORK = () => true;     /* recalibró y re-analizó (dirty de nuevo) */
+    sb.navigator.serviceWorker.__fire('controllerchange', {});
+    assert.equal(sb.__reloads.length, 0, 'recargó y descartó el segundo resultado');
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 0, 'descartó al volver con el segundo sin guardar');
+    sb.BARRA_UNSAVED_WORK = () => false;    /* guardó el segundo */
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 1, 'no recargó tras guardar el segundo');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

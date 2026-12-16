@@ -32,6 +32,13 @@
       if (typeof data.entries[k] !== 'string') return { ok: false, error: 'Entrada inválida: ' + k };
       let p; try { p = JSON.parse(data.entries[k]); } catch (e) { p = null; }
       if (p && typeof p === 'object' && !Array.isArray(p.entries)) return { ok: false, error: 'Perfil inválido: ' + k };
+      /* Cada registro debe ser un objeto (vbt.js espera entradas con kg/best/…);
+         entries:[null] o entradas no-objeto se rechazan antes de escribir. */
+      if (p && Array.isArray(p.entries)) {
+        for (const e of p.entries) {
+          if (!e || typeof e !== 'object' || Array.isArray(e)) return { ok: false, error: 'Registro inválido en ' + k };
+        }
+      }
     }
     const keys = Object.keys(data.entries);
     const conflicts = keys.filter(k => localStorage.getItem(k) !== null);
