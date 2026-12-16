@@ -239,6 +239,17 @@
      duplicar; un fallo deja el store sin cambios parciales. */
   async function saveReviewedSet(store, sessionId, set, reps, idemKey) {
     const id = idemKey || set.id;
+    /* Validar el padre ANTES de escribir: la sesión (y el bloque, si lo hay)
+       deben existir. Una pestaña vieja o un reintento tras borrar la sesión no
+       deben dejar sets/reps huérfanos; se devuelve un fallo recuperable. */
+    if (store.get) {
+      const sess = await store.get('sessions', sessionId);
+      if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
+      if (set.blockId != null) {
+        const blk = await store.get('blocks', set.blockId);
+        if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
+      }
+    }
     const s = Object.assign({}, set, { id, sessionId });
     const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
     const old = await store.where('reps', 'setId', id);
@@ -247,7 +258,7 @@
       .concat(old.filter(o => !keep.has(o.id)).map(o => ({ del: 'reps', id: o.id })));
     if (store.tx) await store.tx(ops);
     else { await store.put('sets', s); for (const r of rs) await store.put('reps', r); }
-    return s;
+    return { ok: true, set: s };
   }
 
   /* --- ciclo de vida de sesión --- */

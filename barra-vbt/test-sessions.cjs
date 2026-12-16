@@ -274,6 +274,8 @@ function buildDoc(spec) {
 
   await test('saveReviewedSet: doble tap / reintento no duplica (idempotencia)', async () => {
     const adapter = memAdapter();
+    await adapter.put('sessions', { id: 's1', status: 'active' });
+    await adapter.put('blocks', { id: 'b1', sessionId: 's1' });
     const set = { blockId: 'b1', loadKg: 100, view: 'side', algorithmVersion: 'v1' };
     const reps = [{ seq: 1, meanMs: 0.5 }, { seq: 2, meanMs: 0.6 }];
     await S.saveReviewedSet(adapter, 's1', set, reps, 'idem-1');
@@ -332,6 +334,7 @@ function buildDoc(spec) {
 
   await test('saveReviewedSet: dos revisiones igual-carga no colisionan', async () => {
     const adapter = memAdapter();
+    await adapter.put('sessions', { id: 's1', status: 'active' });
     const base = { blockId: null, loadKg: 190, view: 'Perfil' };
     await S.saveReviewedSet(adapter, 's1', base, [{ seq: 1, meanMs: 0.5 }], 'rev-A');
     await S.saveReviewedSet(adapter, 's1', base, [{ seq: 1, meanMs: 0.62 }], 'rev-B');
@@ -432,6 +435,69 @@ function buildDoc(spec) {
     assert.equal(active[0].id, s2.session.id, 'la activa debe ser la última creada');
     const first = all.find(s => s.id === s1.session.id);
     assert.equal(first.status, 'finished', 'la sesión previa debe quedar cerrada');
+  });
+
+  /* --- regresiones de la revisión de sesiones/respaldo (P1) --- */
+  function loadBoth() {
+    const sb = { console, Promise, URL, JSON, Date, Math, Object, Set };
+    sb.self = sb; sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(read('sessions.js'), sb);
+    vm.runInContext(read('backup.js'), sb);
+    return { S: sb.BARRA_SESSIONS, V: sb.VBT };
+  }
+
+  await test('saveReviewedSet: sesión borrada no deja filas huérfanas', async () => {
+    const { S: SS } = loadBoth();
+    const a = memAdapter();
+    const { session, block } = await SS.createSession(a, { lift: 'squat' });
+    await SS.deleteSession(a, session.id); /* borra sesión y bloque */
+    const r = await SS.saveReviewedSet(a, session.id, { id: 'setX', blockId: block.id, loadKg: 100 }, [{ seq: 1, meanMs: 0.5 }], 'idem');
+    assert.equal(r.ok, false, 'guardó pese a la sesión inexistente');
+    assert.equal(r.recoverable, true);
+    assert.equal((await a.all('sets')).length, 0, 'dejó un set huérfano');
+    assert.equal((await a.all('reps')).length, 0, 'dejó una rep huérfana');
+  });
+
+  await test('restoreSessions: respaldo vacío es un no-op exitoso', async () => {
+    const { V } = loadBoth();
+    const a = memAdapter();
+    const text = JSON.stringify({ format: 'barra-backup', version: 2, entries: {}, sessions: { sessions: [], blocks: [], sets: [], reps: [] } });
+    const r = await V.restoreSessions(text, a);
+    assert.equal(r.ok, true, 'respaldo vacío falló');
+    assert.equal(r.sessions, 0);
+  });
+
+  await test('restoreSessions: dos sesiones activas conflictúan y force cierra la previa', async () => {
+    const { V } = loadBoth();
+    const a = memAdapter();
+    await a.put('sessions', { id: 'A', status: 'active', startedAt: '2026-01-01T00:00:00Z' });
+    const text = JSON.stringify({ format: 'barra-backup', version: 2, entries: {}, sessions: { sessions: [{ id: 'B', status: 'active', startedAt: '2026-02-01T00:00:00Z' }], blocks: [], sets: [], reps: [] } });
+    const r1 = await V.restoreSessions(text, a);
+    assert.equal(r1.ok, false && r1.conflict, 'no detectó el conflicto de activa');
+    assert.equal(r1.conflict, true);
+    assert.equal(r1.code, 'ACTIVE_SESSION');
+    const r2 = await V.restoreSessions(text, a, { force: true });
+    assert.equal(r2.ok, true, 'force no restauró');
+    const all = await a.all('sessions');
+    const active = all.filter(s => s.status === 'active');
+    assert.equal(active.length, 1, 'quedan dos activas tras force');
+    assert.equal(active[0].id, 'B');
+    assert.equal(all.find(s => s.id === 'A').status, 'finished', 'la previa no se cerró');
+  });
+
+  await test('restoreSessions: reemplazar un set borra sus reps obsoletas', async () => {
+    const { V } = loadBoth();
+    const a = memAdapter();
+    await a.put('sets', { id: 'S', blockId: null, loadKg: 100 });
+    await a.put('reps', { id: 'R1', setId: 'S', seq: 1, meanMs: 0.5 });
+    await a.put('reps', { id: 'R2', setId: 'S', seq: 2, meanMs: 0.6 }); /* obsoleta */
+    const text = JSON.stringify({ format: 'barra-backup', version: 2, entries: {}, sessions: { sessions: [], blocks: [], sets: [{ id: 'S', blockId: null, loadKg: 100 }], reps: [{ id: 'R1', setId: 'S', seq: 1, meanMs: 0.5 }] } });
+    const r = await V.restoreSessions(text, a, { force: true });
+    assert.equal(r.ok, true);
+    const reps = await a.where('reps', 'setId', 'S');
+    assert.equal(reps.length, 1, 'quedaron reps obsoletas tras el reemplazo');
+    assert.equal(reps[0].id, 'R1');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

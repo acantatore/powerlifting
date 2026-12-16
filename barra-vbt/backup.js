@@ -135,6 +135,14 @@
       for (const x of arr) { const cur = await store.get(name, x.id); if (cur) conflicts.push(name + ':' + x.id); }
     }
     if (conflicts.length) return { ok: false, conflict: true, keys: conflicts };
+    /* Conflicto de sesión activa: el documento entrante trae una activa y el
+       workspace ya tiene otra distinta -> quedarían dos activas al importar. */
+    const incomingActive = sessions.filter(x => x.status === 'active');
+    if (incomingActive.length && store.all) {
+      const existing = await store.all('sessions');
+      const clash = existing.some(x => x.status === 'active' && !incomingActive.some(i => i.id === x.id));
+      if (clash) return { ok: false, conflict: true, keys: ['ACTIVE_SESSION'], code: 'ACTIVE_SESSION' };
+    }
     return { ok: true, data };
   }
 
@@ -161,6 +169,27 @@
       .concat(blocks.map(x => ({ store: 'blocks', obj: x })))
       .concat(sets.map(x => ({ store: 'sets', obj: x })))
       .concat(reps.map(x => ({ store: 'reps', obj: x })));
+    /* Respaldo válido pero vacío (sin sesiones): no-op exitoso. Una tx de
+       lectura/escritura con lista de stores vacía es inválida en IndexedDB. */
+    if (!ops.length) return { ok: true, sessions: 0, blocks: 0, sets: 0, reps: 0 };
+    /* Forzar: cerrar en la MISMA tx cualquier sesión activa existente que no
+       esté en el documento entrante, para no dejar dos activas. */
+    if (opts.force && store.all) {
+      const incomingActive = new Set(sessions.filter(x => x.status === 'active').map(x => x.id));
+      const existing = await store.all('sessions');
+      for (const es of existing) {
+        if (es.status === 'active' && !incomingActive.has(es.id)) {
+          ops.push({ store: 'sessions', obj: Object.assign({}, es, { status: 'finished', finishedAt: new Date().toISOString() }) });
+        }
+      }
+    }
+    /* Reemplazo de un set: borrar sus reps obsoletas (las existentes que no
+       vienen en el respaldo) para que las métricas coincidan con el backup. */
+    const incomingRepIds = new Set(reps.map(r => r.id));
+    for (const set of sets) {
+      const old = await store.where('reps', 'setId', set.id);
+      for (const o of old) if (!incomingRepIds.has(o.id)) ops.push({ del: 'reps', id: o.id });
+    }
     try {
       if (store.tx) await store.tx(ops);
       else for (const o of ops) await store.put(o.store, o.obj);
