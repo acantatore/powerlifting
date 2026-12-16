@@ -272,7 +272,7 @@ const HOST = 'https://host.test';
       els[id] = e; return e;
     };
     /* rangos reales de los inputs del embed */
-    el('kg').min = '1'; el('kg').max = '2000';
+    el('kg').min = '1'; el('kg').max = '1500';
     el('diam').min = '5'; el('diam').max = '100';
     el('goal').min = '.01'; el('goal').max = '3';
     el('limit').min = '1'; el('limit').max = '100';
@@ -307,18 +307,17 @@ const HOST = 'https://host.test';
     assert.ok(tabs.children.find(b => b.textContent === 'Banca')._clicked, 'no cambió el lift a Banca');
   });
 
-  await test('controlador: un valor no representable por el input se rechaza, no se clamp', async () => {
+  await test('controlador: el borde 1500 se aplica y 1501 se rechaza (parity)', async () => {
     const { els, fire, parent, sent } = makeEmbed();
     fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
-    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { loadKg: 2000 } });
-    assert.equal(els['kg'].value, 2000, 'el borde 2000 (representable) se aplicó');
-    els['kg'].max = '1500'; /* input más estricto que el protocolo */
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { loadKg: 1500 } });
+    assert.equal(els['kg'].value, 1500, 'el borde 1500 (representable) se aplicó');
+    els['kg'].max = '1500';
     const n = sent.length;
-    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { loadKg: 1800 } });
-    assert.equal(els['kg'].value, 2000, 'no debió cambiar el control al rechazar');
-    const rej = sent.slice(n).find(s => s.m.type === 'error' && s.m.code === 'SETTINGS_NOT_APPLIED');
-    assert.ok(rej, 'no reportó SETTINGS_NOT_APPLIED');
-    assert.deepEqual(rej.m.fields, ['kg']);
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { loadKg: 1501 } });
+    assert.equal(els['kg'].value, 1500, 'no debió cambiar el control al rechazar');
+    const rej = sent.slice(n).find(s => s.m.type === 'error');
+    assert.ok(rej && (rej.m.code === 'INVALID_LOAD' || rej.m.code === 'SETTINGS_NOT_APPLIED'), 'no rechazó 1501 fuera de rango');
   });
 
   await test('controlador: ventana ajena y origen cambiado se ignoran', async () => {
@@ -498,6 +497,37 @@ const HOST = 'https://host.test';
     const before = sb.BARRA_EMBED_CONTROLLER;
     before.send({ type: 'resize', version: 1, width: 100, height: 100 });
     assert.ok(true);
+  });
+
+  await test('parity: el protocolo y los inputs comparten los mismos límites', async () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
+    assert.equal(f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { loadKg: 1500 } }, HOST).type, 'configured');
+    assert.equal(f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { loadKg: 1501 } }, HOST).code, 'INVALID_LOAD');
+    assert.equal(f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r4', settings: { plateDiameterCm: 100 } }, HOST).type, 'configured');
+    assert.equal(f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r5', settings: { plateDiameterCm: 101 } }, HOST).code, 'INVALID_DIAMETER');
+    assert.equal(f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r6', settings: { targetVelocityMs: 3 } }, HOST).type, 'configured');
+    assert.equal(f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r7', settings: { velocityLossLimitPct: 100 } }, HOST).type, 'configured');
+    assert.equal(f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r8', settings: { velocityLossLimitPct: 0 } }, HOST).code, 'INVALID_LIMIT');
+  });
+
+  await test('trust boundary: origen no permitido u opaco no genera respuesta', async () => {
+    const { fire, parent, sent } = makeEmbed();
+    fire(parent, 'https://untrusted.test', { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    fire(parent, '', { type: 'init', version: 1, instanceId: 'i1', requestId: 'r2' });
+    assert.equal(sent.length, 0, 'respondió a un origen no permitido/opaco');
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r3' });
+    assert.ok(sent.some(s => s.m.type === 'ready'), 'no negoció tras rechazar origen ajeno');
+  });
+
+  await test('trust boundary: error pre-handshake correlaciona instanceId/requestId', async () => {
+    const { fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 99, instanceId: 'i9', requestId: 'r9' });
+    const e = sent.find(s => s.m.type === 'error');
+    assert.ok(e, 'no respondió el error de versión');
+    assert.equal(e.m.code, 'INCOMPATIBLE_VERSION');
+    assert.equal(e.m.instanceId, 'i9', 'el error no correlaciona el instanceId del pedido');
+    assert.equal(e.m.requestId, 'r9', 'el error no correlaciona el requestId del pedido');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

@@ -38,7 +38,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <div id=work hidden class=box><div class=spread><b id=fileName></b><button id=reset>Cambiar video</button></div>
 <video id=v muted playsinline hidden preload=auto></video><p id=msg role=status></p><div id=scene><canvas id=screen></canvas></div>
 <div class=row><button id=back aria-label="Retroceder">−</button><input id=seek type=range min=0 step=.001 value=0 aria-label="Tiempo"><button id=next aria-label="Avanzar">+</button><small id=time></small></div>
-<div class="row wrap"><label>Diámetro <input id=diam type=number value=45 min=5 max=100 step=any> cm</label><label>Carga <input type=number id=kg min=1 max=2000 step=any placeholder="—"> kg</label></div>
+<div class="row wrap"><label>Diámetro <input id=diam type=number value=45 min=5 max=100 step=any> cm</label><label>Carga <input type=number id=kg min=1 max=1500 step=any placeholder="—"> kg</label></div>
 <div class="row wrap"><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button><button id=stop hidden>Detener</button></div>
 <small>El análisis empieza en el cuadro seleccionado y abarca hasta 90 segundos. Usá un video a velocidad normal.</small></div>
 <div id=out class=box hidden><div class=spread><h2 id=title></h2><button id=csv>Descargar CSV</button></div><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Editar objetivos</button></div>

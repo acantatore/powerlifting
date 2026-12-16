@@ -37,6 +37,37 @@ El perfil usa la mejor velocidad por carga. El 1RM estimado requiere al menos tr
 
 El video se procesa en el dispositivo. Los perfiles y el historial se guardan en el navegador para cada origen. Al ejecutar la app localmente, el historial de la versión alojada queda separado.
 
+## Instalación y uso sin conexión (PWA)
+
+La app es una Progressive Web App instalable. La primera vez necesita conexión para descargar el *shell*; después funciona sin red.
+
+### Instalar
+
+- **Chrome en Android:** abrí la app y usá el botón **Instalar app**, o el menú del navegador → *Agregar a pantalla de inicio*.
+- **iOS Safari:** tocá *Compartir* → *Agregar a pantalla de Inicio*. iOS no muestra botón de instalación propio; el ícono y el modo pantalla completa se resuelven desde el manifest.
+
+La barra superior muestra el estado: **Listo sin conexión** aparece recién cuando el service worker controla la página y todos los assets del shell están en caché. Si la preparación quedó incompleta, volvé a abrir la app con conexión.
+
+### Qué se guarda y qué no
+
+El service worker precachea la versión del *shell* (HTML, JS, CSS, manifest, íconos y el video de ejemplo). Los videos que elegís, los cuadros decodificados, las URLs `blob:` y las exportaciones CSV quedan fuera de la caché y nunca se persisten por defecto. La ruta de embed (`/embed/`) no se cachea ni recibe el fallback de navegación.
+
+### Respaldo y restauración
+
+Los botones **Respaldo** y **Restaurar respaldo** de la barra superior exportan e importan todos los perfiles (`barra.2.*`) como un JSON versionado. La restauración valida el formato antes de escribir y, si hay claves existentes, pide confirmación antes de reemplazarlas. Sirve para pasar el historial entre dispositivos o contextos de almacenamiento.
+
+### Actualizaciones
+
+Una actualización se descarga en segundo plano y queda en espera; la app la aplica cuando está inerte (no durante un análisis). Si algo falla, la versión anterior sigue disponible sin conexión.
+
+### Notas de despliegue y dispositivos
+
+- Requiere **HTTPS** (o `localhost`) para el service worker y la instalación.
+- La instalación y las actualizaciones necesitan conexión; el arranque en frío posterior no.
+- Decodificá y verificá el códec en el dispositivo objetivo: H.264 en MP4 es la apuesta segura; los registros HEVC/HDR de teléfono pueden no reproducir y la app avisa y permite elegir otro archivo.
+- Pendiente de validar en dispositivo físico (Galaxy S26 de referencia y un iPhone): arranque en frío tras matar la app y tras reinicio, modo avión, pantalla bloqueada durante un análisis, cuota de almacenamiento insuficiente y los tres análisis consecutivos sin crash.
+
 ## Pruebas
 
-Ejecutá `node test.cjs` con Node.js y FFmpeg instalados para comprobar ambas vistas con el video simulado y verificar el filtro de salida del rack.
+- `node test.cjs` (con Node.js y FFmpeg): comprueba ambas vistas con el video simulado y el filtro de salida del rack.
+- `node test-pwa.cjs`: verifica la política de caché, el manifest, el respaldo/restauración y el service worker, sin navegador.

@@ -45,10 +45,11 @@
       out.view = s.view;
     }
     const num = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi);
-    if (s.loadKg !== undefined) { if (!num(s.loadKg, 0, 2000)) return { ok: false, code: 'INVALID_LOAD' }; out.loadKg = s.loadKg; }
-    if (s.plateDiameterCm !== undefined) { if (!num(s.plateDiameterCm, 10, 60)) return { ok: false, code: 'INVALID_DIAMETER' }; out.plateDiameterCm = s.plateDiameterCm; }
-    if (s.targetVelocityMs !== undefined) { if (!num(s.targetVelocityMs, 0.05, 3)) return { ok: false, code: 'INVALID_TARGET' }; out.targetVelocityMs = s.targetVelocityMs; }
-    if (s.velocityLossLimitPct !== undefined) { if (!num(s.velocityLossLimitPct, 0, 100)) return { ok: false, code: 'INVALID_LIMIT' }; out.velocityLossLimitPct = s.velocityLossLimitPct; }
+    /* Esquema único: mismos límites que los inputs del standalone (issue #1). */
+    if (s.loadKg !== undefined) { if (!num(s.loadKg, 1, 1500)) return { ok: false, code: 'INVALID_LOAD' }; out.loadKg = s.loadKg; }
+    if (s.plateDiameterCm !== undefined) { if (!num(s.plateDiameterCm, 5, 100)) return { ok: false, code: 'INVALID_DIAMETER' }; out.plateDiameterCm = s.plateDiameterCm; }
+    if (s.targetVelocityMs !== undefined) { if (!num(s.targetVelocityMs, 0.01, 3)) return { ok: false, code: 'INVALID_TARGET' }; out.targetVelocityMs = s.targetVelocityMs; }
+    if (s.velocityLossLimitPct !== undefined) { if (!num(s.velocityLossLimitPct, 1, 100)) return { ok: false, code: 'INVALID_LIMIT' }; out.velocityLossLimitPct = s.velocityLossLimitPct; }
     /* Par efectivo: lift y vista finales (lo nuevo o lo retenido de base). */
     const lift = out.lift !== undefined ? out.lift : ((base && base.lift) || 'squat');
     const view = out.view !== undefined ? out.view : ((base && base.view) || 'side');

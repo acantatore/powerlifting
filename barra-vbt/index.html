@@ -1,4 +1,11 @@
 <!doctype html><html lang="es"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Barra · Análisis de velocidad</title>
+<meta name=theme-color content="#101112">
+<meta name=mobile-web-app-capable content=yes>
+<meta name=apple-mobile-web-app-capable content=yes>
+<meta name=apple-mobile-web-app-status-bar-style content=black>
+<link rel=manifest href=manifest.webmanifest>
+<link rel=apple-touch-icon href=icons/icon-192.png>
+<link rel=icon href=icons/icon-192.png>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101112;color:#f7f8f6;font:16px Arial,sans-serif;--lime:#c2fa51;--edge:#343639;color-scheme:dark}
 header{border-bottom:1px solid var(--edge)}main,nav{width:min(1060px,92%);margin:auto}nav,.row,.spread,.logo,button,.pick{display:flex;align-items:center;gap:10px}nav,.spread{justify-content:space-between}nav{height:76px}.logo{font-size:24px;font-weight:1000;font-style:italic;letter-spacing:-1px}
@@ -11,6 +18,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 @media(max-width:420px){.tabs button{flex:1;flex-direction:column;font-size:13px;white-space:nowrap;padding:8px 4px}}
 </style><link rel=stylesheet href="vbt.css">
 <header><nav><div class=logo><svg style="width:39px;height:35px;stroke:var(--lime);stroke-width:3" viewBox="0 0 36 30"><path d="M3 19l6-10m-2 15L18 5M12 15h13m-7 10L29 6m-2 15 6-10"/></svg>BARRA</div><button class=plain onclick="guide.showModal()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></svg>Cómo filmar</button></nav></header>
+<div id=pwa-bar><span id=pwa-status class=pwa-status role=status></span><button id=pwa-install hidden>Instalar app</button><button id=pwa-update hidden>Actualizar</button><label class=pick>Restaurar respaldo<input id=pwa-restore type=file accept=application/json hidden></label><button id=pwa-backup>Respaldo</button></div>
 <main><h1>Velocidad de la barra</h1><p>Medí la velocidad, el recorrido y la pérdida de velocidad de cada serie.</p>
 <div class="row tabs" id=tabs></div>
 <section id=views><div class="row"><b>Ángulo</b><button id=side aria-pressed=true>Perfil</button><button id=rear aria-pressed=false>¾ trasero</button></div>
@@ -48,4 +56,4 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <div class="row info"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Tu video se procesa en este dispositivo y queda fuera del servidor.</div>
 <div class=tip id=tips></div></main>
 <dialog id=guide><h2>Cómo filmar tu serie</h2><ol><li>Mantené la cámara fija y nivelada a la altura media del recorrido. Para perfil, apuntá perpendicular al disco. Para sentadilla a ¾ trasero, filmá en diagonal desde atrás, a unos 45° del perfil, con suficiente distancia y sin gran angular. Evitá la toma desde atrás de frente.</li><li>Usá buena luz, cámara fija y velocidad normal. Evitá zoom, cortes y cámara lenta. Si podés, grabá a 60 fps.</li><li>Mantené el disco entero visible y el centro despejado. Medí el diámetro exterior de tu disco.</li><li>Elegí el instante previo a la primera repetición. Marcá el borde superior y el inferior sobre una línea que cruce el centro. En ¾ trasero, tocá además el extremo derecho o izquierdo del óvalo, a media altura. Usá siempre la misma cara del disco. En esta vista la app exige una bajada previa para evitar contar la salida del rack. Verificá que la cruz siga el centro del óvalo durante la serie. El extremo de la manga puede quedar desplazado.</li></ol><button class=primary onclick="guide.close()">Entendido</button></dialog>
-<script src="app.js"></script><script src="vbt.js"></script></html>
+<script src="app.js"></script><script src="vbt.js"></script><script src="backup.js"></script><script src="pwa-config.js"></script><script src="pwa.js"></script></html>

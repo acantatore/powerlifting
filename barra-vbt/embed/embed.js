@@ -27,6 +27,14 @@
   }
   /* Envío a un destino explícito (para errores pre-handshake). */
   function sendTo(src, org, msg) { if (src && typeof src.postMessage === 'function') src.postMessage(msg, org); }
+  /* Un error correlaciona el instanceId/requestId del pedido (sin ligarlos). */
+  function correlate(reply, msg) {
+    if (msg) {
+      if (reply.instanceId == null && msg.instanceId != null) reply.instanceId = msg.instanceId;
+      if (reply.requestId == null && msg.requestId != null) reply.requestId = msg.requestId;
+    }
+    return reply;
+  }
   function setStatus(t) { if (statusEl) statusEl.textContent = t; }
   function hostMsg(type, extra) {
     return Object.assign({ type, version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: nextReq() }, extra || {});
@@ -121,7 +129,9 @@
   /* Mensaje del host: ventana real + origen exacto + instancia negociada. */
   window.addEventListener('message', ev => {
     if (!handshake) {
-      if (ev.source !== window.parent) return; /* init sólo desde el padre real */
+      /* padre real + origen permitido y no opaco; todo lo demás se descarta */
+      if (ev.source !== window.parent) return;
+      if (!ev.origin || allowed.indexOf(ev.origin) === -1) return;
     } else {
       if (ev.source !== parentWindow || ev.origin !== parentOrigin) return;
     }
@@ -131,7 +141,7 @@
     if (msg && (msg.type === 'configure' || msg.type === 'init') && msg.settings) {
       const bad = unrepresentable(msg.settings);
       if (bad.length) {
-        sendTo(ev.source, ev.origin, { type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: msg.requestId, code: 'SETTINGS_NOT_APPLIED', recoverable: true, fields: bad });
+        sendTo(ev.source, ev.origin, { type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: msg.instanceId, requestId: msg.requestId, code: 'SETTINGS_NOT_APPLIED', recoverable: true, fields: bad });
         return;
       }
     }
@@ -153,7 +163,7 @@
     if (!reply) return;
     /* Errores pre-handshake: se devuelven al event.source real con su origen
        exacto (parentWindow aún no está ligado); no se liga en el fallo. */
-    if (reply.type === 'error' && !handshake) { sendTo(ev.source, ev.origin, reply); return; }
+    if (reply.type === 'error' && !handshake) { sendTo(ev.source, ev.origin, correlate(reply, msg)); return; }
     if (reply.type === 'ready') {
       const wasFirst = firstHandshake;
       parentWindow = ev.source; parentOrigin = ev.origin; handshake = true; firstHandshake = false;
