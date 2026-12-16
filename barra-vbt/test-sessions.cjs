@@ -1,0 +1,178 @@
+'use strict';
+/* Tests de sesiones (issue #3). Node sin navegador: volumen, exclusión de reps,
+   comparación entre sesiones, CSV y migración idempotente. Uso: node test-sessions.cjs */
+
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const DIR = __dirname;
+const read = f => fs.readFileSync(path.join(DIR, f), 'utf8');
+
+let passed = 0, failed = 0;
+async function test(name, fn) {
+  try { await fn(); console.log('ok - ' + name); passed++; }
+  catch (e) { console.error('not ok - ' + name + '\n  ' + (e && e.message)); failed++; process.exitCode = 1; }
+}
+
+function load() {
+  const sb = { console, Promise, URL, JSON, Date, Math, Object, Set };
+  sb.self = sb; sb.globalThis = sb;
+  vm.createContext(sb);
+  vm.runInContext(read('sessions.js'), sb);
+  return sb.BARRA_SESSIONS;
+}
+const S = load();
+
+function memAdapter() {
+  const data = { sessions: [], blocks: [], sets: [], reps: [] };
+  return {
+    async put(store, obj) { const a = data[store]; const i = a.findIndex(x => x.id === obj.id); if (i >= 0) a[i] = obj; else a.push(obj); return obj; },
+    async get(store, id) { return data[store].find(x => x.id === id); },
+    async all(store) { return data[store].slice(); },
+    async where(store, idx, val) { return data[store].filter(x => x[idx] === val); }
+  };
+}
+
+/* Construye un documento de sesión: bloques -> sets -> reps. */
+function buildDoc(spec) {
+  const doc = { session: { id: 's1', status: 'active' }, blocks: [], sets: [], reps: [] };
+  let bi = 0, si = 0;
+  for (const blk of spec.blocks) {
+    const block = { id: 'b' + (bi++), sessionId: 's1', position: bi, lift: blk.lift, variation: blk.variation || null };
+    doc.blocks.push(block);
+    for (const setSpec of blk.sets) {
+      const set = {
+        id: 'set' + (si++), blockId: block.id, position: si, loadKg: setSpec.kg,
+        rpe: null, view: setSpec.view || 'side', calibDiameterCm: 30, analysisStatus: 'complete',
+        algorithmVersion: setSpec.algo || 'v1', includeInProfile: true,
+        targetVelocityMs: setSpec.target, lossLimitPct: null, ref1RM: null
+      };
+      doc.sets.push(set);
+      for (let r = 0; r < setSpec.reps; r++) {
+        doc.reps.push({
+          setId: set.id, seq: r + 1, included: true, startS: r, durationS: 1.5,
+          travelCm: 40, meanMs: setSpec.mean, peakMs: setSpec.mean + 0.1, lossPct: r * 2
+        });
+      }
+    }
+  }
+  return doc;
+}
+
+(async () => {
+  await test('volumen: 2 bloques, 6 sets, 15 reps y 2040 kg', () => {
+    const doc = buildDoc({ blocks: [
+      { lift: 'squat', variation: 'paused', sets: [{ kg: 190, reps: 2, mean: 0.5 }, { kg: 190, reps: 2, mean: 0.5 }, { kg: 190, reps: 2, mean: 0.5 }] },
+      { lift: 'bench_press', variation: 'spoto', sets: [{ kg: 100, reps: 3, mean: 0.4 }, { kg: 100, reps: 3, mean: 0.4 }, { kg: 100, reps: 3, mean: 0.4 }] }
+    ] });
+    assert.equal(doc.blocks.length, 2);
+    assert.equal(doc.sets.length, 6);
+    assert.equal(doc.reps.length, 15);
+    assert.equal(S.sessionVolume(doc.blocks, doc.sets, doc.reps), 2040);
+  });
+
+  await test('excluir una rep baja el volumen a 1850 y restaurar lo recupera', () => {
+    const doc = buildDoc({ blocks: [
+      { lift: 'squat', variation: 'paused', sets: [{ kg: 190, reps: 2, mean: 0.5 }, { kg: 190, reps: 2, mean: 0.5 }, { kg: 190, reps: 2, mean: 0.5 }] },
+      { lift: 'bench_press', variation: 'spoto', sets: [{ kg: 100, reps: 3, mean: 0.4 }, { kg: 100, reps: 3, mean: 0.4 }, { kg: 100, reps: 3, mean: 0.4 }] }
+    ] });
+    doc.reps[0].included = false; /* excluir una rep de sentadilla */
+    assert.equal(S.sessionVolume(doc.blocks, doc.sets, doc.reps), 1850);
+    doc.reps[0].included = true;
+    assert.equal(S.sessionVolume(doc.blocks, doc.sets, doc.reps), 2040);
+  });
+
+  await test('summarizeSet: mejor media, pérdida final y cumplimiento de objetivo', () => {
+    const doc = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 3, mean: 0.6, target: 0.5 }] }] });
+    const set = doc.sets[0];
+    const reps = doc.reps.filter(r => r.setId === set.id);
+    const sum = S.summarizeSet(set, reps);
+    assert.equal(sum.bestMeanMs, 0.6);
+    assert.equal(sum.includedReps, 3);
+    assert.ok(Math.abs(sum.targetAttainment - 1.2) < 1e-9);
+  });
+
+  await test('comparar sesiones: sólo grupos coincidentes dan deltas; marca versión', () => {
+    const a = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5, algo: 'v1' }] }] });
+    const b = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.7, algo: 'v1' }] }] });
+    const cmp = S.compareSessions(a, b);
+    assert.equal(cmp.matched.length, 1);
+    assert.ok(Math.abs(cmp.matched[0].deltaBestMeanMs - 0.2) < 1e-9);
+    assert.equal(cmp.unmatched.length, 0);
+    /* versión distinta se flaggea */
+    b.sets[0].algorithmVersion = 'v2';
+    const cmp2 = S.compareSessions(a, b);
+    assert.equal(cmp2.algoMismatch, true);
+  });
+
+  await test('comparar sesiones: grupo sin par se reporta como no coincidente', () => {
+    const a = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5 }] }] });
+    const b = buildDoc({ blocks: [{ lift: 'deadlift', sets: [{ kg: 100, reps: 2, mean: 0.5 }] }] });
+    const cmp = S.compareSessions(a, b);
+    assert.equal(cmp.matched.length, 0);
+    assert.equal(cmp.unmatched.length, 2);
+  });
+
+  await test('CSV: una fila por rep con IDs estables y unidades', () => {
+    const doc = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5 }] }] });
+    const csv = S.toCSV(doc);
+    const lines = csv.split('\r\n');
+    assert.ok(lines[0].includes('session_id') && lines[0].includes('mean_ms'));
+    assert.equal(lines.length, 3); /* cabecera + 2 reps */
+    assert.ok(lines[1].startsWith('s1,'));
+  });
+
+  await test('migración de perfiles legacy es idempotente', () => {
+    const m = new Map();
+    const ls = {
+      get length() { return m.size; }, key: i => [...m.keys()][i] ?? null,
+      getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k)
+    };
+    ls.setItem('barra.2.Sentadilla', '{"entries":[]}');
+    ls.setItem('barra.2.Banca', '{"entries":[]}');
+    const r1 = S.migrateLegacy(ls);
+    assert.equal(r1.migrated, 2);
+    const r2 = S.migrateLegacy(ls);
+    assert.equal(r2.migrated, 0, 'segunda pasada duplicó');
+  });
+
+  await test('store con adaptador: put/get/where round-trip', async () => {
+    const store = S.createStore(memAdapter());
+    const set = { id: 'x1', blockId: 'b1', loadKg: 100 };
+    await store.putSet(set);
+    const got = await store.getSession('nope');
+    assert.equal(got, undefined);
+    await store.putSet(set); /* re-put no duplica (mismo id) */
+    const reps = await store.repsOf('x1');
+    assert.deepEqual(reps, []);
+  });
+
+  await test('respaldo v2: ida y vuelta de sesiones sobre un store', async () => {
+    const m = new Map();
+    const ls = { get length() { return m.size; }, key: i => [...m.keys()][i] ?? null,
+      getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
+    const sb = { console, Promise, URL, JSON, Date, Math, Object, Set, localStorage: ls };
+    sb.self = sb; sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(read('sessions.js'), sb);
+    vm.runInContext(read('backup.js'), sb);
+    const doc = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5 }] }] });
+    doc.session = { id: 's1', status: 'finished' };
+    const text = sb.VBT.exportBackup(doc);
+    const parsed = JSON.parse(text);
+    assert.equal(parsed.version, 2);
+    assert.equal(parsed.sessions.sets.length, 1);
+    const adapter = memAdapter();
+    const res = await sb.VBT.restoreSessions(text, adapter);
+    assert.ok(res.ok);
+    assert.equal(res.sets, 1);
+    const store = S.createStore(adapter);
+    const sets = await store.setsOf(doc.blocks[0].id);
+    assert.equal(sets.length, 1);
+  });
+
+  console.log('\n' + passed + ' ok, ' + failed + ' fail');
+  if (failed) process.exitCode = 1;
+})();

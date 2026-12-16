@@ -6,13 +6,21 @@
 
   const PREFIX = 'barra.2.';
   const FORMAT = 'barra-backup';
-  const VERSION = 1;
+  const VERSION = 2; /* v2 añade sesiones/blocks/sets/reps; v1 sigue siendo legible */
 
-  function exportBackup() {
+  function exportBackup(sessionsDoc) {
     const out = { format: FORMAT, version: VERSION, exported: new Date().toISOString(), entries: {} };
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && k.indexOf(PREFIX) === 0) out.entries[k] = localStorage.getItem(k);
+    }
+    if (sessionsDoc) {
+      out.sessions = {
+        sessions: sessionsDoc.sessions || [],
+        blocks: sessionsDoc.blocks || [],
+        sets: sessionsDoc.sets || [],
+        reps: sessionsDoc.reps || []
+      };
     }
     return JSON.stringify(out, null, 2);
   }
@@ -26,7 +34,7 @@
     if (!data || data.format !== FORMAT || !data.entries || typeof data.entries !== 'object') {
       return { ok: false, error: 'Formato no reconocido' };
     }
-    if (data.version !== VERSION) return { ok: false, error: 'Versión de respaldo no soportada' };
+    if (data.version !== 1 && data.version !== VERSION) return { ok: false, error: 'Versión de respaldo no soportada' };
     for (const k in data.entries) {
       if (k.indexOf(PREFIX) !== 0) return { ok: false, error: 'Clave fuera de BARRA: ' + k };
       if (typeof data.entries[k] !== 'string') return { ok: false, error: 'Entrada inválida: ' + k };
@@ -60,9 +68,27 @@
      datos. Si el formato cambia, se versiona acá antes de borrar lo viejo. */
   function migrate() { return true; }
 
+  /* Restaura la sección de sesiones (v2) sobre un adaptador de store. Devuelve
+     cuántas entidades escribió; no toca perfiles. */
+  async function restoreSessions(text, store) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'JSON inválido' }; }
+    if (!data || data.format !== FORMAT || data.version !== VERSION || !data.sessions) {
+      return { ok: false, error: 'Sin sesiones en el respaldo' };
+    }
+    const st = root.BARRA_SESSIONS.createStore(store);
+    const s = data.sessions;
+    for (const x of s.sessions || []) await st.putSession(x);
+    for (const x of s.blocks || []) await st.putBlock(x);
+    for (const x of s.sets || []) await st.putSet(x);
+    for (const x of s.reps || []) await st.putRep(x);
+    return { ok: true, sessions: (s.sessions || []).length, blocks: (s.blocks || []).length, sets: (s.sets || []).length, reps: (s.reps || []).length };
+  }
+
   root.VBT = root.VBT || {};
   root.VBT.backupPrefix = PREFIX;
   root.VBT.exportBackup = exportBackup;
   root.VBT.importBackup = importBackup;
+  root.VBT.restoreSessions = restoreSessions;
   root.VBT.migrate = migrate;
 })(typeof self !== 'undefined' ? self : globalThis);
