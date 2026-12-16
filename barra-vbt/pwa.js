@@ -82,6 +82,9 @@
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js', { scope: './' }).then(reg => {
         refreshStatus();
+        /* Una actualización ya instalada (otra pestaña controlada por el worker viejo)
+           no dispara updatefound; mostrar el botón si reg.waiting ya existe. */
+        if (reg.waiting && updateBtn) updateBtn.hidden = false;
 
         reg.addEventListener('updatefound', () => {
           const nw = reg.installing;
@@ -93,7 +96,13 @@
           });
         });
 
-        navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
+        /* No recargar en la primera adquisición de control (visita inicial);
+           solo cuando un update aceptado reemplaza al worker activo. */
+        let hadController = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (hadController) location.reload();
+          hadController = true;
+        });
 
         /* Ceder el control cuando la app está idle, para no cortar un análisis. */
         const release = () => {

@@ -18,6 +18,32 @@ async function test(name, fn) {
   catch (e) { console.error('not ok - ' + name + '\n  ' + (e && e.message)); failed++; process.exitCode = 1; }
 }
 
+/* --- mock de DOM/ventana para pwa.js --- */
+function pwaMock() {
+  const events = { window: {}, document: {} };
+  const els = {};
+  const el = id => els[id] || (els[id] = { id, hidden: true, textContent: '', addEventListener() {}, value: '' });
+  const reloaded = [];
+  const workers = [];
+  const document = {
+    getElementById: el, querySelector: () => el('q'),
+    addEventListener: (t, fn) => { (events.document[t] || (events.document[t] = [])).push(fn); }
+  };
+  const window = {
+    addEventListener: (t, fn) => { (events.window[t] || (events.window[t] = [])).push(fn); },
+    location: { reload() { reloaded.push(1); } }
+  };
+  const swListeners = {};
+  const navigator = { serviceWorker: {
+    register: () => Promise.resolve({ scope: './', updateViaCache: 'imports', addEventListener() {}, unregister: () => Promise.resolve(true) }),
+    controller: null,
+    addEventListener: (t, fn) => { (swListeners[t] || (swListeners[t] = [])).push(fn); },
+    __fire: (t, ev) => (swListeners[t] || []).forEach(f => f(ev)),
+    __workers: workers
+  } };
+  return { window, document, navigator, location: window.location, localStorage: memLocalStorage(), __reloads: reloaded, __events: events, __els: els };
+}
+
 /* --- carga de scripts puros en un sandbox --- */
 function loadInSandbox(file, extra) {
   const sandbox = Object.assign({ console, Promise, URL, JSON, Date, Math }, extra || {});
@@ -196,6 +222,24 @@ function fire(sw, type, ev) {
     const sb = loadInSandbox('backup.js', { localStorage: memLocalStorage() });
     assert.equal(sb.VBT.migrate(), true);
     assert.equal(sb.VBT.migrate(), true);
+  });
+
+  await test('sw: una actualización ya en espera al abrir se ofrece sin updatefound', async () => {
+    const sb = loadInSandbox('pwa.js', pwaMock());
+    const reg = { scope: './', updateViaCache: 'imports', addEventListener() {}, unregister: () => Promise.resolve(true), waiting: { postMessage() {} } };
+    sb.navigator.serviceWorker.register = () => Promise.resolve(reg);
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    assert.equal(sb.__els['pwa-update'].hidden, false);
+  });
+
+  await test('sw: la primera adquisición de control no recarga la página', async () => {
+    const sb = loadInSandbox('pwa.js', pwaMock());
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    sb.navigator.serviceWorker.controller = {};
+    sb.navigator.serviceWorker.__fire('controllerchange', {});
+    assert.equal(sb.__reloads.length, 0);
   });
 
   /* ===== service worker ===== */
