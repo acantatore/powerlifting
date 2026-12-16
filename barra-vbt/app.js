@@ -53,7 +53,10 @@ function loadVideo(f){
  if(url)URL.revokeObjectURL(url)
  example=!f;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:'Ejemplo simulado · 2 repeticiones'
  $('kg').value='';$('diam').value=45
- v.src=f?(url=URL.createObjectURL(f)):'demo.mp4'
+ v.src=f?(url=URL.createObjectURL(f)):(self.BARRA_DEMO_BASE||'')+'demo.mp4'
+ /* El embed re-aplica su configuración autoritativa tras limpiar kg/diam. */
+ if(window.BARRA_ONWORK)window.BARRA_ONWORK()
+ if(window.BARRA_EMBED_REAPPLY)window.BARRA_EMBED_REAPPLY()
 }
 $('demo').onclick=()=>loadVideo()
 $('file').onchange=e=>{if(e.target.files.length)loadVideo(e.target.files[0]);e.target.value=''}
@@ -70,6 +73,7 @@ v.onloadeddata=()=>{
 }
 function resetVideo(){
  v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];reps=[];all=[];if(url)URL.revokeObjectURL(url);url=null
+ if(window.BARRA_ONWORK)window.BARRA_ONWORK()
  if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle')
 }
 $('reset').onclick=resetVideo
@@ -276,4 +280,4 @@ $('csv').onclick=()=>{
    el CSV, sin redondear). Lives en snapshot.js; acá se une con el estado vivo. */
 window.BARRA_HAS_REPS=()=>reps.length>0
 window.BARRA_SNAPSHOT=()=>window.BARRA_SNAPSHOT_MODULE.buildSnapshot(reps,configValues(),
- {lift,view:viewName(),rearView,diamCm:Number($('diam').value),example,warning})
+  {lift:({'Sentadilla':'squat','Banca':'bench_press','Peso muerto':'deadlift'})[lift]||'squat',view:rearView?'rear_three_quarter':'side',rearView,diamCm:Number($('diam').value),example,warning})

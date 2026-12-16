@@ -1,7 +1,8 @@
 /* BARRA VBT — controlador del embed (issue #1).
    Une el protocolo puro con el analizador real: settings del host a controles
-   reales, lifecycle completo, storage de memoria, reset cancelable y resultado
-   revisado inmutable con destino explícito. */
+   reales (re-aplicados tras cargar video), lifecycle completo, storage de
+   memoria, reset transaccional cancelable, preview de resultado inmutable con
+   destino explícito e invalidación, y resize automático ligado al handshake. */
 (function () {
   'use strict';
   const cfg = self.BARRA_EMBED_CONFIG || {};
@@ -9,12 +10,12 @@
   const frame = self.BARRA_EMBED.createFrame({ allowedOrigins: allowed, send: msg => send(msg) });
   const $ = id => document.getElementById(id);
   const liftSel = $('e-lift'), viewSel = $('e-view');
-  const statusEl = $('e-status'), resultEl = $('e-result');
-  const shareBtn = $('e-share'), resetBtn = $('e-reset');
-  const resizeBtn = $('e-resize');
+  const statusEl = $('embed-status'), resultEl = $('embed-result');
+  const shareBtn = $('e-share'), cancelBtn = $('e-cancel'), videoBtn = $('e-video');
 
-  let parentWindow = null, parentOrigin = null, handshake = false;
-  let resetPending = false, pendingShare = null;
+  let parentWindow = null, parentOrigin = null, handshake = false, firstHandshake = true;
+  let resetPending = false, pendingShare = null, reqSeq = 0;
+  const nextReq = () => 'req-' + Date.now().toString(36) + '-' + (++reqSeq);
 
   const LIFT_TO_TAB = { squat: 'Sentadilla', bench_press: 'Banca', deadlift: 'Peso muerto' };
 
@@ -24,8 +25,17 @@
     parentWindow.postMessage(msg, parentOrigin);
   }
   function setStatus(t) { if (statusEl) statusEl.textContent = t; }
+  function hostMsg(type, extra) {
+    return Object.assign({ type, version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: nextReq() }, extra || {});
+  }
 
-  /* Settings del host -> controles reales del analizador. */
+  /* Settings del host -> controles reales del analizador, acotados a los
+     rangos reales de cada input (para que un borde no quede en null). */
+  function clampTo(el, v) {
+    const lo = el.min !== '' && el.min != null ? Number(el.min) : -Infinity;
+    const hi = el.max !== '' && el.max != null ? Number(el.max) : Infinity;
+    return Math.min(hi, Math.max(lo, v));
+  }
   function applySettings(s) {
     if (!s) return;
     if (s.lift && LIFT_TO_TAB[s.lift]) {
@@ -33,29 +43,41 @@
       if (btn) btn.click();
     }
     if (s.view) { if (s.view === 'rear_three_quarter') $('rear').click(); else $('side').click(); }
-    const setNum = (id, v) => { const el = $(id); if (el && typeof v === 'number' && isFinite(v)) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+    const setNum = (id, v) => { const el = $(id); if (el && typeof v === 'number' && isFinite(v)) { el.value = clampTo(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); } };
     setNum('kg', s.loadKg);
     setNum('goal', s.targetVelocityMs);
     setNum('limit', s.velocityLossLimitPct);
-    if (s.plateDiameterCm !== undefined && $('diam')) { $('diam').value = s.plateDiameterCm; $('diam').dispatchEvent(new Event('change', { bubbles: true })); }
+    if (s.plateDiameterCm !== undefined && $('diam')) { $('diam').value = clampTo($('diam'), s.plateDiameterCm); $('diam').dispatchEvent(new Event('change', { bubbles: true })); }
   }
   function syncSelectors() {
     const st = frame.getSettings() || {};
     if (liftSel) liftSel.value = st.lift || 'squat';
     if (viewSel) viewSel.value = st.view || 'side';
   }
+  /* El analizador re-aplica la config autoritativa del embed tras cargar video. */
+  window.BARRA_EMBED_REAPPLY = () => { if (handshake) { applySettings(frame.getSettings()); syncSelectors(); } };
+
+  /* Invalida el preview pendiente: cualquier trabajo nuevo/revisión/reset. */
+  function invalidateShare() {
+    pendingShare = null;
+    if (shareBtn) { shareBtn.textContent = 'Compartir resultado'; shareBtn.disabled = true; }
+    if (cancelBtn) cancelBtn.hidden = true;
+    if (resultEl) resultEl.hidden = true;
+  }
+  window.BARRA_ONWORK = () => invalidateShare();
 
   /* Lifecycle del analizador -> protocolo. */
   window.BARRA_ONPHASE = p => {
-    if (p === 'analyzing' || p === 'calibrating') { if (!resetPending) frame.setState(p); }
-    else if (p === 'phase-done') { if (!resetPending && !(window.BARRA_HAS_REPS && window.BARRA_HAS_REPS())) frame.setState('idle'); }
-    else if (p === 'idle') { if (!resetPending) frame.setState('idle'); }
+    if (resetPending) return;
+    if (p === 'analyzing' || p === 'calibrating') frame.setState(p);
+    else if (p === 'phase-done') { if (!(window.BARRA_HAS_REPS && window.BARRA_HAS_REPS())) frame.setState('idle'); }
+    else if (p === 'idle') frame.setState('idle');
   };
   window.BARRA_ONRESULT = () => {
     if (resetPending) return; /* un reset en curso no se re-habilita */
+    invalidateShare();
     frame.setState('review');
     if (shareBtn) shareBtn.disabled = false;
-    resultEl.hidden = false;
     setStatus('revisión: confirmado el análisis');
   };
 
@@ -67,13 +89,17 @@
       if (ev.source !== parentWindow || ev.origin !== parentOrigin) return;
     }
     const msg = ev.data;
+    /* Reset en curso: se ignora cualquier otro mensaje hasta terminar. */
+    if (resetPending && msg && msg.type !== 'reset') { send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: (msg && msg.requestId) || null, code: 'RESET_IN_PROGRESS', recoverable: true }); return; }
     const reply = frame.onHostMessage(msg, ev.origin);
     if (!reply) return;
     if (reply.type === 'ready') {
-      parentWindow = ev.source; parentOrigin = ev.origin; handshake = true;
-      applySettings(frame.getSettings());
+      const wasFirst = firstHandshake;
+      parentWindow = ev.source; parentOrigin = ev.origin; handshake = true; firstHandshake = false;
+      if (wasFirst) applySettings(frame.getSettings()); /* sólo en el primer handshake */
       syncSelectors();
       setStatus('listo: handshake ' + ev.origin);
+      reportResize();
     }
     if (reply.type === 'configured' && reply.settings) {
       applySettings(reply.settings);
@@ -84,24 +110,25 @@
     send(reply);
   });
 
-  /* Reset: confirma pérdida, cancela el trabajo real y recién entonces ack. */
+  /* Reset transaccional: confirma la pérdida, cancela el trabajo real y recién
+     entonces commitea idle/limpieza y ackea. En denial conserva el estado. */
   function handleReset(reply) {
     resetPending = true;
     const hasWork = !$('work').hidden || !$('out').hidden;
     const proceed = !hasWork || window.confirm('El análisis en curso se descarta. ¿Continuar?');
     if (!proceed) {
-      resetPending = false;
+      resetPending = false; /* estado intacto: sigue compartible */
       send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: reply.instanceId, requestId: reply.requestId, code: 'RESET_CANCELED', recoverable: true });
       return;
     }
     const done = window.BARRA_RESET ? window.BARRA_RESET() : Promise.resolve();
     Promise.resolve(done).then(() => {
+      frame.commitReset();
       resetPending = false;
-      frame.setState('idle');
-      resultEl.hidden = true;
-      if (shareBtn) shareBtn.disabled = true;
+      invalidateShare();
       setStatus('reset ok');
       send(reply); /* ack sólo tras cancelar y limpiar */
+      reportResize();
     });
   }
 
@@ -111,42 +138,51 @@
       const snap = window.BARRA_SNAPSHOT ? window.BARRA_SNAPSHOT() : null;
       if (!snap) { setStatus('error: sin resultado'); return; }
       pendingShare = snap;
-      resultEl.hidden = false;
-      resultEl.textContent = 'Destino: ' + (parentOrigin || '?') + '\n\n' + JSON.stringify(snap, null, 2);
+      if (resultEl) { resultEl.hidden = false; resultEl.textContent = 'Destino: ' + (parentOrigin || '?') + '\n\n' + JSON.stringify(snap, null, 2); }
       shareBtn.textContent = 'Confirmar envío';
+      if (cancelBtn) cancelBtn.hidden = false;
       setStatus('revisá el preview y confirmá');
       return;
     }
-    const res = frame.emitResult(pendingShare, 'share-' + Date.now());
+    const res = frame.emitResult(pendingShare, nextReq());
     pendingShare = null;
     shareBtn.textContent = 'Compartir resultado';
+    if (cancelBtn) cancelBtn.hidden = true;
     if (res.type === 'result') {
-      resultEl.hidden = false;
-      resultEl.textContent = JSON.stringify(res, null, 2);
+      if (resultEl) { resultEl.hidden = false; resultEl.textContent = JSON.stringify(res, null, 2); }
       send(res);
       setStatus('resultado compartido');
     } else {
       setStatus('error: ' + res.code);
     }
   });
+  if (cancelBtn) cancelBtn.addEventListener('click', () => { invalidateShare(); setStatus('preview cancelado'); });
 
-  if (resetBtn) resetBtn.addEventListener('click', () => {
-    frame.sendHost({ type: 'reset', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId() });
-  });
+  /* Botón del embed para cargar video: dispara el file input real. */
+  if (videoBtn) videoBtn.addEventListener('click', () => { const f = $('file'); if (f) f.click(); });
 
   /* Acciones persistentes deshabilitadas en embed (storage de memoria). */
   if ($('saveSet')) $('saveSet').disabled = true;
   if ($('add')) $('add').disabled = true;
 
-  if (liftSel) liftSel.addEventListener('change', () => frame.sendHost({ type: 'configure', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), settings: { lift: liftSel.value } }));
-  if (viewSel) viewSel.addEventListener('change', () => frame.sendHost({ type: 'configure', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), settings: { view: viewSel.value } }));
+  if (liftSel) liftSel.addEventListener('change', () => { frame.sendHost(hostMsg('configure', { settings: { lift: liftSel.value } })); });
+  if (viewSel) viewSel.addEventListener('change', () => { frame.sendHost(hostMsg('configure', { settings: { view: viewSel.value } })); });
 
-  if (resizeBtn) resizeBtn.addEventListener('click', () => {
-    const w = (cfg.defaultWidth || 480), h = (cfg.defaultHeight || 360);
-    frame.sendHost({ type: 'resize', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), width: w, height: h });
-    setStatus('resize ' + w + 'x' + h);
-  });
+  /* Resize automático del contenido, ligado al handshake (sin wildcard). */
+  function reportResize() {
+    if (!handshake || !parentWindow) return;
+    const h = Math.max(1, document.body ? document.body.scrollHeight : 0);
+    const w = Math.max(1, document.documentElement ? document.documentElement.clientWidth : 0);
+    send(hostMsg('resize', { width: w, height: h }));
+  }
+  if (typeof ResizeObserver === 'function' && document.body) {
+    let last = 0;
+    new ResizeObserver(() => {
+      const h = document.body.scrollHeight;
+      if (h !== last) { last = h; if (handshake) reportResize(); }
+    }).observe(document.body);
+  }
 
-  frame.sendHost({ type: 'init', version: self.BARRA_EMBED.PROTOCOL, allowedOrigins: allowed, settings: frame.getSettings() });
-  self.BARRA_EMBED_CONTROLLER = { frame, send, applySettings };
+  frame.sendHost(hostMsg('init', { allowedOrigins: allowed, settings: frame.getSettings() }));
+  self.BARRA_EMBED_CONTROLLER = { frame, send, applySettings, invalidateShare };
 })();

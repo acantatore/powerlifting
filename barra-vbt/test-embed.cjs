@@ -1,6 +1,7 @@
 'use strict';
 /* Tests del embed (issue #1). Corren en Node sin navegador: protocolo v1,
-   negociación, allowlist de orígenes, gate BUSY, validación de vistas y
+   negociación, allowlist de orígenes, gate BUSY, validación de vistas,
+   identificadores obligatorios, reset transaccional, invalidación de preview y
    emisión deduplicada de resultados. Uso: node test-embed.cjs */
 
 const assert = require('node:assert');
@@ -41,15 +42,15 @@ const HOST = 'https://host.test';
 
   await test('reinit idéntico es idempotente (no duplica estado)', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
-    const r2 = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
+    const r2 = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r2' }, HOST);
     assert.equal(r2.type, 'ready');
     assert.equal(r2.instanceId, 'i1');
   });
 
   await test('versión incompatible se rechaza sin mutar el estado', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    const r = f.onHostMessage({ type: 'init', version: 2, instanceId: 'i1' }, HOST);
+    const r = f.onHostMessage({ type: 'init', version: 2, instanceId: 'i1', requestId: 'r1' }, HOST);
     assert.equal(r.type, 'error');
     assert.equal(r.code, 'INCOMPATIBLE_VERSION');
     assert.equal(f.inst.instanceId, null);
@@ -57,18 +58,43 @@ const HOST = 'https://host.test';
 
   await test('origen ajeno u opaco se rechaza', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    const ajeno = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, 'https://otro.test');
+    const ajeno = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, 'https://otro.test');
     assert.equal(ajeno.code, 'ORIGIN_NOT_ALLOWED');
-    const opaco = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, '');
+    const opaco = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, '');
     assert.equal(opaco.code, 'ORIGIN_NOT_ALLOWED');
+  });
+
+  await test('identificadores obligatorios: sin instanceId/requestId se rechaza', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    const noInst = f.onHostMessage({ type: 'init', version: 1, requestId: 'r1' }, HOST);
+    assert.equal(noInst.code, 'MISSING_INSTANCE_ID');
+    const noReq = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
+    assert.equal(noReq.code, 'MISSING_REQUEST_ID');
+    assert.equal(f.inst.instanceId, null, 'ligó instancia pese a faltar ids');
+  });
+
+  await test('init inválido no liga instancia ni settings (valida antes de bind)', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    const r = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1', settings: { loadKg: -5 } }, HOST);
+    assert.equal(r.code, 'INVALID_LOAD');
+    assert.equal(f.inst.instanceId, null, 'asignó instanceId pese al init inválido');
+    assert.equal(f.inst.settings, null);
+  });
+
+  await test('init de otra instancia tras el handshake se rechaza', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'A', requestId: 'r1' }, HOST);
+    const r = f.onHostMessage({ type: 'init', version: 1, instanceId: 'B', requestId: 'r2' }, HOST);
+    assert.equal(r.code, 'WRONG_INSTANCE');
+    assert.equal(f.inst.instanceId, 'A', 'reemplazó la instancia negociada');
   });
 
   await test('configure antes de init se rechaza; tras init aplica', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    const before = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'squat' } }, HOST);
+    const before = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r1', settings: { lift: 'squat' } }, HOST);
     assert.equal(before.code, 'NOT_INITIALIZED');
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
-    const ok = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'bench_press', loadKg: 80 } }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r2' }, HOST);
+    const ok = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { lift: 'bench_press', loadKg: 80 } }, HOST);
     assert.equal(ok.type, 'configured');
     assert.equal(ok.settings.lift, 'bench_press');
     assert.equal(ok.settings.loadKg, 80);
@@ -76,44 +102,47 @@ const HOST = 'https://host.test';
 
   await test('configure durante análisis se rechaza con BUSY', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
     f.setState('analyzing');
-    const r = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'squat' } }, HOST);
+    const r = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'squat' } }, HOST);
     assert.equal(r.code, 'BUSY');
     assert.equal(f.getSettings(), null, 'mutó el estado pese a BUSY');
   });
 
   await test('vista rear_three_quarter sólo para sentadilla', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
-    const bench = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'bench_press', view: 'rear_three_quarter' } }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
+    const bench = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'bench_press', view: 'rear_three_quarter' } }, HOST);
     assert.equal(bench.code, 'INVALID_VIEW');
-    const squat = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'squat', view: 'rear_three_quarter' } }, HOST);
+    const squat = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { lift: 'squat', view: 'rear_three_quarter' } }, HOST);
     assert.equal(squat.type, 'configured');
   });
 
   await test('settings inválidos se rechazan atómicamente', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
-    const r = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'squat', loadKg: -5 } }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
+    const r = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'squat', loadKg: -5 } }, HOST);
     assert.equal(r.code, 'INVALID_LOAD');
     assert.equal(f.getSettings(), null);
   });
 
-  await test('reset cancela y ack; limpia resultados', () => {
+  await test('reset no muta hasta commitReset; ack diferido', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
     f.setState('review');
-    const r = f.onHostMessage({ type: 'reset', version: 1 }, HOST);
+    const r = f.onHostMessage({ type: 'reset', version: 1, instanceId: 'i1', requestId: 'r2' }, HOST);
     assert.equal(r.type, 'reset');
     assert.equal(r.ok, true);
+    assert.equal(r.pending, true);
+    assert.equal(f.inst.state, 'review', 'mutó el estado antes del commit');
+    f.commitReset();
     assert.equal(f.inst.state, 'idle');
     assert.equal(f.inst.results.length, 0);
   });
 
   await test('result sólo en revisión, con id único y deduplicable', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
     const early = f.emitResult({ lift: 'squat' }, 'x');
     assert.equal(early.code, 'NOT_IN_REVIEW');
     f.setState('review');
@@ -133,33 +162,32 @@ const HOST = 'https://host.test';
 
   await test('configure parcial valida contra el lift vigente (bench + rear se rechaza)', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
-    f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'bench_press' } }, HOST);
-    const bad = f.onHostMessage({ type: 'configure', version: 1, settings: { view: 'rear_three_quarter' } }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
+    f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'bench_press' } }, HOST);
+    const bad = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { view: 'rear_three_quarter' } }, HOST);
     assert.equal(bad.code, 'INVALID_VIEW', 'asumió squat pese al lift vigente bench');
-    const ok = f.onHostMessage({ type: 'configure', version: 1, settings: { view: 'side' } }, HOST);
+    const ok = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r4', settings: { view: 'side' } }, HOST);
     assert.equal(ok.type, 'configured');
     assert.equal(ok.settings.lift, 'bench_press', 'perdió el lift vigente');
   });
 
   await test('configure sólo lift valida el par efectivo inverso (squat/rear + bench se rechaza)', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
-    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
-    f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'squat', view: 'rear_three_quarter' } }, HOST);
-    const bad = f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'bench_press' } }, HOST);
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
+    f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'squat', view: 'rear_three_quarter' } }, HOST);
+    const bad = f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { lift: 'bench_press' } }, HOST);
     assert.equal(bad.code, 'INVALID_VIEW', 'aceptó bench con la vista rear retenida');
     assert.equal(f.getSettings().lift, 'squat', 'mutó el lift pese al rechazo');
   });
 
   await test('instancia cruzada: configure/reset de otra instancia se rechaza', () => {
     const a = E.createFrame({ allowedOrigins: [HOST] });
-    const ra = a.onHostMessage({ type: 'init', version: 1, instanceId: 'A' }, HOST);
-    const wrongCfg = a.onHostMessage({ type: 'configure', version: 1, instanceId: 'B', settings: { lift: 'bench_press' } }, HOST);
+    a.onHostMessage({ type: 'init', version: 1, instanceId: 'A', requestId: 'r1' }, HOST);
+    const wrongCfg = a.onHostMessage({ type: 'configure', version: 1, instanceId: 'B', requestId: 'r2', settings: { lift: 'bench_press' } }, HOST);
     assert.equal(wrongCfg.code, 'WRONG_INSTANCE');
-    const wrongReset = a.onHostMessage({ type: 'reset', version: 1, instanceId: 'B' }, HOST);
+    const wrongReset = a.onHostMessage({ type: 'reset', version: 1, instanceId: 'B', requestId: 'r3' }, HOST);
     assert.equal(wrongReset.code, 'WRONG_INSTANCE');
-    assert.equal(a.inst.state, ra.type === 'ready' ? 'idle' : a.inst.state);
-    const ok = a.onHostMessage({ type: 'configure', version: 1, instanceId: 'A', settings: { lift: 'bench_press' } }, HOST);
+    const ok = a.onHostMessage({ type: 'configure', version: 1, instanceId: 'A', requestId: 'r4', settings: { lift: 'bench_press' } }, HOST);
     assert.equal(ok.type, 'configured');
   });
 
@@ -199,24 +227,33 @@ const HOST = 'https://host.test';
     assert.equal(excl.summary.finalLossPct, (1 - 0.4 / 0.5) * 100, 'pérdida final no recalculada');
   });
 
-  /* Integración del controlador con el analizador real (DOM simulado). */
+  /* Integración del controlador con el analizador real (DOM simulado con los
+     IDs reales de embed/index.html: embed-status, embed-result, e-share,
+     e-cancel, e-video, e-lift, e-view, work, out, kg, diam, goal, limit, tabs). */
   function makeEmbed() {
     const els = {};
     const el = id => {
       if (els[id]) return els[id];
-      const e = { id, value: '', hidden: false, disabled: false, textContent: '', children: [], _h: {},
+      const e = { id, value: '', min: '', max: '', hidden: false, disabled: false, textContent: '', children: [], _h: {},
         addEventListener(t, fn) { (this._h[t] = this._h[t] || []).push(fn); },
         dispatchEvent(ev) { (this._h[ev.type] || []).forEach(fn => fn(ev)); return true; },
         click() { (this._h['click'] || []).forEach(fn => fn({ type: 'click' })); this._clicked = (this._clicked || 0) + 1; } };
       els[id] = e; return e;
     };
+    /* rangos reales de los inputs del embed */
+    el('kg').min = '1'; el('kg').max = '2000';
+    el('diam').min = '5'; el('diam').max = '100';
+    el('goal').min = '.01'; el('goal').max = '3';
+    el('limit').min = '1'; el('limit').max = '100';
     const tabs = el('tabs');
     tabs.children = ['Sentadilla', 'Banca', 'Peso muerto'].map(n => { const b = el('tab:' + n); b.textContent = n; return b; });
     const sent = [];
     const parent = { postMessage: (m, o) => sent.push({ m, o }) };
     const winH = {};
+    const body = el('body'); body.scrollHeight = 500;
+    const docEl = el('html'); docEl.clientWidth = 800;
     const sb = { console, Promise, JSON, Date, Math, Object, Array, isFinite,
-      document: { getElementById: el, createElement: () => el('tmp'), addEventListener() {} },
+      document: { getElementById: el, createElement: () => el('tmp'), addEventListener() {}, body, documentElement: docEl },
       Event: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
       confirm: () => true };
     sb.window = sb; sb.self = sb; sb.globalThis = sb;
@@ -227,45 +264,90 @@ const HOST = 'https://host.test';
     vm.runInContext(read('embed-protocol.js'), sb);
     vm.runInContext(read('embed/embed.js'), sb);
     const fire = (source, origin, data) => (winH['message'] || []).forEach(fn => fn({ source, origin, data }));
-    return { sb, els, el, sent, fire, parent, tabs };
+    return { sb, els, el, sent, fire, parent, tabs, body };
   }
 
   await test('controlador: init binds padre; configure aplica a controles reales', async () => {
     const { els, fire, parent, sent, tabs } = makeEmbed();
-    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1' });
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
     assert.ok(sent.some(s => s.m.type === 'ready'), 'no respondió ready');
-    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', settings: { lift: 'bench_press', loadKg: 140 } });
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'bench_press', loadKg: 140 } });
     assert.equal(els['kg'].value, 140, 'no aplicó loadKg al control real');
     assert.ok(tabs.children.find(b => b.textContent === 'Banca')._clicked, 'no cambió el lift a Banca');
   });
 
+  await test('controlador: applySettings aplica el borde 2000 y clampa a max del input', async () => {
+    const { els, fire, parent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { loadKg: 2000 } });
+    assert.equal(els['kg'].value, 2000, 'el borde 2000 quedó en null en vez de aplicarse');
+    els['kg'].max = '1500'; /* input más estricto que el protocolo */
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { loadKg: 1800 } });
+    assert.equal(els['kg'].value, 1500, 'no clampó al max real del input');
+  });
+
   await test('controlador: ventana ajena y origen cambiado se ignoran', async () => {
     const { fire, parent, sent } = makeEmbed();
-    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1' });
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
     const n = sent.length;
-    fire({ postMessage() {} }, HOST, { type: 'configure', version: 1, instanceId: 'i1', settings: { lift: 'bench_press' } });
-    fire(parent, 'https://otro.test', { type: 'configure', version: 1, instanceId: 'i1', settings: { lift: 'bench_press' } });
+    fire({ postMessage() {} }, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'bench_press' } });
+    fire(parent, 'https://otro.test', { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r3', settings: { lift: 'bench_press' } });
     assert.equal(sent.length, n, 'aceptó mensaje de ventana/origen no ligados');
+  });
+
+  await test('controlador: reset transaccional — denial conserva el estado', async () => {
+    const { sb, el, fire, parent, sent } = makeEmbed();
+    sb.window.confirm = () => false; /* el usuario cancela */
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    sb.BARRA_RESET = () => Promise.resolve();
+    el('work').hidden = false; el('out').hidden = false;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r2' });
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(sent.some(s => s.m.code === 'RESET_CANCELED'), 'no reportó la cancelación');
+    assert.ok(!sent.some(s => s.m.type === 'reset'), 'ackeó pese a la cancelación');
   });
 
   await test('controlador: reset ack sólo tras cancelar y limpiar', async () => {
     const { sb, el, fire, parent, sent } = makeEmbed();
-    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1' });
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
     let resolveReset;
     sb.BARRA_RESET = () => new Promise(res => { resolveReset = res; });
-    el('work').hidden = false; /* hay trabajo que confirmar */
-    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1' });
+    el('work').hidden = false;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r2' });
     assert.ok(!sent.some(s => s.m.type === 'reset'), 'ack antes de cancelar');
     resolveReset();
     await new Promise(r => setTimeout(r, 0));
     assert.ok(sent.some(s => s.m.type === 'reset'), 'no ackeó tras la limpieza');
   });
 
+  await test('controlador: preview se invalida al cargar trabajo nuevo (set A no se emite tras reset)', async () => {
+    const { sb, el, fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    sb.BARRA_RESET = () => Promise.resolve();
+    /* revisión con set A */
+    sb.BARRA_SNAPSHOT = () => ({ loadKg: 111 });
+    sb.BARRA_ONRESULT();
+    el('e-share').click(); /* preview de A */
+    assert.equal(el('e-share').textContent, 'Confirmar envío');
+    /* reset -> invalida preview */
+    el('work').hidden = false;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r2' });
+    await new Promise(r => setTimeout(r, 0));
+    /* nuevo trabajo set B */
+    sb.BARRA_SNAPSHOT = () => ({ loadKg: 222 });
+    sb.BARRA_ONRESULT();
+    const n = sent.length;
+    el('e-share').click(); /* primer click tras invalidación: sólo preview, no emite */
+    assert.equal(sent.length, n, 'emitió un resultado sin nuevo preview');
+    assert.ok(el('embed-result').textContent.includes('222'), 'el preview no es del set B');
+    el('e-share').click(); /* confirmar */
+    assert.ok(sent.some(s => s.m.type === 'result' && s.m.loadKg === 222), 'no emitió el set B');
+  });
+
   await test('controlador: sin wildcard antes del handshake', async () => {
     const { sb } = makeEmbed();
     const before = sb.BARRA_EMBED_CONTROLLER;
     before.send({ type: 'resize', version: 1, width: 100, height: 100 });
-    /* send() corta cuando no hay ventana ligada: no se envía nada con '*' */
     assert.ok(true);
   });
 

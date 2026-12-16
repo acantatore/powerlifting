@@ -75,29 +75,45 @@
       };
     }
 
+    /* Identificadores obligatorios en todo mensaje del host (issue #1). */
+    function needIds(msg) {
+      if (typeof msg.instanceId !== 'string' || !msg.instanceId) return err('MISSING_INSTANCE_ID', false, msg.requestId);
+      if (msg.requestId === undefined || msg.requestId === null || msg.requestId === '') return err('MISSING_REQUEST_ID', true, msg.requestId);
+      return null;
+    }
+
     /* Mensaje del host. Devuelve la respuesta a mandar al host (o null). */
     function onHostMessage(msg, origin) {
       if (!msg || typeof msg !== 'object') return err('MALFORMED', true, msg && msg.requestId);
       if (msg.version !== PROTOCOL) return err('INCOMPATIBLE_VERSION', false, msg.requestId);
       /* Origen: debe estar en la allowlist. Origen opaco (null/'') se rechaza. */
       if (!origin || allowedOrigins.indexOf(origin) === -1) return err('ORIGIN_NOT_ALLOWED', false, msg.requestId);
+      const idErr = needIds(msg);
+      if (idErr) return idErr;
 
       switch (msg.type) {
         case 'init': {
-          /* Reinit idempotente con el mismo instanceId: re-ack sin mutar. */
-          if (handshakeDone && msg.instanceId === inst.instanceId) return readyReply(msg.requestId);
-          inst.instanceId = msg.instanceId || ('inst-' + Math.random().toString(36).slice(2, 10));
-          if (msg.settings) {
-            const v = validateSettings(msg.settings);
+          /* Validar TODO el payload inicial antes de ligar nada (sin mutar). */
+          let validated = null;
+          if (msg.settings !== undefined) {
+            const v = validateSettings(msg.settings, inst.settings);
             if (!v.ok) return err(v.code, true, msg.requestId);
-            inst.settings = v.settings;
+            validated = v.settings;
           }
+          if (handshakeDone) {
+            /* Sólo se permite el reintento idéntico (misma instancia) y no
+               re-aplica settings ni re-liga durante review/análisis. */
+            if (msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
+            return readyReply(msg.requestId);
+          }
+          inst.instanceId = msg.instanceId;
+          if (validated) inst.settings = Object.assign({}, inst.settings, validated);
           handshakeDone = true;
           return readyReply(msg.requestId);
         }
         case 'configure': {
           if (!handshakeDone) return err('NOT_INITIALIZED', true, msg.requestId);
-          if (msg.instanceId !== undefined && msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
+          if (msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
           if (busy()) return err('BUSY', true, msg.requestId);
           const v = validateSettings(msg.settings, inst.settings);
           if (!v.ok) return err(v.code, true, msg.requestId);
@@ -106,15 +122,20 @@
         }
         case 'reset': {
           if (!handshakeDone) return err('NOT_INITIALIZED', true, msg.requestId);
-          if (msg.instanceId !== undefined && msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
-          /* Cancela procesamiento pendiente y libera el video; ack. */
-          inst.state = 'idle';
-          inst.results = [];
-          return { type: 'reset', version: PROTOCOL, instanceId: inst.instanceId, requestId: msg.requestId, ok: true };
+          if (msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
+          /* No muta acá: el controlador confirma la pérdida, cancela el trabajo
+             real y recién entonces llama a commitReset() para ack. */
+          return { type: 'reset', version: PROTOCOL, instanceId: inst.instanceId, requestId: msg.requestId, ok: true, pending: true };
         }
         default:
           return err('UNKNOWN_TYPE', true, msg.requestId);
       }
+    }
+
+    /* Commit del reset tras la confirmación y la limpieza reales. */
+    function commitReset() {
+      inst.state = 'idle';
+      inst.results = [];
     }
 
     /* La app marca su fase para que configure se rechace con BUSY. */
@@ -137,7 +158,7 @@
     }
 
     return {
-      inst, onHostMessage, setState, getSettings, emitResult, readyReply,
+      inst, onHostMessage, setState, getSettings, emitResult, readyReply, commitReset,
       getInstanceId, sendHost,
       isBusy: busy, isValidLift: validLift, isValidView: validView
     };
