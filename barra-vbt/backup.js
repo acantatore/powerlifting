@@ -31,13 +31,20 @@
       if (k.indexOf(PREFIX) !== 0) return { ok: false, error: 'Clave fuera de BARRA: ' + k };
       if (typeof data.entries[k] !== 'string') return { ok: false, error: 'Entrada inválida: ' + k };
       let p; try { p = JSON.parse(data.entries[k]); } catch (e) { p = null; }
-      if (p && typeof p === 'object' && !Array.isArray(p.entries)) return { ok: false, error: 'Perfil inválido: ' + k };
-      /* Cada registro debe ser un objeto (vbt.js espera entradas con kg/best/…);
-         entries:[null] o entradas no-objeto se rechazan antes de escribir. */
-      if (p && Array.isArray(p.entries)) {
-        for (const e of p.entries) {
-          if (!e || typeof e !== 'object' || Array.isArray(e)) return { ok: false, error: 'Registro inválido en ' + k };
+      /* El perfil serializado debe ser un objeto con entries array: 'not json',
+         null o primitivos se rechazan antes de sobrescribir un perfil válido. */
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return { ok: false, error: 'Perfil inválido: ' + k };
+      if (!Array.isArray(p.entries)) return { ok: false, error: 'Perfil inválido: ' + k };
+      /* Cada registro debe tener kg y best numéricos finitos (vbt.js hace
+         fmt(e.best) y model() destructura {kg,best}); los opcionales se
+         validan cuando están presentes. */
+      for (const e of p.entries) {
+        if (!e || typeof e !== 'object' || Array.isArray(e)) return { ok: false, error: 'Registro inválido en ' + k };
+        if (!Number.isFinite(e.kg) || !Number.isFinite(e.best)) return { ok: false, error: 'Registro sin kg/best numéricos en ' + k };
+        for (const f of ['n', 'loss', 'rpe']) {
+          if (e[f] !== undefined && !Number.isFinite(e[f])) return { ok: false, error: 'Campo ' + f + ' inválido en ' + k };
         }
+        if (e.date !== undefined && typeof e.date !== 'string') return { ok: false, error: 'Campo date inválido en ' + k };
       }
     }
     const keys = Object.keys(data.entries);

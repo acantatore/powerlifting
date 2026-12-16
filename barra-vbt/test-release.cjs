@@ -31,5 +31,16 @@ test('APP_VERSION alimenta el nombre de caché', () => {
     'CACHE_NAME debe derivar de APP_VERSION');
 });
 
+test('shell nuevo no reutiliza la versión de la release anterior', () => {
+  const rel = JSON.parse(fs.readFileSync(path.join(dir, '.release.json'), 'utf8'));
+  const prev = rel.previous;
+  assert.ok(prev && prev.version && prev.shellHash,
+    '.release.json debe registrar la release anterior (previous.version/previous.shellHash)');
+  if (hash !== prev.shellHash) {
+    assert.notEqual(ver, prev.version,
+      'el shell cambió respecto de la release anterior pero APP_VERSION sigue en ' + prev.version + ': regenerar .release.json no debe reutilizar el id de caché');
+  }
+});
+
 console.log('\n' + passed + ' ok, ' + failed + ' fail');
 if (failed) process.exitCode = 1;

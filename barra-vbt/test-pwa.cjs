@@ -243,15 +243,15 @@ function makeSWVer(appVersion, byName) {
 
   await test('respaldo: ida y vuelta restaura todos los registros', () => {
     const src = memLocalStorage();
-    src.setItem('barra.2.Sentadilla', '{"entries":[{"kg":100}]}');
-    src.setItem('barra.2.Peso muerto', '{"entries":[{"kg":180}]}');
+    src.setItem('barra.2.Sentadilla', '{"entries":[{"kg":100,"best":0.8}]}');
+    src.setItem('barra.2.Peso muerto', '{"entries":[{"kg":180,"best":0.9}]}');
     const text = loadInSandbox('backup.js', { localStorage: src }).VBT.exportBackup();
     const dst = memLocalStorage();
     const res = loadInSandbox('backup.js', { localStorage: dst }).VBT.importBackup(text);
     assert.ok(res.ok);
     assert.equal(res.restored, 2);
-    assert.equal(dst.getItem('barra.2.Sentadilla'), '{"entries":[{"kg":100}]}');
-    assert.equal(dst.getItem('barra.2.Peso muerto'), '{"entries":[{"kg":180}]}');
+    assert.equal(dst.getItem('barra.2.Sentadilla'), '{"entries":[{"kg":100,"best":0.8}]}');
+    assert.equal(dst.getItem('barra.2.Peso muerto'), '{"entries":[{"kg":180,"best":0.9}]}');
   });
 
   await test('respaldo: JSON inválido o formato ajeno no tocan el almacenamiento', () => {
@@ -285,19 +285,48 @@ function makeSWVer(appVersion, byName) {
     }
     assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig');
     /* un perfil con registros válidos sí pasa */
-    const ok = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100}]}' } }), { force: true });
+    const ok = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8}]}' } }), { force: true });
+    assert.ok(ok.ok);
+  });
+
+  await test('respaldo: perfil inválido (no json, null, sin entries) se rechaza sin tocar storage', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    for (const bad of ['not json', 'null', '3', '"str"', '{"entries":{}}', '{}']) {
+      const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': bad } });
+      const res = sb.VBT.importBackup(text, { force: true });
+      assert.equal(res.ok, false, 'aceptó perfil ' + bad);
+      assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig', 'escribió con perfil ' + bad);
+    }
+  });
+
+  await test('respaldo: registros exigen kg/best finitos y opcionales válidos', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.Sentadilla', 'orig');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    for (const bad of ['{"entries":[{}]}', '{"entries":[{"kg":100}]}', '{"entries":[{"best":0.8}]}',
+      '{"entries":[{"kg":"100","best":0.8}]}', '{"entries":[{"kg":100,"best":0.8,"n":"x"}]}',
+      '{"entries":[{"kg":100,"best":0.8,"loss":null}]}', '{"entries":[{"kg":100,"best":0.8,"date":5}]}']) {
+      const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': bad } });
+      const res = sb.VBT.importBackup(text, { force: true });
+      assert.equal(res.ok, false, 'aceptó ' + bad);
+      assert.equal(ls.getItem('barra.2.Sentadilla'), 'orig', 'escribió con ' + bad);
+    }
+    /* registro completo válido pasa */
+    const ok = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.Sentadilla': '{"entries":[{"kg":100,"best":0.8,"n":3,"loss":12.5,"rpe":8,"date":"1/1/2026"}]}' } }), { force: true });
     assert.ok(ok.ok);
   });
 
   await test('respaldo: conflicto se reporta sin escribir; force sí escribe', () => {
     const ls = memLocalStorage();
-    ls.setItem('barra.2.Sentadilla', 'viejo');
+    ls.setItem('barra.2.Sentadilla', '{"entries":[{"kg":90,"best":0.7}]}');
     const sb = loadInSandbox('backup.js', { localStorage: ls });
     const text = sb.VBT.exportBackup();
     const conf = sb.VBT.importBackup(text);
     assert.equal(conf.ok, false);
     assert.ok(conf.conflict);
-    assert.equal(ls.getItem('barra.2.Sentadilla'), 'viejo');
+    assert.equal(ls.getItem('barra.2.Sentadilla'), '{"entries":[{"kg":90,"best":0.7}]}');
     const forced = sb.VBT.importBackup(text, { force: true });
     assert.ok(forced.ok);
   });
