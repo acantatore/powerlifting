@@ -33,7 +33,17 @@
     const means = inc.map(r => r.meanMs).filter(v => typeof v === 'number');
     const best = means.length ? Math.max(...means) : null;
     const peak = inc.map(r => r.peakMs).filter(v => typeof v === 'number');
-    const finalLoss = inc.length && typeof inc[inc.length - 1].lossPct === 'number' ? inc[inc.length - 1].lossPct : null;
+    /* Pérdida final recalculada desde las reps incluidas (mejor parcial en curso),
+       como en el analizador; no se fía del lossPct precomputado de una rep fuera. */
+    let finalLoss = null;
+    if (inc.length) {
+      let bestSoFar = -Infinity;
+      for (const r of inc) {
+        if (typeof r.meanMs !== 'number') continue;
+        bestSoFar = Math.max(bestSoFar, r.meanMs);
+        finalLoss = (1 - r.meanMs / bestSoFar) * 100;
+      }
+    }
     const target = typeof set.targetVelocityMs === 'number' ? set.targetVelocityMs : null;
     return {
       bestMeanMs: best,
@@ -70,11 +80,18 @@
       const vb = gb.map(s => summarizeSet(s, b.reps.filter(r => r.setId === s.id)).bestMeanMs).filter(v => v != null);
       const volA = ga.reduce((x, s) => x + volumeOfSet(s, a.reps.filter(r => r.setId === s.id)), 0);
       const volB = gb.reduce((x, s) => x + volumeOfSet(s, b.reps.filter(r => r.setId === s.id)), 0);
-      if (ga.some(s => s.algorithmVersion) && gb.some(s => s.algorithmVersion) &&
-          ga[0].algorithmVersion !== gb[0].algorithmVersion) algoMismatch = true;
+      /* Versión de algoritmo: se comparan TODAS las versiones del grupo, no sólo
+         la del primer set, para no flaggear una mezcla silenciosa. */
+      const verA = new Set(ga.map(s => s.algorithmVersion).filter(v => v));
+      const verB = new Set(gb.map(s => s.algorithmVersion).filter(v => v));
+      if (verA.size && verB.size &&
+          (![...verA].every(v => verB.has(v)) || ![...verB].every(v => verA.has(v)))) algoMismatch = true;
+      /* Delta de velocidad sobre el mejor del grupo agregado (invariante al orden). */
+      const bestA = va.length ? Math.max(...va) : null;
+      const bestB = vb.length ? Math.max(...vb) : null;
       matched.push({
         key: k,
-        deltaBestMeanMs: (va.length && vb.length) ? (vb[0] - va[0]) : null,
+        deltaBestMeanMs: (bestA != null && bestB != null) ? (bestB - bestA) : null,
         deltaVolumeKg: volB - volA
       });
     }
@@ -98,21 +115,36 @@
     return rows.join('\r\n');
   }
 
-  /* --- migración idempotente de perfiles barra.2.* a registros sin asignar --- */
-  function migrateLegacy(ls) {
+  /* --- migración idempotente de perfiles barra.2.* a registros sin asignar ---
+     Materializa cada entrada histórica como un set sin bloque (sin inventar
+     reps, timestamps ni límites de sesión) y marca el perfil sólo tras guardar. */
+  async function migrateLegacy(ls, store) {
     if (!ls) return { migrated: 0 };
     let migrated = 0;
-    const existing = new Set();
+    const st = store ? createStore(store) : null;
+    const keys = [];
     for (let i = 0; i < ls.length; i++) {
       const k = ls.key(i);
-      if (k && k.indexOf('barra.2.') === 0) existing.add(k);
+      if (k && k.indexOf('barra.2.') === 0) keys.push(k);
     }
-    existing.forEach(k => {
+    for (const k of keys) {
       const mark = 'barra.session.legacy.' + k;
-      if (ls.getItem(mark)) return; /* ya migrado */
+      if (ls.getItem(mark)) continue; /* ya migrado */
+      let entries = [];
+      try { entries = (JSON.parse(ls.getItem(k)) || {}).entries || []; } catch (e) { entries = []; }
+      if (st) {
+        for (const e of entries) {
+          await st.putSet({
+            id: newId('set'), blockId: null, position: null, loadKg: e.kg, rpe: e.rpe ?? null,
+            view: null, calibDiameterCm: null, analysisStatus: 'legacy', algorithmVersion: null,
+            includeInProfile: true, targetVelocityMs: null, lossLimitPct: null, ref1RM: null,
+            legacyKey: k, note: e.date || null
+          });
+        }
+      }
       ls.setItem(mark, '1');
       migrated++;
-    });
+    }
     return { migrated };
   }
 

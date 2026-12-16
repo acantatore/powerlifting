@@ -16,7 +16,8 @@
     }
     if (sessionsDoc) {
       out.sessions = {
-        sessions: sessionsDoc.sessions || [],
+        /* Un documento de sesión única trae `session`; se normaliza a la colección. */
+        sessions: sessionsDoc.sessions || (sessionsDoc.session ? [sessionsDoc.session] : []),
         blocks: sessionsDoc.blocks || [],
         sets: sessionsDoc.sets || [],
         reps: sessionsDoc.reps || []

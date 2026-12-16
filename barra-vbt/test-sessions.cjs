@@ -124,18 +124,23 @@ function buildDoc(spec) {
     assert.ok(lines[1].startsWith('s1,'));
   });
 
-  await test('migración de perfiles legacy es idempotente', () => {
+  await test('migración materializa entradas legacy y es idempotente', async () => {
     const m = new Map();
     const ls = {
       get length() { return m.size; }, key: i => [...m.keys()][i] ?? null,
       getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k)
     };
-    ls.setItem('barra.2.Sentadilla', '{"entries":[]}');
+    ls.setItem('barra.2.Sentadilla', '{"entries":[{"kg":100,"best":0.5,"n":2},{"kg":120,"best":0.4}]}');
     ls.setItem('barra.2.Banca', '{"entries":[]}');
-    const r1 = S.migrateLegacy(ls);
+    const adapter = memAdapter();
+    const r1 = await S.migrateLegacy(ls, adapter);
     assert.equal(r1.migrated, 2);
-    const r2 = S.migrateLegacy(ls);
+    const sets = await adapter.all('sets');
+    assert.equal(sets.length, 2, 'no materializó las entradas');
+    assert.ok(sets.every(s => s.blockId === null && s.analysisStatus === 'legacy'));
+    const r2 = await S.migrateLegacy(ls, adapter);
     assert.equal(r2.migrated, 0, 'segunda pasada duplicó');
+    assert.equal((await adapter.all('sets')).length, 2);
   });
 
   await test('store con adaptador: put/get/where round-trip', async () => {
@@ -168,9 +173,39 @@ function buildDoc(spec) {
     const res = await sb.VBT.restoreSessions(text, adapter);
     assert.ok(res.ok);
     assert.equal(res.sets, 1);
+    assert.equal(res.sessions, 1, 'perdió la entidad sesión al exportar');
+    assert.equal((await adapter.all('sessions')).length, 1);
     const store = S.createStore(adapter);
     const sets = await store.setsOf(doc.blocks[0].id);
     assert.equal(sets.length, 1);
+  });
+
+  await test('comparar: delta usa el mejor del grupo, invariante al orden', () => {
+    const a = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5 }, { kg: 100, reps: 2, mean: 0.6 }] }] });
+    const b = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5 }, { kg: 100, reps: 2, mean: 0.8 }] }] });
+    const cmp = S.compareSessions(a, b);
+    assert.equal(cmp.matched.length, 1);
+    assert.ok(Math.abs(cmp.matched[0].deltaBestMeanMs - 0.2) < 1e-9, 'delta ' + cmp.matched[0].deltaBestMeanMs);
+    const b2 = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.8 }, { kg: 100, reps: 2, mean: 0.5 }] }] });
+    const cmp2 = S.compareSessions(a, b2);
+    assert.ok(Math.abs(cmp2.matched[0].deltaBestMeanMs - 0.2) < 1e-9, 'cambió con el orden');
+  });
+
+  await test('comparar: versión distinta en un set posterior se flaggea', () => {
+    const a = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5, algo: 'v1' }, { kg: 100, reps: 2, mean: 0.5, algo: 'v1' }] }] });
+    const b = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 2, mean: 0.5, algo: 'v1' }, { kg: 100, reps: 2, mean: 0.5, algo: 'v2' }] }] });
+    assert.equal(S.compareSessions(a, b).algoMismatch, true);
+  });
+
+  await test('summarizeSet: pérdida final se recalcula tras excluir una rep', () => {
+    const set = { id: 's', targetVelocityMs: null };
+    const reps = [
+      { setId: 's', seq: 1, included: true, meanMs: 0.5, lossPct: 0 },
+      { setId: 's', seq: 2, included: false, meanMs: 0.8, lossPct: 50 },
+      { setId: 's', seq: 3, included: true, meanMs: 0.4, lossPct: 50 }
+    ];
+    const sum = S.summarizeSet(set, reps);
+    assert.ok(Math.abs(sum.finalLossPct - 20) < 1e-9, 'finalLoss ' + sum.finalLossPct);
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
