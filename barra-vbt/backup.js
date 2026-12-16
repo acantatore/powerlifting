@@ -26,7 +26,9 @@
     if (!data || data.format !== FORMAT || !data.entries || typeof data.entries !== 'object') {
       return { ok: false, error: 'Formato no reconocido' };
     }
+    if (data.version !== VERSION) return { ok: false, error: 'Versión de respaldo no soportada' };
     for (const k in data.entries) {
+      if (k.indexOf(PREFIX) !== 0) return { ok: false, error: 'Clave fuera de BARRA: ' + k };
       if (typeof data.entries[k] !== 'string') return { ok: false, error: 'Entrada inválida: ' + k };
       let p; try { p = JSON.parse(data.entries[k]); } catch (e) { p = null; }
       if (p && typeof p === 'object' && !Array.isArray(p.entries)) return { ok: false, error: 'Perfil inválido: ' + k };
@@ -34,7 +36,15 @@
     const keys = Object.keys(data.entries);
     const conflicts = keys.filter(k => localStorage.getItem(k) !== null);
     if (conflicts.length && !opts.force) return { ok: false, conflict: true, keys: conflicts };
-    for (const k in data.entries) localStorage.setItem(k, data.entries[k]);
+    /* Escritura atómica: snapshot previo y rollback si algún setItem falla
+       (p. ej. QuotaExceededError), para no dejar el respaldo a medio escribir. */
+    const prev = {};
+    try {
+      for (const k of keys) { prev[k] = localStorage.getItem(k); localStorage.setItem(k, data.entries[k]); }
+    } catch (e) {
+      for (const k of keys) { if (prev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, prev[k]); }
+      return { ok: false, error: 'No se pudo escribir el respaldo' };
+    }
     return { ok: true, restored: keys.length };
   }
 

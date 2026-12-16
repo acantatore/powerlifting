@@ -52,18 +52,20 @@ self.addEventListener('fetch', event => {
   if (!P.shouldCache(url, self.location.origin)) return;
 
   if (req.mode === 'navigate') {
-    /* Navegación de la app standalone: red primero, shell como respaldo. */
+    /* Navegación de la app standalone: red primero, shell del worker activo
+       como respaldo (solo esta caché versionada, no la de un worker en espera). */
     event.respondWith(
       fetch(req).catch(() =>
-        caches.match('./index.html').then(m => m || caches.match('./'))
+        caches.open(CACHE_NAME).then(c => c.match('./index.html').then(m => m || c.match('./')))
       )
     );
     return;
   }
 
-  /* Assets estáticos: caché primero, con refresco en segundo plano. */
+  /* Assets estáticos: caché primero (solo la caché de este worker), con
+     refresco en segundo plano. */
   event.respondWith(
-    caches.match(req).then(hit =>
+    caches.open(CACHE_NAME).then(c => c.match(req)).then(hit =>
       hit ||
       fetch(req).then(res => {
         const copy = res.clone();

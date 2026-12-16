@@ -22,7 +22,11 @@ async function test(name, fn) {
 function pwaMock() {
   const events = { window: {}, document: {} };
   const els = {};
-  const el = id => els[id] || (els[id] = { id, hidden: true, textContent: '', addEventListener() {}, value: '' });
+  const el = id => els[id] || (els[id] = {
+    id, hidden: true, textContent: '', value: '', __l: {},
+    addEventListener(t, fn) { (this.__l[t] || (this.__l[t] = [])).push(fn); },
+    __fire(t, ev) { (this.__l[t] || []).forEach(f => f(ev || {})); }
+  });
   const reloaded = [];
   const workers = [];
   const document = {
@@ -42,6 +46,16 @@ function pwaMock() {
     __workers: workers
   } };
   return { window, document, navigator, location: window.location, localStorage: memLocalStorage(), __reloads: reloaded, __events: events, __els: els };
+}
+
+/* --- carga pwa-config.js + pwa.js en un mismo sandbox --- */
+function loadPwa(mock) {
+  const sb = Object.assign({ console, Promise, URL, JSON, Date, Math }, mock);
+  sb.self = sb; sb.globalThis = sb;
+  vm.createContext(sb);
+  vm.runInContext(read('pwa-config.js'), sb);
+  vm.runInContext(read('pwa.js'), sb);
+  return sb;
 }
 
 /* --- carga de scripts puros en un sandbox --- */
@@ -240,6 +254,68 @@ function fire(sw, type, ev) {
     sb.navigator.serviceWorker.controller = {};
     sb.navigator.serviceWorker.__fire('controllerchange', {});
     assert.equal(sb.__reloads.length, 0);
+  });
+
+  await test('shouldCache: ignora API/media del mismo origen y navegaciones ajenas', () => {
+    const U = u => new URL(u);
+    assert.ok(!P.shouldCache(U('https://app.test/api/private'), 'https://app.test'));
+    assert.ok(!P.shouldCache(U('https://app.test/media/user.mp4'), 'https://app.test'));
+    assert.ok(!P.shouldCache(U('https://app.test/otra-ruta'), 'https://app.test'));
+    assert.ok(P.shouldCache(U('https://app.test/'), 'https://app.test'));
+    assert.ok(P.shouldCache(U('https://app.test/app.js'), 'https://app.test'));
+  });
+
+  await test('respaldo: rechaza versión no soportada y claves fuera de barra.2.', () => {
+    const ls = memLocalStorage();
+    ls.setItem('other.app', '"viejo"');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    const bad = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', version: 999, entries: { 'other.app': '"new"' } }), { force: true });
+    assert.equal(bad.ok, false);
+    assert.equal(ls.getItem('other.app'), '"viejo"');
+    const noVer = sb.VBT.importBackup(JSON.stringify({ format: 'barra-backup', entries: { 'barra.2.X': '{"entries":[]}' } }), { force: true });
+    assert.equal(noVer.ok, false);
+  });
+
+  await test('respaldo: una escritura fallida hace rollback y no deja el respaldo a medias', () => {
+    const ls = memLocalStorage();
+    ls.setItem('barra.2.A', 'origA');
+    ls.setItem('barra.2.B', 'origB');
+    const sb = loadInSandbox('backup.js', { localStorage: ls });
+    let n = 0;
+    const realSet = ls.setItem.bind(ls);
+    ls.setItem = (k, v) => { if (++n === 2) throw new Error('QuotaExceededError'); realSet(k, v); };
+    const text = JSON.stringify({ format: 'barra-backup', version: 1, entries: { 'barra.2.A': 'newA', 'barra.2.B': 'newB' } });
+    const res = sb.VBT.importBackup(text, { force: true });
+    assert.equal(res.ok, false);
+    assert.equal(ls.getItem('barra.2.A'), 'origA');
+    assert.equal(ls.getItem('barra.2.B'), 'origB');
+  });
+
+  await test('pwa: la primera adquisición de control refresca el estado sin recargar', async () => {
+    const m = pwaMock();
+    m.location.href = 'https://app.test/';
+    const P2 = loadInSandbox('pwa-config.js').BARRA_PWA;
+    m.caches = { open: async () => ({ keys: async () => P2.SHELL.map(p => ({ url: new URL(p, 'https://app.test/').href })) }) };
+    const sb = loadPwa(m);
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    sb.navigator.serviceWorker.controller = {};
+    sb.navigator.serviceWorker.__fire('controllerchange', {});
+    await new Promise(r => setTimeout(r, 5));
+    assert.equal(sb.__reloads.length, 0);
+    assert.equal(sb.__els['pwa-status'].textContent, 'Listo sin conexión');
+  });
+
+  await test('pwa: clic en Actualizar durante un análisis no cede el control', () => {
+    const sb = loadPwa(pwaMock());
+    sb.BARRA_BUSY = () => true;
+    sb.__events.window.load.forEach(fn => fn());
+    let posted = 0;
+    sb.navigator.serviceWorker.register = () => Promise.resolve({ scope: './', updateViaCache: 'imports', addEventListener() {}, unregister: () => Promise.resolve(true), waiting: { postMessage() { posted++; } } });
+    sb.__events.window.load.forEach(fn => fn());
+    sb.__els['pwa-update'].hidden = false;
+    sb.__els['pwa-update'].__fire('click');
+    assert.equal(posted, 0);
   });
 
   /* ===== service worker ===== */

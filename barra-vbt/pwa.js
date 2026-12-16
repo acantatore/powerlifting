@@ -101,6 +101,7 @@
         let hadController = !!navigator.serviceWorker.controller;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (hadController) location.reload();
+          else refreshStatus(); /* primera adquisición: refrescar estado, sin recargar */
           hadController = true;
         });
 
@@ -109,7 +110,9 @@
           const w = reg.waiting || navigator.serviceWorker.controller;
           if (w) w.postMessage({ type: 'SKIP_WAITING' });
         };
-        if (updateBtn) updateBtn.addEventListener('click', release);
+        if (updateBtn) updateBtn.addEventListener('click', () => {
+          if (!(self.BARRA_BUSY && BARRA_BUSY())) release();
+        });
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden && updateBtn && !updateBtn.hidden && !(self.BARRA_BUSY && BARRA_BUSY())) release();
         });
