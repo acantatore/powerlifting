@@ -440,6 +440,59 @@ const HOST = 'https://host.test';
     assert.equal(el('e-share').disabled, false, 'Share quedó deshabilitado tras cancelar con revisión válida');
   });
 
+  await test('controlador: init con valor no representable se rechaza y no liga', async () => {
+    const { fire, parent, sent } = makeEmbed();
+    const n = sent.length;
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1', settings: { loadKg: 0 } });
+    const err = sent.slice(n).find(s => s.m.type === 'error' && s.m.code === 'SETTINGS_NOT_APPLIED');
+    assert.ok(err, 'init loadKg:0 no fue rechazado');
+    assert.deepEqual(err.m.fields, ['kg']);
+  });
+
+  await test('controlador: valores desalineados al step del input se rechazan', async () => {
+    const { els, fire, parent, sent } = makeEmbed();
+    els['goal'].step = '.01'; els['limit'].step = '1';
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    const n = sent.length;
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { loadKg: 100, targetVelocityMs: 0.055, velocityLossLimitPct: 20.5 } });
+    const err = sent.slice(n).find(s => s.m.type === 'error' && s.m.code === 'SETTINGS_NOT_APPLIED');
+    assert.ok(err, 'no rechazó los valores fuera de step');
+    assert.ok(err.m.fields.includes('goal') && err.m.fields.includes('limit'));
+  });
+
+  await test('controlador: error pre-handshake (versión 99) se entrega al padre real', async () => {
+    const { fire, parent, sent } = makeEmbed();
+    const n = sent.length;
+    fire(parent, HOST, { type: 'init', version: 99, instanceId: 'i1', requestId: 'r1' });
+    const err = sent.slice(n).find(s => s.m.type === 'error' && s.m.code === 'INCOMPATIBLE_VERSION');
+    assert.ok(err, 'no devolvió el error de versión al padre');
+    assert.equal(err.o, HOST, 'no usó el origen exacto del evento');
+  });
+
+  await test('controlador: Confirm durante un reset pendiente no emite; throw libera el lock', async () => {
+    const { sb, el, fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    sb.BARRA_HAS_REPS = () => true;
+    sb.BARRA_SNAPSHOT = () => ({ loadKg: 111 });
+    sb.BARRA_ONRESULT();
+    el('e-share').click(); /* preview */
+    let resolveReset;
+    sb.BARRA_RESET = () => new Promise(res => { resolveReset = res; });
+    el('work').hidden = false;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r2' });
+    const n = sent.length;
+    el('e-share').click(); /* Confirm durante el cleanup */
+    assert.equal(sent.slice(n).filter(s => s.m.type === 'result').length, 0, 'emitió un resultado durante el reset');
+    resolveReset();
+    await new Promise(r => setTimeout(r, 0));
+    /* ahora BARRA_RESET lanza: debe reportar RESET_FAILED y liberar el lock */
+    sb.BARRA_RESET = () => { throw new Error('boom'); };
+    el('work').hidden = false;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r3' });
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(sent.some(s => s.m.code === 'RESET_FAILED'), 'no reportó RESET_FAILED ante el throw');
+  });
+
   await test('controlador: sin wildcard antes del handshake', async () => {
     const { sb } = makeEmbed();
     const before = sb.BARRA_EMBED_CONTROLLER;

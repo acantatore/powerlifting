@@ -25,6 +25,8 @@
     if (!parentWindow) return;
     parentWindow.postMessage(msg, parentOrigin);
   }
+  /* Envío a un destino explícito (para errores pre-handshake). */
+  function sendTo(src, org, msg) { if (src && typeof src.postMessage === 'function') src.postMessage(msg, org); }
   function setStatus(t) { if (statusEl) statusEl.textContent = t; }
   function hostMsg(type, extra) {
     return Object.assign({ type, version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: nextReq() }, extra || {});
@@ -75,7 +77,9 @@
       if (el && typeof v === 'number' && isFinite(v)) {
         const lo = el.min !== '' && el.min != null ? Number(el.min) : -Infinity;
         const hi = el.max !== '' && el.max != null ? Number(el.max) : Infinity;
-        if (v < lo || v > hi) bad.push(id);
+        if (v < lo || v > hi) { bad.push(id); return; }
+        const step = el.step !== '' && el.step != null ? Number(el.step) : 0;
+        if (step > 0) { const q = v / step; if (Math.abs(q - Math.round(q)) > 1e-9) bad.push(id); }
       }
     };
     chk('kg', s.loadKg); chk('goal', s.targetVelocityMs); chk('limit', s.velocityLossLimitPct);
@@ -122,12 +126,12 @@
       if (ev.source !== parentWindow || ev.origin !== parentOrigin) return;
     }
     const msg = ev.data;
-    /* Configure con valores no representables: se rechaza ANTES de mutar
-       protocolo ni UI (no se toca frame ni los controles). */
-    if (msg && msg.type === 'configure' && msg.settings) {
+    /* Init o configure con valores no representables: se rechazan ANTES de
+       mutar protocolo ni UI (no se liga instancia ni tocan los controles). */
+    if (msg && (msg.type === 'configure' || msg.type === 'init') && msg.settings) {
       const bad = unrepresentable(msg.settings);
       if (bad.length) {
-        send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: msg.requestId, code: 'SETTINGS_NOT_APPLIED', recoverable: true, fields: bad });
+        sendTo(ev.source, ev.origin, { type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: msg.requestId, code: 'SETTINGS_NOT_APPLIED', recoverable: true, fields: bad });
         return;
       }
     }
@@ -147,6 +151,9 @@
     }
     const reply = frame.onHostMessage(msg, ev.origin);
     if (!reply) return;
+    /* Errores pre-handshake: se devuelven al event.source real con su origen
+       exacto (parentWindow aún no está ligado); no se liga en el fallo. */
+    if (reply.type === 'error' && !handshake) { sendTo(ev.source, ev.origin, reply); return; }
     if (reply.type === 'ready') {
       const wasFirst = firstHandshake;
       parentWindow = ev.source; parentOrigin = ev.origin; handshake = true; firstHandshake = false;
@@ -184,7 +191,14 @@
       drainReset();
       return;
     }
-    const done = window.BARRA_RESET ? window.BARRA_RESET() : Promise.resolve();
+    let done;
+    try { done = window.BARRA_RESET ? window.BARRA_RESET() : Promise.resolve(); }
+    catch (e) {
+      resetPending = false; /* libera el lock ante un throw síncrono */
+      send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: reply.instanceId, requestId: reply.requestId, code: 'RESET_FAILED', recoverable: true });
+      drainReset();
+      return;
+    }
     Promise.resolve(done).then(() => {
       frame.commitReset();
       resetPending = false;
@@ -193,6 +207,10 @@
       send(reply); /* ack sólo tras cancelar y limpiar */
       reportResize();
       drainReset();
+    }).catch(() => {
+      resetPending = false;
+      send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: reply.instanceId, requestId: reply.requestId, code: 'RESET_FAILED', recoverable: true });
+      drainReset();
     });
   }
   /* Procesa el siguiente reset encolado, si hay. */
@@ -200,6 +218,7 @@
 
   /* Compartir: preview con destino + aprobación explícita en dos pasos. */
   if (shareBtn) shareBtn.addEventListener('click', () => {
+    if (resetPending) { setStatus('reset en curso'); return; } /* no confirmar durante el cleanup */
     if (!pendingShare) {
       const snap = window.BARRA_SNAPSHOT ? window.BARRA_SNAPSHOT() : null;
       if (!snap) { setStatus('error: sin resultado'); return; }

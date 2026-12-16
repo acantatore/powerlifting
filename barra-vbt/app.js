@@ -84,7 +84,7 @@ window.BARRA_RESET=()=>new Promise(ok=>{
  const wait=()=>{if(busy)return setTimeout(wait,40);resetVideo();ok()}
  wait()
 })
-function resetMarks(){marks=[];points=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
