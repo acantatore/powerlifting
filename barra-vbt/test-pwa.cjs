@@ -410,6 +410,65 @@ function fire(sw, type, ev) {
     assert.equal(cross.responded, null);
   });
 
+  /* ===== P1: actualizaciones no interrumpen análisis en otras pestañas ===== */
+  await test('pwa: una actualización no corta un análisis; recarga al quedar inerte', async () => {
+    const m = pwaMock();
+    m.location.href = 'https://app.test/';
+    m.navigator.serviceWorker.controller = {};      /* pestaña ya controlada */
+    const sb = loadPwa(m);
+    sb.__events.window.load.forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 5));
+    sb.BARRA_BUSY = () => true;                      /* análisis en curso */
+    sb.navigator.serviceWorker.__fire('controllerchange', {});
+    assert.equal(sb.__reloads.length, 0, 'recargó con análisis en curso');
+    sb.BARRA_BUSY = () => false;                     /* terminó el análisis */
+    (m.__events.document.visibilitychange || []).forEach(fn => fn());
+    assert.equal(sb.__reloads.length, 1, 'no recargó al quedar inerte');
+  });
+
+  /* ===== P1: sin mezcla de archivos de distintas versiones ===== */
+  await test('sw: sirve de su propia versión; nunca mezcla una caché ajena', async () => {
+    const handlers = {};
+    const byName = {};
+    const opened = [];
+    const sandbox = {
+      console, Promise, URL, JSON, Date, Math,
+      importScripts(f) { vm.runInContext(read(f), sandbox); },
+      caches: {
+        async open(n) {
+          opened.push(n);
+          if (!byName[n]) byName[n] = new Map();
+          const m = byName[n];
+          return {
+            async addAll(l) { l.forEach(u => m.set(new URL(u, 'https://app.test/').href, { from: n })); },
+            async put(r) { m.set(r.url || r, { from: n }); },
+            async match(r) { const u = r.url || r; return m.has(u) ? m.get(u) : undefined; }
+          };
+        },
+        async keys() { return Object.keys(byName); },
+        async delete(n) { delete byName[n]; }
+      },
+      async fetch() { return { ok: true, clone() { return { ok: true }; } }; },
+      location: { origin: 'https://app.test' },
+      registration: { active: null, scope: 'https://app.test/' },
+      clients: { async claim() {} },
+      skipWaiting() {},
+      addEventListener(t, fn) { (handlers[t] || (handlers[t] = [])).push(fn); }
+    };
+    sandbox.self = sandbox; sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(read('sw.js'), sandbox);
+    const ev0 = {}; ev0.waitUntil = p => { ev0._p = p; };
+    handlers.install[0](ev0); await ev0._p;           /* precache de la versión propia */
+    byName['barra-v0.9.0'] = new Map([['https://app.test/app.js', { from: 'barra-v0.9.0' }]]);
+    const ev = fetchEvent('https://app.test/app.js', 'GET', 'default');
+    handlers.fetch[0](ev);
+    const res = await ev.responded;
+    assert.ok(res, 'sin respuesta');
+    assert.equal(res.from, P.CACHE_NAME, 'sirvió de una caché ajena');
+    assert.ok(opened.every(n => n === P.CACHE_NAME), 'abrió cachés ajenas: ' + opened);
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();

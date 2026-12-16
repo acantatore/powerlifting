@@ -1,5 +1,10 @@
 /* BARRA VBT — instalación PWA, estado sin conexión, actualizaciones y respaldo.
-   Requiere pwa-config.js (carga BARRA_PWA) antes que este archivo. */
+   Requiere pwa-config.js (carga BARRA_PWA) antes que este archivo.
+
+   Dos reglas que evitan interrumpir trabajo y mezclar versiones:
+   - SKIP_WAITING se manda al worker EN ESPERA (reg.waiting), no al controlador.
+   - En controllerchange só se recarga si ya había un worker activo y la pestaña
+     está inerte; la primera adquisición (visita inicial) nunca recarga. */
 (function () {
   'use strict';
 
@@ -12,10 +17,15 @@
   const restoreInput = $('pwa-restore');
 
   let deferredPrompt = null;
+  let hadController = false;   /* ¿ya había un worker controlando antes? */
+  let pendingReload = false;   /* llegó una actualización con la app ocupada */
+
+  const isBusy = () => !!(self.BARRA_BUSY && BARRA_BUSY());
 
   function setStatus(text, cls) {
     if (statusEl) { statusEl.textContent = text; statusEl.className = 'pwa-status ' + (cls || ''); }
   }
+  const showUpdate = () => { if (updateBtn) updateBtn.hidden = false; };
 
   /* ¿Están todos los assets del shell en caché? */
   async function shellReady() {
@@ -82,39 +92,42 @@
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js', { scope: './' }).then(reg => {
         refreshStatus();
-        /* Una actualización ya instalada (otra pestaña controlada por el worker viejo)
-           no dispara updatefound; mostrar el botón si reg.waiting ya existe. */
-        if (reg.waiting && updateBtn) updateBtn.hidden = false;
+        hadController = !!navigator.serviceWorker.controller;
+
+        /* Una actualización ya instalada (p. ej. por otra pestaña) no dispara
+           updatefound: se muestra el botón enseguida. */
+        if (reg.waiting) showUpdate();
 
         reg.addEventListener('updatefound', () => {
           const nw = reg.installing;
           if (!nw) return;
           nw.addEventListener('statechange', () => {
-            if (nw.state === 'installed' && navigator.serviceWorker.controller && updateBtn) {
-              updateBtn.hidden = false;
-            }
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate();
           });
         });
 
-        /* No recargar en la primera adquisición de control (visita inicial);
-           solo cuando un update aceptado reemplaza al worker activo. */
-        let hadController = !!navigator.serviceWorker.controller;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (hadController) location.reload();
-          else refreshStatus(); /* primera adquisición: refrescar estado, sin recargar */
-          hadController = true;
+          /* Primera adquisición (visita inicial): no recargar, no pierde trabajo. */
+          if (!hadController) { hadController = true; refreshStatus(); return; }
+          /* Actualización con la app ocupada: posponer la recarga. */
+          if (isBusy()) { pendingReload = true; showUpdate(); return; }
+          location.reload();
         });
 
-        /* Ceder el control cuando la app está idle, para no cortar un análisis. */
+        /* Liberar una actualización en espera sólo con la app inerte, y siempre
+           hacia reg.waiting (el controlador todavía es el worker viejo). */
         const release = () => {
-          const w = reg.waiting || navigator.serviceWorker.controller;
-          if (w) w.postMessage({ type: 'SKIP_WAITING' });
+          if (isBusy()) return;
+          const waiting = reg.waiting;
+          if (waiting) waiting.postMessage({ type: 'SKIP_WAITING' });
         };
-        if (updateBtn) updateBtn.addEventListener('click', () => {
-          if (!(self.BARRA_BUSY && BARRA_BUSY())) release();
-        });
+        if (updateBtn) updateBtn.addEventListener('click', release);
+
+        /* Al volver a estar inerte: aplicar una recarga pendiente o liberar. */
         document.addEventListener('visibilitychange', () => {
-          if (!document.hidden && updateBtn && !updateBtn.hidden && !(self.BARRA_BUSY && BARRA_BUSY())) release();
+          if (document.hidden || isBusy()) return;
+          if (pendingReload) { pendingReload = false; location.reload(); return; }
+          if (updateBtn && !updateBtn.hidden) release();
         });
       }).catch(() => setStatus('No se pudo registrar el service worker', 'bad'));
     });
