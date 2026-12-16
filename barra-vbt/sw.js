@@ -49,6 +49,11 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(req.url);
   if (P.isEmbed(url.pathname)) return; /* embed: sin caché ni fallback */
+  /* Assets pedidos desde una página embed (referrer bajo /embed/): nunca se
+     sirven del shell standalone cacheado, sino de la red (JS fresco). */
+  if (req.referrer) {
+    try { if (P.isEmbed(new URL(req.referrer).pathname)) return; } catch (e) {}
+  }
   if (!P.shouldCache(url, self.registration.scope)) return;
 
   if (req.mode === 'navigate') {

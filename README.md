@@ -1,6 +1,6 @@
 # powerlifting
 
-Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, una aplicación web que mide la velocidad de la barra en sentadilla, press de banca y peso muerto a partir de un video. No se instala nada, no tiene dependencias externas y el video se procesa por completo en el dispositivo.
+Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, una aplicación web que mide la velocidad de la barra en sentadilla, press de banca y peso muerto a partir de un video. No requiere dependencias externas: se puede usar en el navegador o instalar como una PWA en Android e iOS. El video se procesa por completo en el dispositivo.
 
 ## BARRA VBT
 
@@ -13,7 +13,18 @@ Analiza cada serie desde un video de perfil y, en sentadilla, también desde ¾ 
 
 Además arma un **perfil carga-velocidad** con ajuste lineal (requiere al menos tres cargas distintas y R² ≥ 0,80) y estima el 1RM extrapolando hasta tu velocidad personal a 1RM. Permite fijar un objetivo de velocidad y un límite de pérdida por ejercicio, guarda el historial y los perfiles en el navegador separados por ejercicio y ángulo, y exporta todo a CSV.
 
-### Ejecutar
+### Instalar en Android (Chrome)
+
+BARRA se instala como una **Progressive Web App (PWA)**, sin APK ni Play Store. La primera instalación requiere conexión y una URL HTTPS que sirva la aplicación, no la página del código de GitHub.
+
+1. Abrí la URL de BARRA en Chrome desde tu teléfono Android.
+2. Tocá **Instalar app** en BARRA. Si no aparece, abrí el menú de Chrome (⋮), elegí **Agregar a pantalla de inicio** → **Instalar** (el texto puede variar según la versión).
+3. Confirmá la instalación y esperá que BARRA muestre **Listo sin conexión**.
+4. Abrí BARRA desde su ícono en la pantalla de inicio. Para probar el modo offline, activá modo avión, cerrá y volvé a abrir BARRA. Probá **Ver ejemplo** o seleccioná un video descargado en el teléfono.
+
+Si todavía no tenés una URL HTTPS, consultá [cómo publicar la app e instalarla en Android](barra-vbt/README.md#instalar-en-android-chrome). No se necesita una computadora durante el uso offline, una vez instalado y preparado.
+
+### Ejecutar en una computadora
 
 Con Python 3 instalado, desde la raíz del repositorio:
 

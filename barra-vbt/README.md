@@ -41,12 +41,44 @@ El video se procesa en el dispositivo. Los perfiles y el historial se guardan en
 
 La app es una Progressive Web App instalable. La primera vez necesita conexión para descargar el *shell*; después funciona sin red.
 
-### Instalar
+### Instalar en Android (Chrome)
 
-- **Chrome en Android:** abrí la app y usá el botón **Instalar app**, o el menú del navegador → *Agregar a pantalla de inicio*.
-- **iOS Safari:** tocá *Compartir* → *Agregar a pantalla de Inicio*. iOS no muestra botón de instalación propio; el ícono y el modo pantalla completa se resuelven desde el manifest.
+BARRA funciona como PWA: no hay que descargar un APK ni usar Play Store. Se necesita conexión únicamente para la primera instalación y para recibir actualizaciones.
 
-La barra superior muestra el estado: **Listo sin conexión** aparece recién cuando el service worker controla la página y todos los assets del shell están en caché. Si la preparación quedó incompleta, volvé a abrir la app con conexión.
+**1. Obtener una URL HTTPS**
+
+Si BARRA ya está alojada, usá su URL HTTPS. Si todavía no está publicada, podés servir la carpeta `barra-vbt/` desde un hosting estático HTTPS autorizado.
+
+Una opción es GitHub Pages. Si decidís publicar el repositorio (el sitio podría quedar accesible públicamente):
+
+1. En GitHub, entrá en **Settings → Pages** del repositorio `acantatore/powerlifting`.
+2. Seleccioná **Deploy from a branch**, rama `main`, carpeta `/(root)` y guardá.
+3. Esperá a que GitHub informe que el sitio está publicado. La ruta esperada con el dominio estándar es `https://acantatore.github.io/powerlifting/barra-vbt/`. Si usás otro dominio o ruta, abrí la URL que corresponda.
+
+Este es un ejemplo de despliegue, no una indicación de que Pages esté configurado. Verificá la URL antes de instalar. No abras el HTML desde la vista de código de GitHub, ni desde `file://`, ni desde una dirección HTTP de la PC en la red local: no permiten preparar la PWA de forma equivalente a HTTPS. `localhost` sólo funciona en el mismo dispositivo que ejecuta el servidor.
+
+**2. Instalar desde el teléfono**
+
+1. En Chrome actualizado, abrí la URL HTTPS de BARRA con conexión.
+2. Tocá **Instalar app** en la barra superior. Si no aparece, tocá el menú de Chrome (⋮) → **Agregar a pantalla de inicio** → **Instalar** o **Instalar aplicación**. El texto puede variar con la versión de Chrome.
+3. Confirmá y buscá el ícono BARRA en la pantalla de inicio o en el lanzador de aplicaciones.
+4. Esperá el estado **Listo sin conexión**. Aparece recién cuando el service worker controla la página y todos los archivos necesarios están en caché. Si quedó incompleto, abrí nuevamente con conexión y esperá a que termine.
+
+**3. Comprobar que funciona en el gimnasio sin internet**
+
+1. Con BARRA lista sin conexión, activá modo avión, cerrá la app y volvé a abrirla desde el ícono.
+2. Tocá **Ver ejemplo**. Después probá un archivo de video guardado localmente, calibrá el disco, analizá y guardá una serie.
+3. Cerrá y reabrí BARRA; verificá que tu historial siga disponible. Volvé a habilitar conexión para futuras actualizaciones.
+
+Si el archivo está sólo en Google Photos u otra nube, descargalo al almacenamiento del teléfono antes de entrenar sin señal. Si el teléfono no puede decodificar el formato, probá un MP4 H.264. El perfil y la caché pertenecen al origen web y al navegador; borrar sus datos puede eliminar el historial. Usá **Respaldo** periódicamente.
+
+Si Chrome sólo ofrece crear un acceso directo o BARRA no muestra **Listo sin conexión**, comprobá que estás en la URL HTTPS de la app y que terminaste la descarga inicial. La compatibilidad real en Galaxy S26 y otros dispositivos requiere las pruebas de aceptación indicadas más abajo.
+
+Referencias: [Instalar aplicaciones web en Chrome para Android](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=es) · [Configurar el origen de publicación de GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+
+### Instalar en iOS (Safari)
+
+Tocá **Compartir → Agregar a pantalla de inicio**. iOS no muestra botón de instalación propio; el ícono y el modo pantalla completa se resuelven desde el manifest. Esperá **Listo sin conexión** antes de hacer la prueba offline.
 
 ### Qué se guarda y qué no
 

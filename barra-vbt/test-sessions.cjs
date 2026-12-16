@@ -29,6 +29,7 @@ function memAdapter() {
   const data = { sessions: [], blocks: [], sets: [], reps: [] };
   return {
     async put(store, obj) { const a = data[store]; const i = a.findIndex(x => x.id === obj.id); if (i >= 0) a[i] = obj; else a.push(obj); return obj; },
+    async putMany(store, objs) { for (const o of objs) await this.put(store, o); return objs; },
     async get(store, id) { return data[store].find(x => x.id === id); },
     async all(store) { return data[store].slice(); },
     async where(store, idx, val) { return data[store].filter(x => x[idx] === val); }
@@ -218,6 +219,63 @@ function buildDoc(spec) {
     ];
     const sum = S.summarizeSet(set, reps);
     assert.ok(Math.abs(sum.finalLossPct - 20) < 1e-9, 'finalLoss ' + sum.finalLossPct);
+  });
+
+  await test('CSV: fórmula (=1+1) se escapa y set legacy sin reps sale como summary', () => {
+    const doc = buildDoc({ blocks: [{ lift: 'squat', sets: [{ kg: 100, reps: 1, mean: 0.5 }] }] });
+    doc.blocks[0].variation = '=1+1';
+    /* un set legacy sin reps */
+    doc.sets.push({ id: 'leg1', blockId: doc.blocks[0].id, loadKg: 120, rpe: null, view: 'side', algorithmVersion: 'v1' });
+    const csv = S.toCSV(doc);
+    const lines = csv.split('\r\n');
+    assert.ok(lines[0].endsWith('record_type'), 'falta columna record_type');
+    assert.ok(csv.includes("'=1+1"), 'fórmula sin escapar: ' + lines[1]);
+    const summaryRows = lines.filter(l => l.endsWith(',summary'));
+    assert.equal(summaryRows.length, 1, 'el set legacy sin reps no se exportó como summary');
+    /* aridad constante en todas las filas */
+    const countFields = row => { let n = 1, q = false; for (const ch of row) { if (ch === '"') q = !q; else if (ch === ',' && !q) n++; } return n; };
+    const hc = countFields(lines[0]);
+    lines.slice(1).forEach((l, i) => assert.equal(countFields(l), hc, 'fila ' + i + ' con aridad distinta'));
+  });
+
+  await test('migración: id determinista conserva métricas y reintento no duplica', async () => {
+    const m = new Map();
+    const ls = { get length() { return m.size; }, key: i => [...m.keys()][i] ?? null,
+      getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
+    ls.setItem('barra.2.Sentadilla', '{"entries":[{"kg":190,"best":0.5,"n":2,"loss":20},{"kg":190,"best":0.4}]}');
+    const adapter = memAdapter();
+    /* falla el segundo putSet para simular escritura parcial */
+    let n = 0;
+    const orig = adapter.put;
+    adapter.put = async (store, obj) => { if (store === 'sets' && ++n === 2) throw new Error('fallo inyectado'); return orig(store, obj); };
+    let threw = false;
+    try { await S.migrateLegacy(ls, adapter); } catch (e) { threw = true; }
+    assert.ok(threw, 'la migración no propagó el fallo inyectado');
+    assert.equal(ls.getItem('barra.session.legacy.barra.2.Sentadilla'), null, 'marcó el perfil pese al fallo');
+    /* reintento: ids deterministas -> no duplica, conserva métricas */
+    adapter.put = orig;
+    const r = await S.migrateLegacy(ls, adapter);
+    assert.equal(r.migrated, 1);
+    const sets = await adapter.all('sets');
+    assert.equal(sets.length, 2, 'el reintento duplicó registros: ' + sets.length);
+    assert.equal(sets[0].id, 'legacy-barra.2.Sentadilla-0', 'id no determinista');
+    assert.equal(sets[0].bestMeanMs, 0.5, 'perdió la best original');
+    assert.equal(sets[0].n, 2);
+    assert.equal(sets[0].lossPct, 20);
+  });
+
+  await test('saveReviewedSet: doble tap / reintento no duplica (idempotencia)', async () => {
+    const adapter = memAdapter();
+    const set = { blockId: 'b1', loadKg: 100, view: 'side', algorithmVersion: 'v1' };
+    const reps = [{ seq: 1, meanMs: 0.5 }, { seq: 2, meanMs: 0.6 }];
+    await S.saveReviewedSet(adapter, 's1', set, reps, 'idem-1');
+    await S.saveReviewedSet(adapter, 's1', set, reps, 'idem-1'); /* doble tap */
+    const sets = await adapter.all('sets');
+    const rps = await adapter.all('reps');
+    assert.equal(sets.length, 1, 'duplicó el set en doble tap');
+    assert.equal(sets[0].id, 'idem-1');
+    assert.equal(rps.length, 2, 'duplicó las reps en doble tap');
+    assert.ok(rps.every(r => r.setId === 'idem-1'));
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

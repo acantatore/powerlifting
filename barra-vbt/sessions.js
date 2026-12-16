@@ -100,32 +100,48 @@
 
   /* --- CSV: una fila por rep registrada, con IDs estables --- */
   /* Campo CSV: se entrecomilla si trae coma, comilla o salto de línea; las
-     comillas internas se duplican (RFC 4180). Evita que un lift/variación con
-     coma rompa la fila. */
+     comillas internas se duplican (RFC 4180). Además, un campo que empieza con
+     =, +, -, @ (o tab/CR) se antepone un apóstrofe para que hojas de cálculo no
+     lo interpretaden como fórmula (inyección de fórmula). */
   function csvField(v) {
     if (v == null) return '';
-    const s = String(v);
+    let s = String(v);
+    if (/^[=+\-@\t\r\n]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   function toCSV(doc) {
     const blockOf = {}; doc.blocks.forEach(b => { blockOf[b.id] = b; });
     const setOf = {}; doc.sets.forEach(s => { setOf[s.id] = s; });
     const head = ['session_id', 'block_id', 'set_id', 'rep_seq', 'lift', 'variation', 'view',
-      'load_kg', 'rpe', 'included', 'start_s', 'duration_s', 'travel_cm', 'mean_ms', 'peak_ms', 'algorithm_version'];
+      'load_kg', 'rpe', 'included', 'start_s', 'duration_s', 'travel_cm', 'mean_ms', 'peak_ms',
+      'algorithm_version', 'record_type'];
     const rows = [head.join(',')];
     (doc.reps || []).forEach(r => {
       const s = setOf[r.setId] || {};
       const bl = blockOf[s.blockId] || {};
       rows.push([doc.session.id, s.blockId, r.setId, r.seq, bl.lift || '', bl.variation || '',
         s.view || '', s.loadKg, s.rpe, r.included !== false, r.startS, r.durationS, r.travelCm,
-        r.meanMs, r.peakMs, s.algorithmVersion || ''].map(csvField).join(','));
+        r.meanMs, r.peakMs, s.algorithmVersion || '', 'rep'].map(csvField).join(','));
+    });
+    /* Sets sin reps (p. ej. legacy materializado): se exportan como registro
+       'summary' con sus métricas agregadas, para no perderlos del CSV. */
+    (doc.sets || []).forEach(s => {
+      const reps = (doc.reps || []).filter(r => r.setId === s.id);
+      if (reps.length) return;
+      const bl = blockOf[s.blockId] || {};
+      const sum = summarizeSet(s, []);
+      rows.push([doc.session.id, s.blockId, s.id, '', bl.lift || '', bl.variation || '',
+        s.view || '', s.loadKg, s.rpe, '', '', '', '',
+        sum.bestMeanMs, sum.peakMs, s.algorithmVersion || '', 'summary'].map(csvField).join(','));
     });
     return rows.join('\r\n');
   }
 
-  /* --- migración idempotente de perfiles barra.2.* a registros sin asignar ---
-     Materializa cada entrada histórica como un set sin bloque (sin inventar
-     reps, timestamps ni límites de sesión) y marca el perfil sólo tras guardar. */
+  /* --- migración idempotente de perfiles barra.2.* a registros sin asignar
+     Materializa cada entrada histórica como un set sin bloque. El id es
+     determinista (legacy-<clave>-<índice>) para que reintentar tras un fallo
+     no duplique; conserva las métricas originales (best/n/loss). Marca el
+     perfil sólo tras guardar todos los sets. */
   async function migrateLegacy(ls, store) {
     if (!ls) return { migrated: 0 };
     let migrated = 0;
@@ -141,12 +157,15 @@
       let entries = [];
       try { entries = (JSON.parse(ls.getItem(k)) || {}).entries || []; } catch (e) { entries = []; }
       if (st) {
-        for (const e of entries) {
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i];
           await st.putSet({
-            id: newId('set'), blockId: null, position: null, loadKg: e.kg, rpe: e.rpe ?? null,
+            id: 'legacy-' + k + '-' + i, /* determinista: el reintento no duplica */
+            blockId: null, position: null, loadKg: e.kg, rpe: e.rpe ?? null,
             view: null, calibDiameterCm: null, analysisStatus: 'legacy', algorithmVersion: null,
             includeInProfile: true, targetVelocityMs: null, lossLimitPct: null, ref1RM: null,
-            legacyKey: k, note: e.date || null
+            legacyKey: k, note: e.date || null,
+            bestMeanMs: e.best ?? null, n: e.n ?? null, lossPct: e.loss ?? null /* métricas originales */
           });
         }
       }
@@ -165,13 +184,28 @@
       putBlock: b => adapter.put('blocks', b),
       putSet: s => adapter.put('sets', s),
       putRep: r => adapter.put('reps', r),
+      putMany: (store, objs) => adapter.putMany(store, objs),
       repsOf: setId => adapter.where('reps', 'setId', setId),
       setsOf: blockId => adapter.where('sets', 'blockId', blockId)
     };
   }
 
+  /* Guardado atómico e idempotente de una serie revisada: el id del set se
+     deriva de una clave estable (idemKey), así un doble tap o un reintento
+     sobrescriben el mismo registro en vez de duplicarlo. */
+  async function saveReviewedSet(store, sessionId, set, reps, idemKey) {
+    const st = createStore(store);
+    const id = idemKey || set.id;
+    const s = Object.assign({}, set, { id, sessionId });
+    await st.putSet(s);
+    const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
+    if (rs.length && st.putMany) await st.putMany('reps', rs);
+    else for (const r of rs) await st.putRep(r);
+    return s;
+  }
+
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
-    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, createStore
+    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, createStore, saveReviewedSet
   };
 })(typeof self !== 'undefined' ? self : this);

@@ -53,7 +53,10 @@ function loadVideo(f){
  if(url)URL.revokeObjectURL(url)
  example=!f;unsaved=true;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:'Ejemplo simulado · 2 repeticiones'
  $('kg').value='';$('diam').value=45
- v.src=f?(url=URL.createObjectURL(f)):'demo.mp4'
+ v.src=f?(url=URL.createObjectURL(f)):(self.BARRA_DEMO_BASE||'')+'demo.mp4'
+ /* El embed re-aplica su configuración autoritativa tras limpiar kg/diam. */
+ if(window.BARRA_ONWORK)window.BARRA_ONWORK()
+ if(window.BARRA_EMBED_REAPPLY)window.BARRA_EMBED_REAPPLY()
 }
 $('demo').onclick=()=>loadVideo()
 $('file').onchange=e=>{if(e.target.files.length)loadVideo(e.target.files[0]);e.target.value=''}
@@ -68,8 +71,21 @@ v.onloadeddata=()=>{
  resetMarks()
  if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
-$('reset').onclick=()=>{unsaved=false;v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];if(url)URL.revokeObjectURL(url)}
-function resetMarks(){unsaved=true;marks=[];points=[];$('out').hidden=true;msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetVideo(){
+ unsaved=false
+ v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];reps=[];all=[];if(url)URL.revokeObjectURL(url);url=null
+ if(window.BARRA_ONWORK)window.BARRA_ONWORK()
+ if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle')
+}
+$('reset').onclick=resetVideo
+/* Reset cancelable para el embed: frena el loop, espera a que termine el
+   análisis en curso y recién entonces limpia video, marcas y resultados. */
+window.BARRA_RESET=()=>new Promise(ok=>{
+ halt=true
+ const wait=()=>{if(busy)return setTimeout(wait,40);resetVideo();ok()}
+ wait()
+})
+function resetMarks(){unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
@@ -93,6 +109,7 @@ canvas.onclick=e=>{
  let b=canvas.getBoundingClientRect()
  if(marks.length===requiredMarks())marks=[]
  marks.push([(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height])
+ if(window.BARRA_ONPHASE&&marks.length)window.BARRA_ONPHASE('calibrating')
  if(marks.length===2&&(center()[2]<16||marks[1][1]<=marks[0][1])){resetMarks();msg('Marcá de arriba hacia abajo. El disco debe medir al menos 32 píxeles.');return}
  if(rearView&&marks.length>=2){
   let [x,y,r]=center()
@@ -121,6 +138,7 @@ function seek(t){return new Promise((ok,fail)=>{
 function lock(on){
  busy=on;$('rear').disabled=$('side').disabled=on;for(let id of ['clear','reset','seek','back','next','diam'])$(id).disabled=on
  $('stop').hidden=!on;$('run').hidden=on
+ if(window.BARRA_ONPHASE)window.BARRA_ONPHASE(on?'analyzing':'phase-done')
 }
 $('stop').onclick=()=>halt=true
 function frame(){
@@ -251,7 +269,11 @@ function render(){
  for(let y of [lo,(lo+hi)/2,hi]){g.fillText(Math.round(y),0,Y(y)+7);g.beginPath();g.moveTo(78,Y(y));g.lineTo(w,Y(y));g.stroke()}
  function line(a,b,color){g.strokeStyle=color;g.lineWidth=5;g.beginPath();for(let i=a;i<=b;i++)g.lineTo(X(i),Y(heights[i]));g.stroke()}
  line(0,points.length-1,'#8d9298');for(let r of reps)line(r.a,r.b,lime)
-}
+  /* El embed se entera cuando hay un resultado para revisar (lifecycle #1).
+     Si ya no quedan reps (excluidas o recalibradas), se invalida el preview. */
+  if(window.BARRA_ONRESULT&&reps.length)window.BARRA_ONRESULT({reps:reps.length})
+  else if(window.BARRA_ONWORK)window.BARRA_ONWORK()
+ }
 $('restore').onclick=()=>{reps=all.slice();render()}
 $('csv').onclick=()=>{
  unsaved=false
@@ -259,6 +281,11 @@ $('csv').onclick=()=>{
  let data=exportData()
  a.href=URL.createObjectURL(new Blob(['\ufeff'+data.join('\r\n')],{type:'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
+/* Snapshot inmutable de la serie revisada para el embed (mismas fórmulas que
+   el CSV, sin redondear). Lives en snapshot.js; acá se une con el estado vivo. */
+window.BARRA_HAS_REPS=()=>reps.length>0
+window.BARRA_SNAPSHOT=()=>window.BARRA_SNAPSHOT_MODULE.buildSnapshot(reps,configValues(),
+  {lift:({'Sentadilla':'squat','Banca':'bench_press','Peso muerto':'deadlift'})[lift]||'squat',view:rearView?'rear_three_quarter':'side',rearView,diamCm:Number($('diam').value),example,warning})
 /* pwa.js lo usa para no activar una actualización durante un análisis o con
    trabajo sin guardar (video cargado, calificación o series no guardadas). */
 window.BARRA_BUSY=()=>busy

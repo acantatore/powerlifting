@@ -24,10 +24,26 @@
         const db = req.result;
         const tx = (mode, names) => db.transaction(names, mode);
         const adapter = {
+          /* put resuelve al completarse la TRANSACCIÓN (no al éxito del request),
+             para que un error posterior no deje escritura a medias. */
           put(store, obj) {
             return new Promise((res, rej) => {
-              const r = tx('readwrite', [store]).objectStore(store).put(obj);
-              r.onsuccess = () => res(obj); r.onerror = () => rej(r.error);
+              const t = tx('readwrite', [store]);
+              t.objectStore(store).put(obj);
+              t.oncomplete = () => res(obj);
+              t.onerror = () => rej(t.error);
+              t.onabort = () => rej(t.error || new Error('abort'));
+            });
+          },
+          /* varios objetos en una sola transacción: atómico entre ellos. */
+          putMany(store, objs) {
+            return new Promise((res, rej) => {
+              const t = tx('readwrite', [store]);
+              const os = t.objectStore(store);
+              objs.forEach(o => os.put(o));
+              t.oncomplete = () => res(objs);
+              t.onerror = () => rej(t.error);
+              t.onabort = () => rej(t.error || new Error('abort'));
             });
           },
           get(store, id) {
