@@ -124,6 +124,18 @@ function buildDoc(spec) {
     assert.ok(lines[1].startsWith('s1,'));
   });
 
+  await test('CSV: coma y comilla en lift/variación no rompen la fila', () => {
+    const doc = buildDoc({ blocks: [{ lift: 'squat, pesada', variation: 'pausada "rara"', sets: [{ kg: 100, reps: 1, mean: 0.5 }] }] });
+    const csv = S.toCSV(doc);
+    const lines = csv.split('\r\n');
+    assert.equal(lines.length, 2, 'una rep debe dar una fila');
+    assert.ok(lines[1].includes('"squat, pesada"'), 'lift con coma sin entrecomillar: ' + lines[1]);
+    assert.ok(lines[1].includes('"pausada ""rara"""'), 'variación con comilla sin escapar: ' + lines[1]);
+    /* el número de campos (respetando comillas) coincide con la cabecera */
+    const countFields = row => { let n = 1, q = false; for (const ch of row) { if (ch === '"') q = !q; else if (ch === ',' && !q) n++; } return n; };
+    assert.equal(countFields(lines[1]), countFields(lines[0]), 'la fila no tiene la misma aridad que la cabecera');
+  });
+
   await test('migración materializa entradas legacy y es idempotente', async () => {
     const m = new Map();
     const ls = {

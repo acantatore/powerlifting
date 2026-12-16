@@ -99,6 +99,14 @@
   }
 
   /* --- CSV: una fila por rep registrada, con IDs estables --- */
+  /* Campo CSV: se entrecomilla si trae coma, comilla o salto de línea; las
+     comillas internas se duplican (RFC 4180). Evita que un lift/variación con
+     coma rompa la fila. */
+  function csvField(v) {
+    if (v == null) return '';
+    const s = String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
   function toCSV(doc) {
     const blockOf = {}; doc.blocks.forEach(b => { blockOf[b.id] = b; });
     const setOf = {}; doc.sets.forEach(s => { setOf[s.id] = s; });
@@ -110,7 +118,7 @@
       const bl = blockOf[s.blockId] || {};
       rows.push([doc.session.id, s.blockId, r.setId, r.seq, bl.lift || '', bl.variation || '',
         s.view || '', s.loadKg, s.rpe, r.included !== false, r.startS, r.durationS, r.travelCm,
-        r.meanMs, r.peakMs, s.algorithmVersion || ''].map(v => (v == null ? '' : String(v))).join(','));
+        r.meanMs, r.peakMs, s.algorithmVersion || ''].map(csvField).join(','));
     });
     return rows.join('\r\n');
   }
@@ -164,6 +172,6 @@
 
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
-    summarizeSet, compareSessions, groupKey, toCSV, migrateLegacy, createStore
+    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, createStore
   };
 })(typeof self !== 'undefined' ? self : this);
