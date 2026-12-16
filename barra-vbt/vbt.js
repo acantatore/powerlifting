@@ -74,49 +74,108 @@ $('add').onclick=()=>{
  $('notice').textContent='';save({kg:num('mass'),best:num('speed')});$('mass').value=$('speed').value=''
 }
 let reviewSeq = 0;
-$('saveSet').onclick=()=>{
+let saveBusy=false, lastSnap=null;
+$('saveSet').onclick=async()=>{
  let m=metrics(reps,configValues())
  if(!m.kg||!m.n||example||warning)return
  if(!$('rpe').reportValidity())return
+ if(saveBusy)return /* lock in-flight: una única llamada por revisión */
  if(save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe})){
   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-  $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
   /* Snapshot inmutable ANTES de cualquier await: view serializable, reps y
-     métricas congeladas; id estable por revisión (se reusa sólo en reintentos). */
+     métricas congeladas; id estable por revisión (se reusa sólo en reintentos).
+     Unidades de schema: startS/durationS en segundos, travelCm en cm. Se
+     conserva la secuencia original all[] con marca de inclusión y las reps
+     excluidas por separado. */
+  const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
+  const marked=all.map((r,i)=>Object.assign(rep(r),{seq:i+1,included:reps.includes(r)}))
   const snap={
    id:'rev-'+Date.now()+'-'+(++reviewSeq),
    view:viewName(),
    loadKg:m.kg, rpe:m.rpe,
    bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
-   reps:reps.map((r,i)=>({seq:i+1,meanMs:r.mean,peakMs:r.peak,startMs:r.start,travelMs:r.travel,durationMs:r.duration,included:r.included!==false}))
+   lift, variation:(activeSession&&activeSession.variation)||null,
+   calibDiameterCm:Number($('diam').value)||null,
+   analysisStatus:example?'simulated':warning?'partial':'complete',
+   algorithmVersion:(self.BARRA_ALGO_VERSION||null),
+   targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
+   all:marked,
+   excluded:marked.filter(x=>!x.included),
+   reps:marked.filter(x=>x.included)
   };
-  persistReviewedSet(snap)
+  lastSnap=snap
+  saveBusy=true
+  try{
+   await persistReviewedSet(snap)
+   /* saved se marca SOLO tras el commit de la transacción de sesión. */
+   $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+  }catch(e){
+   $('saved').textContent='Perfil guardado; la serie de sesión falló ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
+  }finally{saveBusy=false}
  }
 }
-/* Persiste la serie revisada en el store de sesiones. Un fallo se reporta sin
-   descartar la revisión (el perfil ya quedó guardado). */
+/* Persiste la serie revisada en el store de sesiones. El id es estable por
+   revisión: los reintentos (mismo id) sobreescriben en vez de duplicar; se
+   reintenta hasta 3 veces antes de fallar. Sin sesión activa el guardado es
+   sólo de perfil: no se crean filas huérfanas de sesión. */
 async function persistReviewedSet(snap){
- if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
- try{
-  const adapter=await BARRA_IDB.open()
-  await BARRA_SESSIONS.saveReviewedSet(adapter,activeSession?activeSession.id:'active',{
-   blockId:null,loadKg:snap.loadKg,view:snap.view,algorithmVersion:(self.BARRA_ALGO_VERSION||null),
-   targetVelocityMs:null,lossLimitPct:null,rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
-  },snap.reps,snap.id)
- }catch(e){
-  const el=$('saved'); if(el)el.textContent='Serie guardada en '+lift+' (sin sesión: '+(e&&e.message||'error')+')';
+ if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return true
+ const sessionId=activeSession?activeSession.id:'active'
+ const blockId=activeSession?activeSession.blockId:null /* nunca null cuando hay sesión */
+ if(!activeSession)return true
+ const adapter=await BARRA_IDB.open()
+ let err
+ for(let i=0;i<3;i++){
+  try{
+   await BARRA_SESSIONS.saveReviewedSet(adapter,sessionId,{
+    blockId,loadKg:snap.loadKg,view:snap.view,lift:snap.lift,variation:snap.variation,
+    calibDiameterCm:snap.calibDiameterCm,analysisStatus:snap.analysisStatus,
+    algorithmVersion:snap.algorithmVersion,targetVelocityMs:snap.targetVelocityMs,
+    lossLimitPct:snap.lossLimitPct,ref1RM:snap.ref1RM,
+    rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
+   },snap.reps,snap.id)
+   return true /* recién ahora cuenta como guardada: la tx ya hizo commit */
+  }catch(e){err=e}
  }
+ throw err
 }
+/* Reintento manual de la última revisión fallida (reusa el mismo id estable). */
+window.BARRA_RETRY_LAST_SET=()=>lastSnap?persistReviewedSet(lastSnap):Promise.resolve(false)
 let activeSession=null
+let sessionBusy=false
+/* Elección explícita resume/new cuando hay sesión activa: usa el diálogo
+   #sessionDialog (#btnResume/#btnNewSession) si existe; si no, cae a confirm. */
+function askSessionMode(){
+ const dlg=$('sessionDialog'),bR=$('btnResume'),bN=$('btnNewSession')
+ if(dlg&&bR&&bN)return new Promise(res=>{
+  dlg.hidden=false
+  bR.onclick=()=>{dlg.hidden=true;res('resume')}
+  bN.onclick=()=>{dlg.hidden=true;res('new')}
+ })
+ return Promise.resolve(confirm('Hay una sesión activa. ¿Reanudarla o empezar una nueva?')).then(ok=>ok?'resume':'new')
+}
 const _ns=$('newSession');
 if(_ns)_ns.onclick=async()=>{
  if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
+ if(sessionBusy)return /* lock in-flight: una sola creación a la vez */
+ sessionBusy=true;$('newSession').disabled=true
  try{
   const adapter=await BARRA_IDB.open()
+  let mode='new'
+  if(activeSession)mode=await askSessionMode()
+  if(mode==='resume'&&activeSession){
+   $('sessionStatus').textContent='Sesión activa '+activeSession.id+' (reanudada)'
+   return
+  }
   const {session,block}=await BARRA_SESSIONS.createSession(adapter,{lift})
   activeSession=session
+  activeSession.blockId=block.id /* el bloque inicial queda ligado a la sesión */
   $('sessionStatus').textContent='Sesión activa '+session.id
- }catch(e){}
+ }catch(e){
+  $('sessionStatus').textContent='No se pudo crear la sesión: '+(e&&e.message||'error')
+ }finally{
+  sessionBusy=false;$('newSession').disabled=false /* el lock se suelta acá, no en un render */
+ }
 }
 const _fs=$('finishSession');
 if(_fs)_fs.onclick=async()=>{
@@ -128,21 +187,98 @@ if(_fs)_fs.onclick=async()=>{
   activeSession=null
  }catch(e){}
 }
+/* Métricas de una sesión: volumen, reps incluidas y cantidad de sets, más las
+   relaciones (bloques/sets/reps) para edición, borrado y comparación. */
+async function sessionMetrics(adapter,s){
+ const st=BARRA_SESSIONS.createStore(adapter)
+ const blocks=await adapter.where('blocks','sessionId',s.id)
+ let sets=[]
+ for(const b of blocks)sets=sets.concat(await st.setsOf(b.id))
+ let reps=[]
+ for(const x of sets)reps=reps.concat(await st.repsOf(x.id))
+ return {blocks,sets,reps,volume:BARRA_SESSIONS.sessionVolume(blocks,sets,reps),n:BARRA_SESSIONS.includedReps(reps).length}
+}
+/* Renderiza el historial en #sessionHistory con métricas y acciones; los
+   botones usan delegación de eventos sobre data-act (ver _sh.onclick). */
+async function renderHistory(adapter){
+ const ol=$('sessionHistory')
+ if(!ol)return
+ const hist=await BARRA_SESSIONS.listHistory(adapter)
+ ol.replaceChildren()
+ for(const s of hist){
+  const m=await sessionMetrics(adapter,s)
+  let li=document.createElement('li')
+  li.textContent=s.id+' · '+(s.lift||'—')+' · '+(s.status||'')+' · '+(s.startedAt||'')+
+   ' · Volumen '+fmt(m.volume)+' kg · '+m.n+' reps · '+m.sets.length+' sets'
+  for(const [act,label] of [['resume','Reanudar'],['reopen','Reabrir'],['edit','Editar'],['delete','Borrar'],['compare','Comparar']]){
+   let b=document.createElement('button');b.textContent=label;b.dataset.act=act;b.dataset.id=s.id
+   li.append(b)
+  }
+  ol.append(li)
+ }
+}
 const _hs=$('histSessions');
 if(_hs)_hs.onclick=async()=>{
  if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
  const ol=$('sessionHistory')
  try{
   const adapter=await BARRA_IDB.open()
-  const hist=await BARRA_SESSIONS.listHistory(adapter)
-  ol.replaceChildren()
-  hist.forEach(s=>{
-   let li=document.createElement('li')
-   li.textContent=s.id+' · '+(s.lift||'—')+' · '+(s.status||'')
-   ol.append(li)
-  })
+  await renderHistory(adapter)
   ol.hidden=!ol.hidden
  }catch(e){}
+}
+/* Delegación de eventos del historial: resume/reopen/edit/delete/compare. */
+const _sh=$('sessionHistory');
+if(_sh)_sh.onclick=async e=>{
+ const b=e.target&&e.target.closest?e.target.closest('button[data-act]'):null
+ if(!b||!self.BARRA_SESSIONS||!self.BARRA_IDB)return
+ const act=b.dataset.act,id=b.dataset.id
+ try{
+  const adapter=await BARRA_IDB.open()
+  const hist=await BARRA_SESSIONS.listHistory(adapter)
+  const s=hist.find(x=>x.id===id)
+  if(!s)return
+  if(act==='resume'){
+   activeSession=s
+   const m=await sessionMetrics(adapter,s)
+   activeSession.blockId=m.blocks.length?m.blocks[0].id:null
+   $('sessionStatus').textContent='Sesión activa '+s.id+' (reanudada)'
+  }else if(act==='reopen'){
+   s.status='active';s.finishedAt=null
+   await BARRA_SESSIONS.createStore(adapter).putSession(s)
+   activeSession=s
+   const m=await sessionMetrics(adapter,s)
+   activeSession.blockId=m.blocks.length?m.blocks[0].id:null
+   $('sessionStatus').textContent='Sesión '+s.id+' reabierta'
+  }else if(act==='edit'){
+   const m=await sessionMetrics(adapter,s)
+   const last=m.sets[m.sets.length-1]
+   if(!last){$('sessionStatus').textContent='La sesión '+s.id+' no tiene sets para editar';return}
+   const v=prompt('Nueva carga (kg) para el set '+last.id,last.loadKg)
+   if(v===null)return
+   await BARRA_SESSIONS.editSet(adapter,last.id,{loadKg:Number(v)||null})
+  }else if(act==='delete'){
+   if(!confirm('¿Borrar la sesión '+s.id+' con sus bloques, sets y reps?'))return
+   await BARRA_SESSIONS.deleteSession(adapter,s.id)
+   if(activeSession&&activeSession.id===s.id)activeSession=null
+   $('sessionStatus').textContent='Sesión '+s.id+' borrada'
+  }else if(act==='compare'){
+   const other=prompt('ID de la sesión con la que comparar '+s.id)
+   if(!other)return
+   const t=hist.find(x=>x.id===other)
+   if(!t){$('sessionStatus').textContent='No existe la sesión '+other;return}
+   const [A,B]=await Promise.all([sessionMetrics(adapter,s),sessionMetrics(adapter,t)])
+   const r=BARRA_SESSIONS.compareSessions({blocks:A.blocks,sets:A.sets,reps:A.reps},{blocks:B.blocks,sets:B.sets,reps:B.reps})
+   const box=$('sessionCompare')
+   if(box){
+    box.hidden=false
+    box.textContent=r.algoMismatch?'Ojo: mezcla de versiones de algoritmo. ':''+
+     r.matched.map(x=>x.key+': Δ mejor media '+fmt(x.deltaBestMeanMs)+' m/s · Δ volumen '+fmt(x.deltaVolumeKg)+' kg').join(' · ')+
+     (r.unmatched.length?' · '+r.unmatched.length+' grupo(s) sin par':'')
+   }
+  }
+  await renderHistory(adapter)
+ }catch(e){$('sessionStatus').textContent='Error en la acción: '+(e&&e.message||'error')}
 }
 const _expSessions=$('expSessions');
 if(_expSessions)_expSessions.onclick=async()=>{

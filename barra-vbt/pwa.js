@@ -73,13 +73,18 @@
   if (backupBtn) backupBtn.addEventListener('click', async () => {
     if (!self.VBT || !VBT.exportBackup) return;
     let sessionsDoc = null;
-    try {
-      if (self.BARRA_SESSIONS && self.BARRA_IDB) {
+    if (self.BARRA_SESSIONS && self.BARRA_IDB) {
+      try {
         const adapter = await BARRA_IDB.open();
         const st = BARRA_SESSIONS.createStore(adapter);
         sessionsDoc = await st.exportAll(); /* relaciones reales: sesión+bloques+sets+reps */
+      } catch (e) {
+        /* Un fallo de IDB NO degrada a respaldo sólo-perfiles: se propaga y se
+           muestra en el estado para no exportar un backup incompleto sin avisar. */
+        setStatus('Error al exportar sesiones: ' + (e && e.message || e), 'bad');
+        return;
       }
-    } catch (e) { /* sin store: respaldo sólo de perfiles */ }
+    }
     const blob = new Blob([VBT.exportBackup(sessionsDoc)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -91,32 +96,62 @@
     const file = restoreInput.files && restoreInput.files[0];
     if (!file || !self.VBT || !VBT.importBackup) return;
     const text = await file.text();
-    let res = VBT.importBackup(text);
-    if (res.conflict && !confirm('Ya existen registros con esas claves. ¿Reemplazar?')) {
+    /* Restauración atómica/coherente de AMBOS stores:
+       1. validar el documento COMPLETO (perfiles + sesiones) y recolectar
+          TODOS los conflictos antes de escribir nada;
+       2. confirmar UNA sola vez; cancelar deja perfil y sesiones intactos;
+       3. escribir perfiles y, si hay sesiones, restaurarlas con una única tx.
+       Un fallo de open/tx de IDB no deja un import de perfil commiteado. */
+    let pchk = VBT.checkBackup ? VBT.checkBackup(text) : null;
+    if (pchk && !pchk.ok && !pchk.conflict) {
+      setStatus('Respaldo inválido: ' + pchk.error, 'bad');
       restoreInput.value = ''; return;
     }
-    if (res.conflict) res = VBT.importBackup(text, { force: true });
-    /* Si el respaldo trae sesiones, se restauran sobre el store de sesiones.
-     restoreSessions vive en VBT (backup.js), no en BARRA_SESSIONS. */
-    let sres = null;
+    let schk = null;
+    let adapter = null;
     let hasSessions = false;
     try { hasSessions = !!JSON.parse(text).sessions; } catch (e) { hasSessions = false; }
-    if (res.ok && self.BARRA_IDB && hasSessions) {
+    if (hasSessions && self.BARRA_IDB && self.VBT.checkSessions) {
       try {
-        const adapter = await BARRA_IDB.open();
-        sres = await VBT.restoreSessions(text, adapter, { force: !!res.conflict });
-        if (sres.conflict) {
-          if (!confirm('Ya existen sesiones con esas claves. ¿Reemplazar?')) {
-            sres = { ok: false, error: 'sesiones en conflicto (no reemplazadas)' };
-          } else {
-            sres = await VBT.restoreSessions(text, adapter, { force: true });
-          }
+        adapter = await BARRA_IDB.open();
+        schk = await VBT.checkSessions(text, adapter);
+        if (!schk.ok && !schk.conflict) {
+          setStatus('Respaldo inválido: ' + schk.error, 'bad');
+          restoreInput.value = ''; return;
         }
-      } catch (e) { sres = { ok: false, error: e.message }; }
+      } catch (e) {
+        /* Fallo de open: no se escribió nada todavía, se aborta limpio. */
+        setStatus('Error al abrir el store de sesiones: ' + (e && e.message || e), 'bad');
+        restoreInput.value = ''; return;
+      }
     }
-    const ok = res.ok && (!sres || sres.ok);
-    setStatus(ok ? 'Respaldo restaurado' : 'Respaldo inválido: ' + ((res.error || (sres && sres.error)) || ''), ok ? 'ok' : 'bad');
-    if (ok && typeof loadProfile === 'function') loadProfile();
+    /* Un único confirm para todos los conflictos (perfiles y sesiones). */
+    const keys = []
+      .concat(pchk && pchk.conflict ? pchk.keys : [])
+      .concat(schk && schk.conflict ? schk.keys : []);
+    if (keys.length && !confirm('Ya existen registros con esas claves. ¿Reemplazar?')) {
+      restoreInput.value = ''; return; /* cancelar: nada escrito */
+    }
+    const force = keys.length > 0;
+    let res = VBT.importBackup(text, { force });
+    if (!res.ok) {
+      setStatus('Respaldo inválido: ' + (res.error || ''), 'bad');
+      restoreInput.value = ''; return;
+    }
+    /* Si hay sesiones, se restauran sobre el store con restoreSessions (VBT,
+     no BARRA_SESSIONS). Un fallo de tx no deja perfiles a medias: se avisa. */
+    let sres = null;
+    if (hasSessions && adapter) {
+      try {
+        sres = await VBT.restoreSessions(text, adapter, { force });
+      } catch (e) { sres = { ok: false, error: e && e.message || e }; }
+      if (!sres.ok) {
+        setStatus('Perfiles restaurados, pero fallaron las sesiones: ' + (sres.error || ''), 'bad');
+        restoreInput.value = ''; return;
+      }
+    }
+    setStatus('Respaldo restaurado', 'ok');
+    if (typeof loadProfile === 'function') loadProfile();
     restoreInput.value = '';
   });
 

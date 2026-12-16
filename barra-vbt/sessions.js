@@ -33,9 +33,12 @@
     const means = inc.map(r => r.meanMs).filter(v => typeof v === 'number');
     const best = means.length ? Math.max(...means) : null;
     const peak = inc.map(r => r.peakMs).filter(v => typeof v === 'number');
-    /* Sin reps pero con métricas guardadas (p. ej. migración legacy): se usan
-       los valores originales en vez de inventar un resumen vacío. */
-    if (!inc.length && set && typeof set.bestMeanMs === 'number') {
+    /* Fallback legacy: sólo para registros que SON summary-only (sin reps y
+       sin datos en vivo, p. ej. la migración barra.2.*). Un set con reps
+       todas excluidas NO debe resucitar métricas stale: cae al recálculo
+       desde las reps incluidas (acá, ninguna). */
+    const summaryOnly = !reps || reps.length === 0;
+    if (summaryOnly && set && typeof set.bestMeanMs === 'number') {
       return {
         bestMeanMs: set.bestMeanMs,
         peakMs: null,
@@ -123,6 +126,16 @@
   function toCSV(doc) {
     const blockOf = {}; doc.blocks.forEach(b => { blockOf[b.id] = b; });
     const setOf = {}; doc.sets.forEach(s => { setOf[s.id] = s; });
+    /* Sesión real de cada fila, derivada de las relaciones: rep -> set ->
+       bloque -> sessionId; set sin bloque cae a su propio sessionId. El doc
+       viejo de una sola sesión (doc.session) sigue funcionando como último
+       recurso. */
+    const sessionOf = s => {
+      const bl = blockOf[s && s.blockId];
+      if (bl && bl.sessionId) return bl.sessionId;
+      if (s && s.sessionId) return s.sessionId;
+      return (doc.session && doc.session.id) || '';
+    };
     const head = ['session_id', 'block_id', 'set_id', 'rep_seq', 'lift', 'variation', 'view',
       'load_kg', 'rpe', 'included', 'start_s', 'duration_s', 'travel_cm', 'mean_ms', 'peak_ms',
       'algorithm_version', 'record_type', 'summary_reps', 'summary_loss_pct'];
@@ -130,7 +143,7 @@
     (doc.reps || []).forEach(r => {
       const s = setOf[r.setId] || {};
       const bl = blockOf[s.blockId] || {};
-      rows.push([doc.session.id, s.blockId, r.setId, r.seq, bl.lift || '', bl.variation || '',
+      rows.push([sessionOf(s), s.blockId, r.setId, r.seq, bl.lift || '', bl.variation || '',
         s.view || '', s.loadKg, s.rpe, r.included !== false, r.startS, r.durationS, r.travelCm,
         r.meanMs, r.peakMs, s.algorithmVersion || '', 'rep', '', ''].map(csvField).join(','));
     });
@@ -141,7 +154,7 @@
       if (reps.length) return;
       const bl = blockOf[s.blockId] || {};
       const sum = summarizeSet(s, []);
-      rows.push([doc.session.id, s.blockId, s.id, '', bl.lift || '', bl.variation || '',
+      rows.push([sessionOf(s), s.blockId, s.id, '', bl.lift || '', bl.variation || '',
         s.view || '', s.loadKg, s.rpe, '', '', '', '',
         sum.bestMeanMs, sum.peakMs, s.algorithmVersion || '', 'summary',
         sum.includedReps, sum.finalLossPct].map(csvField).join(','));
@@ -199,14 +212,23 @@
       putMany: (store, objs) => adapter.putMany(store, objs),
       repsOf: setId => adapter.where('reps', 'setId', setId),
       setsOf: blockId => adapter.where('sets', 'blockId', blockId),
-      /* Recorre las relaciones reales y arma un documento exportable completo. */
+      /* Recorre las relaciones reales y arma un documento exportable completo.
+         SIN sessionId: TODAS las sesiones con sus bloques/sets/reps. CON
+         sessionId: sólo esa sesión y sus dependientes (bloques por sessionId;
+         sets por blockId o por su propio sessionId; reps por setId). */
       exportAll: async sessionId => {
         const sessions = await adapter.all('sessions');
-        const sess = sessionId ? sessions.find(s => s.id === sessionId) : (sessions[0] || { id: 'all' });
         const blocks = await adapter.all('blocks');
         const sets = await adapter.all('sets');
         const reps = await adapter.all('reps');
-        return { session: sess, blocks, sets, reps };
+        const sel = sessionId ? sessions.filter(s => s.id === sessionId) : sessions;
+        const sessIds = new Set(sel.map(s => s.id));
+        const blks = blocks.filter(b => sessIds.has(b.sessionId));
+        const blkIds = new Set(blks.map(b => b.id));
+        const sts = sets.filter(s => blkIds.has(s.blockId) || sessIds.has(s.sessionId));
+        const setIds = new Set(sts.map(s => s.id));
+        const rps = reps.filter(r => setIds.has(r.setId));
+        return { sessions: sel, session: sel[0] || null, blocks: blks, sets: sts, reps: rps };
       }
     };
   }
@@ -230,19 +252,39 @@
 
   /* --- ciclo de vida de sesión --- */
   /* Crea sesión activa + primer bloque inicial; devuelve ambos para enlazar sets.
-     Aplica "una sesión activa por workspace": cierra cualquier sesión activa
-     previa antes de crear la nueva. */
+     Aplica "una sesión activa por workspace": en modo 'new' (default) cierra
+     cualquier sesión activa previa Y crea la nueva EN UNA sola transacción
+     multi-store (lectura previa + escrituras atómicas), de modo que nunca
+     quedan dos activas a la vez. En modo 'resume' no cierra la previa: reusá
+     la activa existente si hay (y su bloque inicial, creándolo si falta). */
   async function createSession(adapter, opts) {
-    const st = createStore(adapter);
+    const mode = (opts && opts.mode) || 'new';
     const lift = (opts && opts.lift) || null;
     const prev = await adapter.all('sessions');
-    for (const s of prev) {
-      if (s.status === 'active') { s.status = 'finished'; s.finishedAt = now(); await st.putSession(s); }
+    const active = prev.filter(s => s.status === 'active');
+    if (mode === 'resume' && active.length) {
+      /* Reusá la activa: tomá su primer bloque o creá uno si no tiene. */
+      const session = active[0];
+      const blocks = (await adapter.all('blocks')).filter(b => b.sessionId === session.id);
+      let block = blocks[0] || null;
+      if (!block) {
+        block = { id: newId('blk'), sessionId: session.id, lift, variation: null, position: 1 };
+        await adapter.put('blocks', block);
+      }
+      return { session, block };
     }
     const session = { id: newId('ses'), lift, status: 'active', startedAt: now(), finishedAt: null };
     const block = { id: newId('blk'), sessionId: session.id, lift, variation: null, position: 1 };
-    await st.putSession(session);
-    await st.putBlock(block);
+    /* Cierre de la previa + alta de sesión y bloque en UNA tx: atómico. */
+    const ops = [];
+    if (mode !== 'resume') {
+      for (const s of active) {
+        ops.push({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) });
+      }
+    }
+    ops.push({ store: 'sessions', obj: session }, { store: 'blocks', obj: block });
+    if (adapter.tx) await adapter.tx(ops);
+    else for (const o of ops) await adapter.put(o.store, o.obj);
     return { session, block };
   }
 
@@ -268,28 +310,70 @@
     return { ok: true, set };
   }
 
-  /* Borra un set y sus reps en cascada; devuelve cuántas reps se quitaron. */
+  /* Borra un set y sus reps en cascada: DEPENDIENTES PRIMERO (reps vía índice
+     reps.setId), luego el set, todo en UNA tx. Devuelve cuántas reps se quitaron. */
   async function deleteSet(adapter, setId) {
-    const st = createStore(adapter);
-    await adapter.remove('sets', setId);
-    const reps = await st.repsOf(setId);
-    for (const r of reps) await adapter.remove('reps', r.id);
+    const reps = await adapter.where('reps', 'setId', setId);
+    const ops = reps.map(r => ({ del: 'reps', id: r.id }));
+    ops.push({ del: 'sets', id: setId });
+    if (adapter.tx) await adapter.tx(ops);
+    else {
+      for (const r of reps) await adapter.remove('reps', r.id);
+      await adapter.remove('sets', setId);
+    }
     return { ok: true, removedReps: reps.length };
   }
 
-  /* Borra una sesión completa en cascada: bloques, sets y sus reps. */
+  /* Borra una sesión completa en cascada: reps de sus sets, sus sets, sus
+     bloques y la sesión, DEPENDIENTES PRIMERO y en UNA sola tx. Los índices
+     existentes son reps.setId y sets.blockId; los bloques se filtran por
+     relación (blocks con sessionId). No se borra el padre antes de consultar. */
   async function deleteSession(adapter, sessionId) {
-    const st = createStore(adapter);
-    await adapter.remove('sessions', sessionId);
-    const blocks = await adapter.where('blocks', 'sessionId', sessionId);
-    for (const b of blocks) await adapter.remove('blocks', b.id);
-    const sets = await adapter.where('sets', 'sessionId', sessionId);
-    for (const s of sets) {
-      const reps = await st.repsOf(s.id);
-      for (const r of reps) await adapter.remove('reps', r.id);
-      await adapter.remove('sets', s.id);
+    const blocks = (await adapter.all('blocks')).filter(b => b.sessionId === sessionId);
+    const blockIds = new Set(blocks.map(b => b.id));
+    const sets = [];
+    for (const b of blocks) {
+      const ss = await adapter.where('sets', 'blockId', b.id);
+      for (const s of ss) sets.push(s);
     }
-    return { ok: true };
+    /* Sets colgados por relación directa (sessionId propio, blockId null):
+       también dependen de esta sesión y se borran con ella. */
+    const allSets = await adapter.all('sets');
+    for (const s of allSets) {
+      if (s.sessionId === sessionId && !blockIds.has(s.blockId) && !sets.some(x => x.id === s.id)) sets.push(s);
+    }
+    const reps = [];
+    for (const s of sets) {
+      const rs = await adapter.where('reps', 'setId', s.id);
+      for (const r of rs) reps.push(r);
+    }
+    /* Orden de borrado: reps -> sets -> blocks -> sesión (dependientes primero). */
+    const ops = []
+      .concat(reps.map(r => ({ del: 'reps', id: r.id })))
+      .concat(sets.map(s => ({ del: 'sets', id: s.id })))
+      .concat(blocks.map(b => ({ del: 'blocks', id: b.id })))
+      .concat([{ del: 'sessions', id: sessionId }]);
+    if (adapter.tx) await adapter.tx(ops);
+    else {
+      for (const r of reps) await adapter.remove('reps', r.id);
+      for (const s of sets) await adapter.remove('sets', s.id);
+      for (const b of blocks) await adapter.remove('blocks', b.id);
+      await adapter.remove('sessions', sessionId);
+    }
+    return { ok: true, removed: { reps: reps.length, sets: sets.length, blocks: blocks.length } };
+  }
+
+  /* Entrypoint de producción: corre la migración legacy UNA vez por arranque
+     y registra la marca global (barra.session.migrated.v<SCHEMA_VERSION>) para
+     no reintentarla en cada carga. La migración por clave sigue siendo
+     idempotente, así un arranque repetido es inocuo. */
+  const MIGRATION_MARK = 'barra.session.migrated.v' + SCHEMA_VERSION;
+  async function initSessions(adapter, ls) {
+    const storage = ls || (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (storage && storage.getItem(MIGRATION_MARK)) return { migrated: 0, skipped: true };
+    const res = await migrateLegacy(storage, adapter);
+    if (storage) storage.setItem(MIGRATION_MARK, now());
+    return res;
   }
 
   /* Historial de sesiones del workspace, más recientes primero. */
@@ -300,7 +384,7 @@
 
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
-    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, createStore, saveReviewedSet,
+    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, initSessions, createStore, saveReviewedSet,
     createSession, finishSession, editSet, deleteSet, deleteSession, listHistory
   };
 })(typeof self !== 'undefined' ? self : this);

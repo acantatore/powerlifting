@@ -26,10 +26,10 @@
     return JSON.stringify(out, null, 2);
   }
 
-  /* Valida antes de escribir. Si hay claves existentes y no se fuerza, reporta
-     el conflicto sin tocar nada. */
-  function importBackup(text, opts) {
-    opts = opts || {};
+  /* Valida el documento de perfiles SIN escribir nada: formato, versión,
+     claves y contenido de cada perfil. Devuelve {ok:true, data} o
+     {ok:false, error}. */
+  function validateBackup(text) {
     let data;
     try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'JSON inválido' }; }
     if (!data || data.format !== FORMAT || !data.entries || typeof data.entries !== 'object') {
@@ -61,6 +61,26 @@
         if (e.date !== undefined && typeof e.date !== 'string') return { ok: false, error: 'Campo date inválido en ' + k };
       }
     }
+    return { ok: true, data };
+  }
+
+  /* Chequeo previo de perfiles: valida y reporta conflictos SIN tocar nada.
+     Así pwa.js puede confirmar una sola vez antes de escribir ningún store. */
+  function checkBackup(text) {
+    const v = validateBackup(text);
+    if (!v.ok) return v;
+    const conflicts = Object.keys(v.data.entries).filter(k => localStorage.getItem(k) !== null);
+    if (conflicts.length) return { ok: false, conflict: true, keys: conflicts };
+    return { ok: true };
+  }
+
+  /* Valida antes de escribir. Si hay claves existentes y no se fuerza, reporta
+     el conflicto sin tocar nada. */
+  function importBackup(text, opts) {
+    opts = opts || {};
+    const v = validateBackup(text);
+    if (!v.ok) return v;
+    const data = v.data;
     const keys = Object.keys(data.entries);
     const conflicts = keys.filter(k => localStorage.getItem(k) !== null);
     if (conflicts.length && !opts.force) return { ok: false, conflict: true, keys: conflicts };
@@ -88,11 +108,10 @@
      datos. Si el formato cambia, se versiona acá antes de borrar lo viejo. */
   function migrate() { return true; }
 
-  /* Restaura la sección de sesiones (v2) sobre un adaptador. Valida IDs únicos,
-     campos requeridos y todas las referencias; detecta conflicto en CADA entidad;
-     escribe todo en UNA transacción (atómico) y expone el fallo explícitamente. */
-  async function restoreSessions(text, store, opts) {
-    opts = opts || {};
+  /* Valida la sección de sesiones SIN escribir: estructura, IDs únicos,
+     referencias y conflictos contra el store. Devuelve {ok:true, data} o
+     {ok:false, error|conflict}. */
+  async function validateSessions(text, store) {
     let data;
     try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'JSON inválido' }; }
     if (!data || data.format !== FORMAT || data.version !== VERSION || !data.sessions) {
@@ -115,7 +134,27 @@
     for (const [arr, name] of [[sessions, 'sessions'], [blocks, 'blocks'], [sets, 'sets'], [reps, 'reps']]) {
       for (const x of arr) { const cur = await store.get(name, x.id); if (cur) conflicts.push(name + ':' + x.id); }
     }
-    if (conflicts.length && !opts.force) return { ok: false, conflict: true, keys: conflicts };
+    if (conflicts.length) return { ok: false, conflict: true, keys: conflicts };
+    return { ok: true, data };
+  }
+
+  /* Chequeo previo de sesiones: valida y reporta conflictos SIN tocar nada. */
+  async function checkSessions(text, store) {
+    const v = await validateSessions(text, store);
+    return v.ok ? { ok: true } : v;
+  }
+
+  /* Restaura la sección de sesiones (v2) sobre un adaptador. Valida IDs únicos,
+     campos requeridos y todas las referencias; detecta conflicto en CADA entidad;
+     escribe todo en UNA transacción (atómico) y expone el fallo explícitamente. */
+  async function restoreSessions(text, store, opts) {
+    opts = opts || {};
+    const v = await validateSessions(text, store);
+    if (!v.ok && !v.conflict) return v; /* error de validación: no escribe */
+    if (v.conflict && !opts.force) return v; /* conflicto sin forzar: no escribe */
+    const data = v.data || JSON.parse(text);
+    const s = data.sessions;
+    const sessions = s.sessions || [], blocks = s.blocks || [], sets = s.sets || [], reps = s.reps || [];
     /* Escritura atómica en una sola transacción multi-store. */
     const ops = []
       .concat(sessions.map(x => ({ store: 'sessions', obj: x })))
@@ -135,6 +174,8 @@
   root.VBT.backupPrefix = PREFIX;
   root.VBT.exportBackup = exportBackup;
   root.VBT.importBackup = importBackup;
+  root.VBT.checkBackup = checkBackup;
+  root.VBT.checkSessions = checkSessions;
   root.VBT.restoreSessions = restoreSessions;
   root.VBT.migrate = migrate;
 })(typeof self !== 'undefined' ? self : globalThis);
