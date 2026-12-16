@@ -55,10 +55,22 @@
       syncViews();
     }
     send(reply);
-    if (reply.type === 'reset') { resultEl.hidden = true; shareBtn.disabled = true; setStatus('reset ok'); }
+    if (reply.type === 'reset') { frame.setState('idle'); resultEl.hidden = true; shareBtn.disabled = true; setStatus('reset ok'); }
   });
 
   if (liftSel) liftSel.addEventListener('change', syncViews);
+
+  /* Cargar video reutiliza el input del analizador standalone. */
+  const videoBtn = $('e-video');
+  if (videoBtn) videoBtn.addEventListener('click', () => { const f = $('file'); if (f) f.click(); });
+
+  /* Lifecycle: cuando el analizador produce un resultado, pasar a revisión y
+     habilitar compartir (el host puede mandar configure/reset en cualquier fase). */
+  window.BARRA_ONRESULT = () => {
+    frame.setState('review');
+    if (shareBtn) shareBtn.disabled = false;
+    setStatus('resultado listo · revisá y compartí');
+  };
 
   /* Compartir: un result por acción explícita, sólo en revisión. */
   if (shareBtn) shareBtn.addEventListener('click', () => {

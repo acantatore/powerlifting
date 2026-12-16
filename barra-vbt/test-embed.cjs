@@ -131,6 +131,17 @@ const HOST = 'https://host.test';
     assert.equal(r.code, 'MALFORMED');
   });
 
+  await test('configure parcial valida contra el lift vigente (bench + rear se rechaza)', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1' }, HOST);
+    f.onHostMessage({ type: 'configure', version: 1, settings: { lift: 'bench_press' } }, HOST);
+    const bad = f.onHostMessage({ type: 'configure', version: 1, settings: { view: 'rear_three_quarter' } }, HOST);
+    assert.equal(bad.code, 'INVALID_VIEW', 'asumió squat pese al lift vigente bench');
+    const ok = f.onHostMessage({ type: 'configure', version: 1, settings: { view: 'side' } }, HOST);
+    assert.equal(ok.type, 'configured');
+    assert.equal(ok.settings.lift, 'bench_press', 'perdió el lift vigente');
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();

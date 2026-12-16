@@ -25,8 +25,10 @@
   function validLift(l) { return LIFTS.indexOf(l) !== -1; }
   function validView(lift, view) { return (VIEWS_FOR[view] || []).indexOf(lift) !== -1; }
 
-  /* Validación atómica de settings: o entra todo o no entra nada. */
-  function validateSettings(s) {
+  /* Validación atómica de settings: o entra todo o no entra nada.
+     `base` son los settings vigentes, para validar la vista contra el lift
+     efectivo (el nuevo o el ya elegido) y no contra 'squat' por defecto. */
+  function validateSettings(s, base) {
     if (!s || typeof s !== 'object') return { ok: false, code: 'INVALID_SETTINGS' };
     const out = {};
     if (s.lift !== undefined) {
@@ -34,7 +36,8 @@
       out.lift = s.lift;
     }
     if (s.view !== undefined) {
-      if (!validView(out.lift || 'squat', s.view)) return { ok: false, code: 'INVALID_VIEW' };
+      const lift = out.lift !== undefined ? out.lift : ((base && base.lift) || 'squat');
+      if (!validView(lift, s.view)) return { ok: false, code: 'INVALID_VIEW' };
       out.view = s.view;
     }
     const num = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi);
@@ -91,7 +94,7 @@
         case 'configure': {
           if (!handshakeDone) return err('NOT_INITIALIZED', true, msg.requestId);
           if (busy()) return err('BUSY', true, msg.requestId);
-          const v = validateSettings(msg.settings);
+          const v = validateSettings(msg.settings, inst.settings);
           if (!v.ok) return err(v.code, true, msg.requestId);
           inst.settings = Object.assign({}, inst.settings, v.settings);
           return { type: 'configured', version: PROTOCOL, instanceId: inst.instanceId, requestId: msg.requestId, settings: inst.settings };

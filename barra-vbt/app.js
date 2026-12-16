@@ -250,7 +250,9 @@ function render(){
  for(let y of [lo,(lo+hi)/2,hi]){g.fillText(Math.round(y),0,Y(y)+7);g.beginPath();g.moveTo(78,Y(y));g.lineTo(w,Y(y));g.stroke()}
  function line(a,b,color){g.strokeStyle=color;g.lineWidth=5;g.beginPath();for(let i=a;i<=b;i++)g.lineTo(X(i),Y(heights[i]));g.stroke()}
  line(0,points.length-1,'#8d9298');for(let r of reps)line(r.a,r.b,lime)
-}
+  /* El embed se entera cuando hay un resultado para revisar (lifecycle #1). */
+  if(window.BARRA_ONRESULT&&reps.length)window.BARRA_ONRESULT({reps:reps.length})
+ }
 $('restore').onclick=()=>{reps=all.slice();render()}
 $('csv').onclick=()=>{
  let a=document.createElement('a');a.download='Barra-'+lift+'.csv'
