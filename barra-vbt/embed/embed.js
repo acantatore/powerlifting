@@ -66,6 +66,22 @@
     }
     return { ok: rejected.length === 0, rejected };
   }
+  /* ¿Todos los valores numéricos son representables por los controles reales?
+     Se evalúa ANTES de mutar protocolo o UI. */
+  function unrepresentable(s) {
+    const bad = [];
+    const chk = (id, v) => {
+      const el = $(id);
+      if (el && typeof v === 'number' && isFinite(v)) {
+        const lo = el.min !== '' && el.min != null ? Number(el.min) : -Infinity;
+        const hi = el.max !== '' && el.max != null ? Number(el.max) : Infinity;
+        if (v < lo || v > hi) bad.push(id);
+      }
+    };
+    chk('kg', s.loadKg); chk('goal', s.targetVelocityMs); chk('limit', s.velocityLossLimitPct);
+    if (s.plateDiameterCm !== undefined) chk('diam', s.plateDiameterCm);
+    return bad;
+  }
   function syncSelectors() {
     const st = frame.getSettings() || {};
     if (liftSel) liftSel.value = st.lift || 'squat';
@@ -106,10 +122,26 @@
       if (ev.source !== parentWindow || ev.origin !== parentOrigin) return;
     }
     const msg = ev.data;
+    /* Configure con valores no representables: se rechaza ANTES de mutar
+       protocolo ni UI (no se toca frame ni los controles). */
+    if (msg && msg.type === 'configure' && msg.settings) {
+      const bad = unrepresentable(msg.settings);
+      if (bad.length) {
+        send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: msg.requestId, code: 'SETTINGS_NOT_APPLIED', recoverable: true, fields: bad });
+        return;
+      }
+    }
     /* Reset en curso: los demás mensajes se rechazan; un reset se encola y se
        procesa sólo cuando el cleanup actual termine (serialización). */
     if (resetPending) {
-      if (msg && msg.type === 'reset') { const rep = frame.onHostMessage(msg, ev.origin); if (rep) resetQ.push(rep); return; }
+      if (msg && msg.type === 'reset') {
+        const rep = frame.onHostMessage(msg, ev.origin);
+        /* sólo se encola un reset válido; un error (p. ej. WRONG_INSTANCE) se
+           entrega ya, sin ejecutar cleanup. */
+        if (rep && rep.type === 'reset') resetQ.push(rep);
+        else if (rep) send(rep);
+        return;
+      }
       send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: (msg && msg.requestId) || null, code: 'RESET_IN_PROGRESS', recoverable: true });
       return;
     }
@@ -190,7 +222,15 @@
       setStatus('error: ' + res.code);
     }
   });
-  if (cancelBtn) cancelBtn.addEventListener('click', () => { invalidateShare(); setStatus('preview cancelado'); });
+  /* Cancelar el preview no invalida el trabajo: limpia el consentimiento y
+     re-habilita Compartir si sigue habiendo una revisión válida visible. */
+  if (cancelBtn) cancelBtn.addEventListener('click', () => {
+    pendingShare = null;
+    if (resultEl) resultEl.hidden = true;
+    if (shareBtn) { shareBtn.textContent = 'Compartir resultado'; shareBtn.disabled = !(window.BARRA_HAS_REPS && window.BARRA_HAS_REPS()); }
+    if (cancelBtn) cancelBtn.hidden = true;
+    setStatus('preview cancelado');
+  });
 
   /* Botón del embed para cargar video: dispara el file input real. */
   if (videoBtn) videoBtn.addEventListener('click', () => { const f = $('file'); if (f) f.click(); });

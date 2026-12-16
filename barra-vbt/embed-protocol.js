@@ -98,20 +98,21 @@
 
       switch (msg.type) {
         case 'init': {
-          /* Validar TODO el payload inicial antes de ligar nada (sin mutar). */
+          /* Reintento tras el handshake: se compara contra la negociación
+             canónica ANTES de validar (los settings son mutables), para que un
+             init idéntico sea idempotente y no re-valide contra el estado vivo. */
+          if (handshakeDone) {
+            if (msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
+            const same = JSON.stringify(msg.settings === undefined ? null : msg.settings) === JSON.stringify(initialNegotiation);
+            if (same) return readyReply(msg.requestId);
+            return err('INIT_NOT_IDENTICAL', true, msg.requestId);
+          }
+          /* Primer init: validar TODO el payload antes de ligar nada (sin mutar). */
           let validated = null;
           if (msg.settings !== undefined) {
             const v = validateSettings(msg.settings, inst.settings);
             if (!v.ok) return err(v.code, true, msg.requestId);
             validated = v.settings;
-          }
-          if (handshakeDone) {
-            /* Sólo se permite el reintento idéntico (misma instancia y mismos
-               settings); un init con cambios se rechaza con error correlacionado. */
-            if (msg.instanceId !== inst.instanceId) return err('WRONG_INSTANCE', false, msg.requestId);
-            const same = JSON.stringify(msg.settings === undefined ? null : msg.settings) === JSON.stringify(initialNegotiation);
-            if (!same) return err('INIT_NOT_IDENTICAL', true, msg.requestId);
-            return readyReply(msg.requestId);
           }
           inst.instanceId = msg.instanceId;
           if (validated) inst.settings = Object.assign({}, inst.settings, validated);

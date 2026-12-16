@@ -181,6 +181,16 @@ const HOST = 'https://host.test';
     assert.equal(f.getSettings().lift, 'squat', 'mutó el estado pese al init no idéntico');
   });
 
+  await test('protocolo: el init original tras un configure sigue siendo idempotente', () => {
+    const f = E.createFrame({ allowedOrigins: [HOST] });
+    f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1', settings: { view: 'rear_three_quarter' } }, HOST);
+    f.onHostMessage({ type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'bench_press', view: 'side' } }, HOST);
+    const retry = f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r3', settings: { view: 'rear_three_quarter' } }, HOST);
+    assert.equal(retry.type, 'ready', 'el init original dejó de ser idempotente');
+    assert.equal(f.getSettings().lift, 'bench_press', 'el reintento mutó el lift vigente');
+    assert.equal(f.getSettings().view, 'side', 'el reintento mutó la vista vigente');
+  });
+
   await test('configure parcial valida contra el lift vigente (bench + rear se rechaza)', () => {
     const f = E.createFrame({ allowedOrigins: [HOST] });
     f.onHostMessage({ type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' }, HOST);
@@ -387,6 +397,47 @@ const HOST = 'https://host.test';
     assert.ok(el('embed-result').textContent.includes('222'), 'el preview no es del set B');
     el('e-share').click(); /* confirmar */
     assert.ok(sent.some(s => s.m.type === 'result' && s.m.loadKg === 222), 'no emitió el set B');
+  });
+
+  await test('controlador: configure no representable no muta frame ni UI', async () => {
+    const { els, fire, parent, sent, tabs } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1', settings: { lift: 'squat', loadKg: 100 } });
+    const n = sent.length;
+    fire(parent, HOST, { type: 'configure', version: 1, instanceId: 'i1', requestId: 'r2', settings: { lift: 'bench_press', loadKg: 0, targetVelocityMs: 0.5 } });
+    const err = sent.slice(n).find(s => s.m.type === 'error' && s.m.code === 'SETTINGS_NOT_APPLIED');
+    assert.ok(err, 'no reportó SETTINGS_NOT_APPLIED');
+    assert.equal(els['kg'].value, 100, 'mutó el control kg pese al rechazo');
+    assert.ok(!tabs.children.find(b => b.textContent === 'Banca')._clicked, 'cambió el lift pese al rechazo');
+  });
+
+  await test('controlador: reset encolado de otra instancia entrega el error sin cleanup', async () => {
+    const { sb, el, fire, parent, sent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    let calls = 0;
+    let resolveReset;
+    sb.BARRA_RESET = () => { calls++; return new Promise(res => { resolveReset = res; }); };
+    el('work').hidden = false;
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'i1', requestId: 'r2' });
+    fire(parent, HOST, { type: 'reset', version: 1, instanceId: 'otra', requestId: 'r3' }); /* WRONG_INSTANCE */
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(sent.some(s => s.m.code === 'WRONG_INSTANCE'), 'no entregó WRONG_INSTANCE');
+    assert.equal(calls, 1, 'ejecutó cleanup dos veces desde un pedido válido');
+    resolveReset();
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(calls, 1, 'el error encolado disparó un cleanup extra');
+  });
+
+  await test('controlador: cancelar el preview re-habilita Compartir con revisión válida', async () => {
+    const { sb, el, fire, parent } = makeEmbed();
+    fire(parent, HOST, { type: 'init', version: 1, instanceId: 'i1', requestId: 'r1' });
+    sb.BARRA_HAS_REPS = () => true;
+    sb.BARRA_SNAPSHOT = () => ({ loadKg: 111 });
+    sb.BARRA_ONRESULT();
+    el('e-share').click(); /* preview */
+    assert.equal(el('e-share').textContent, 'Confirmar envío');
+    el('e-cancel').click(); /* cancelar preview */
+    assert.equal(el('e-share').textContent, 'Compartir resultado');
+    assert.equal(el('e-share').disabled, false, 'Share quedó deshabilitado tras cancelar con revisión válida');
   });
 
   await test('controlador: sin wildcard antes del handshake', async () => {
