@@ -99,13 +99,50 @@ async function persistReviewedSet(snap){
  if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
  try{
   const adapter=await BARRA_IDB.open()
-  await BARRA_SESSIONS.saveReviewedSet(adapter,'active',{
+  await BARRA_SESSIONS.saveReviewedSet(adapter,activeSession?activeSession.id:'active',{
    blockId:null,loadKg:snap.loadKg,view:snap.view,algorithmVersion:(self.BARRA_ALGO_VERSION||null),
    targetVelocityMs:null,lossLimitPct:null,rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
   },snap.reps,snap.id)
  }catch(e){
   const el=$('saved'); if(el)el.textContent='Serie guardada en '+lift+' (sin sesión: '+(e&&e.message||'error')+')';
  }
+}
+let activeSession=null
+const _ns=$('newSession');
+if(_ns)_ns.onclick=async()=>{
+ if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
+ try{
+  const adapter=await BARRA_IDB.open()
+  const {session,block}=await BARRA_SESSIONS.createSession(adapter,{lift})
+  activeSession=session
+  $('sessionStatus').textContent='Sesión activa '+session.id
+ }catch(e){}
+}
+const _fs=$('finishSession');
+if(_fs)_fs.onclick=async()=>{
+ if(!activeSession)return
+ try{
+  const adapter=await BARRA_IDB.open()
+  await BARRA_SESSIONS.finishSession(adapter,activeSession.id)
+  $('sessionStatus').textContent='Sesión '+activeSession.id+' terminada'
+  activeSession=null
+ }catch(e){}
+}
+const _hs=$('histSessions');
+if(_hs)_hs.onclick=async()=>{
+ if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
+ const ol=$('sessionHistory')
+ try{
+  const adapter=await BARRA_IDB.open()
+  const hist=await BARRA_SESSIONS.listHistory(adapter)
+  ol.replaceChildren()
+  hist.forEach(s=>{
+   let li=document.createElement('li')
+   li.textContent=s.id+' · '+(s.lift||'—')+' · '+(s.status||'')
+   ol.append(li)
+  })
+  ol.hidden=!ol.hidden
+ }catch(e){}
 }
 const _expSessions=$('expSessions');
 if(_expSessions)_expSessions.onclick=async()=>{

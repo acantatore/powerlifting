@@ -375,6 +375,53 @@ function buildDoc(spec) {
     assert.equal(typeof sb.$('saveSet').onclick, 'function', 'saveSet quedó sin handler');
   });
 
+  await test('matriz de aceptación issue #3 (ciclo de vida real)', async () => {
+    const adapter = memAdapter();
+    /* sesión activa con id y bloque inicial */
+    const { session, block } = await S.createSession(adapter, { lift: 'squat' });
+    assert.ok(session && session.id, 'sesión sin id');
+    assert.equal(session.status, 'active', 'la sesión no arranca activa');
+    assert.ok(block && block.id && block.sessionId === session.id, 'bloque inicial mal creado');
+    /* serie revisada sobre el bloque */
+    await S.saveReviewedSet(adapter, session.id,
+      { blockId: block.id, loadKg: 100, view: 'Perfil' }, [{ seq: 1, meanMs: 0.5 }], 'rev-1');
+    /* cierre de sesión */
+    const fin = await S.finishSession(adapter, session.id);
+    assert.ok(fin.ok, 'finishSession falló: ' + (fin && fin.error));
+    assert.equal((await adapter.get('sessions', session.id)).status, 'finished');
+    /* el CSV de exportAll incluye la rep con carga 100 */
+    const store = S.createStore(adapter);
+    let doc = await store.exportAll(session.id);
+    let lines = S.toCSV(doc).split('\r\n');
+    let repRow = lines.find(l => { const c = l.split(','); return c[2] === 'rev-1' && c[16] === 'rep'; });
+    assert.ok(repRow, 'CSV sin fila de rep del set rev-1');
+    assert.equal(repRow.split(',')[7], '100', 'la rep no exporta load 100: ' + repRow);
+    /* edición puntual de carga se refleja en la exportación */
+    const ed = await S.editSet(adapter, 'rev-1', { loadKg: 110 });
+    assert.ok(ed.ok, 'editSet falló: ' + (ed && ed.error));
+    doc = await store.exportAll(session.id);
+    lines = S.toCSV(doc).split('\r\n');
+    repRow = lines.find(l => { const c = l.split(','); return c[2] === 'rev-1' && c[16] === 'rep'; });
+    assert.ok(repRow && repRow.split(',')[7] === '110', 'editSet no se reflejó en el CSV: ' + repRow);
+    /* el historial ve la sesión cerrada antes de borrarla */
+    const hist = await S.listHistory(adapter);
+    const seen = hist.find(s => s.id === session.id);
+    assert.ok(seen, 'listHistory no devolvió la sesión');
+    assert.equal(seen.status, 'finished');
+    /* deleteSet quita el set y sus reps en cascada */
+    const del = await S.deleteSet(adapter, 'rev-1');
+    assert.ok(del.ok, 'deleteSet falló');
+    assert.equal(await adapter.get('sets', 'rev-1'), undefined, 'deleteSet dejó el set');
+    assert.equal((await adapter.where('reps', 'setId', 'rev-1')).length, 0, 'deleteSet dejó reps colgando');
+    /* deleteSession quita todo en cascada */
+    const delS = await S.deleteSession(adapter, session.id);
+    assert.ok(delS.ok, 'deleteSession falló');
+    assert.equal(await adapter.get('sessions', session.id), undefined, 'deleteSession dejó la sesión');
+    assert.equal((await adapter.where('blocks', 'sessionId', session.id)).length, 0, 'deleteSession dejó bloques');
+    assert.equal((await adapter.where('sets', 'sessionId', session.id)).length, 0, 'deleteSession dejó sets');
+    assert.equal((await adapter.all('reps')).length, 0, 'deleteSession dejó reps');
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();

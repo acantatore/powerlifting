@@ -228,8 +228,73 @@
     return s;
   }
 
+  /* --- ciclo de vida de sesión --- */
+  /* Crea sesión activa + primer bloque inicial; devuelve ambos para enlazar sets. */
+  async function createSession(adapter, opts) {
+    const st = createStore(adapter);
+    const lift = (opts && opts.lift) || null;
+    const session = { id: newId('ses'), lift, status: 'active', startedAt: now(), finishedAt: null };
+    const block = { id: newId('blk'), sessionId: session.id, lift, variation: null, position: 1 };
+    await st.putSession(session);
+    await st.putBlock(block);
+    return { session, block };
+  }
+
+  /* Cierra una sesión activa marcando finishedAt; idempotente en cuanto a que
+     si ya no existe devuelve error en vez de lanzar. */
+  async function finishSession(adapter, sessionId) {
+    const st = createStore(adapter);
+    const session = await st.getSession(sessionId);
+    if (!session) return { ok: false, error: 'sesión no encontrada' };
+    session.status = 'finished';
+    session.finishedAt = now();
+    await st.putSession(session);
+    return { ok: true, session };
+  }
+
+  /* Edición puntual de un set (carga, vista, etc.) sobre el registro existente. */
+  async function editSet(adapter, setId, patch) {
+    const st = createStore(adapter);
+    const set = await adapter.get('sets', setId);
+    if (!set) return { ok: false, error: 'set no encontrado' };
+    Object.assign(set, patch);
+    await st.putSet(set);
+    return { ok: true, set };
+  }
+
+  /* Borra un set y sus reps en cascada; devuelve cuántas reps se quitaron. */
+  async function deleteSet(adapter, setId) {
+    const st = createStore(adapter);
+    await adapter.remove('sets', setId);
+    const reps = await st.repsOf(setId);
+    for (const r of reps) await adapter.remove('reps', r.id);
+    return { ok: true, removedReps: reps.length };
+  }
+
+  /* Borra una sesión completa en cascada: bloques, sets y sus reps. */
+  async function deleteSession(adapter, sessionId) {
+    const st = createStore(adapter);
+    await adapter.remove('sessions', sessionId);
+    const blocks = await adapter.where('blocks', 'sessionId', sessionId);
+    for (const b of blocks) await adapter.remove('blocks', b.id);
+    const sets = await adapter.where('sets', 'sessionId', sessionId);
+    for (const s of sets) {
+      const reps = await st.repsOf(s.id);
+      for (const r of reps) await adapter.remove('reps', r.id);
+      await adapter.remove('sets', s.id);
+    }
+    return { ok: true };
+  }
+
+  /* Historial de sesiones del workspace, más recientes primero. */
+  async function listHistory(adapter) {
+    const sessions = await adapter.all('sessions');
+    return sessions.slice().sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+  }
+
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
-    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, createStore, saveReviewedSet
+    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, createStore, saveReviewedSet,
+    createSession, finishSession, editSet, deleteSet, deleteSession, listHistory
   };
 })(typeof self !== 'undefined' ? self : this);
