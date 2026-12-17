@@ -206,6 +206,16 @@
   }
 
   /* --- store con adaptador inyectable --- */
+  /* Lock que serializa escrituras y borrados sobre el store: un saveReviewedSet
+     concurrente con un deleteSession no puede dejar filas huérfanas, porque la
+     validación del padre y la escritura corren bajo el mismo lock. */
+  let _ioChain = Promise.resolve();
+  function withIO(fn) {
+    const prev = _ioChain;
+    let release;
+    _ioChain = new Promise(res => { release = res; });
+    return prev.then(() => fn()).finally(() => release());
+  }
   function createStore(adapter) {
     return {
       putSession: s => adapter.put('sessions', s),
@@ -286,6 +296,9 @@
      sesión cerrada; se devuelve un fallo explícito. El id es estable por
      revisión (idemKey), así un reintento sobrescribe en vez de duplicar. */
   async function saveReviewedSet(store, sessionId, set, reps, idemKey) {
+    return withIO(() => _saveReviewedSet(store, sessionId, set, reps, idemKey));
+  }
+  async function _saveReviewedSet(store, sessionId, set, reps, idemKey) {
     const id = idemKey || set.id;
     return withDataTx(store, async (api, inTx) => {
       const sess = await api.get('sessions', sessionId);
@@ -438,6 +451,9 @@
   /* Borra un set y sus reps en cascada: DEPENDIENTES PRIMERO (reps vía índice
      reps.setId), luego el set, todo en UNA tx. Devuelve cuántas reps se quitaron. */
   async function deleteSet(adapter, setId) {
+    return withIO(() => _deleteSet(adapter, setId));
+  }
+  async function _deleteSet(adapter, setId) {
     const reps = await adapter.where('reps', 'setId', setId);
     const ops = reps.map(r => ({ del: 'reps', id: r.id }));
     ops.push({ del: 'sets', id: setId });
