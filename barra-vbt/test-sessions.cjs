@@ -515,6 +515,192 @@ function buildDoc(spec) {
     assert.doesNotThrow(() => fmt(r.matched[0].deltaBestMeanMs));
   });
 
+  /* --- regresiones de la QA 6382990229 (handlers UI de vbt.js) --- */
+  /* Harness: carga vbt.js con DOM simulado, localStorage controlable y el
+     adaptador de sesiones inyectado; los handlers se disparan como en la UI. */
+  function mkLS() {
+    const m = new Map();
+    return {
+      __m: m, __fail: false,
+      get length() { return m.size; },
+      key: i => [...m.keys()][i] ?? null,
+      getItem: k => m.has(k) ? m.get(k) : null,
+      setItem(k, v) { if (this.__fail) throw Object.assign(new Error('storage lleno'), { name: 'QuotaExceededError' }); m.set(k, String(v)); },
+      removeItem: k => m.delete(k)
+    };
+  }
+  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 0)); };
+  function loadVbt(opts) {
+    opts = opts || {};
+    const adapter = opts.adapter || memAdapter();
+    const ls = opts.ls || mkLS();
+    const els = {};
+    const mkEl = () => ({
+      value: '', hidden: false, disabled: false, textContent: '', innerHTML: '',
+      children: [], dataset: {},
+      checkValidity: () => true, reportValidity: () => true,
+      classList: { toggle() {} },
+      append(...c) { this.children.push(...c); },
+      prepend(...c) { this.children.unshift(...c); },
+      replaceChildren() { this.children.length = 0; },
+      setAttribute() {}, removeAttribute() {}, scrollIntoView() {},
+      closest: () => null
+    });
+    const $ = id => id === 'sessionDialog' ? null : (els[id] || (els[id] = mkEl()));
+    const sb = { console, Promise, URL, JSON, Date, Math, Object, Set, Map, Number, String, Array, Boolean, localStorage: ls };
+    sb.self = sb; sb.window = sb; sb.globalThis = sb;
+    sb.$ = $;
+    sb.document = { getElementById: $, createElement: () => mkEl(), querySelector: () => mkEl(), querySelectorAll: () => [] };
+    sb.lift = 'Sentadilla'; sb.rearView = false; sb.fmt = v => String(v);
+    sb.reps = []; sb.all = []; sb.example = false; sb.warning = false; sb.busy = false; sb.points = [];
+    sb.viewName = () => 'Perfil';
+    sb.__prompt = null; sb.__markSaved = 0;
+    /* confirm=false -> askSessionMode elige 'nueva' (el diálogo no existe). */
+    sb.confirm = () => false;
+    sb.prompt = () => sb.__prompt;
+    sb.BARRA_MARK_SAVED = () => { sb.__markSaved++; };
+    sb.BARRA_IDB = { open: async () => adapter };
+    vm.createContext(sb);
+    vm.runInContext(read('sessions.js'), sb);
+    vm.runInContext(read('backup.js'), sb);
+    vm.runInContext(read('vbt.js'), sb);
+    return { sb, els, adapter, ls };
+  }
+  const series = (els, sb, n, mean, kg) => {
+    sb.reps = Array.from({ length: n }, (_, i) => ({ mean, peak: mean + 0.1, t: i, dist: 0.4, duration: 1.2 }));
+    sb.all = sb.reps.slice();
+    /* la carga real la lee el analizador del input kg (metrics spreads config). */
+    els.kg.value = String(kg); els.rpe.value = '7';
+  };
+
+  await test('QA 6382990229-1: dos lifts en la misma sesión resuelven su propio bloque', async () => {
+    const { sb, els, adapter } = loadVbt();
+    await settle();
+    /* sesión activa vía handler UI (confirm=true -> nueva) */
+    await els.newSession.onclick();
+    const sess = (await adapter.all('sessions'))[0];
+    assert.equal(sess.status, 'active');
+    /* double de sentadilla 190 en el bloque inicial */
+    series(els, sb, 2, 0.5, 190);
+    await els.saveSet.onclick();
+    /* cambio de lift a Banca dentro de la MISMA sesión: triple 100 */
+    sb.lift = 'Banca'; series(els, sb, 3, 0.4, 100);
+    await els.saveSet.onclick();
+    const blocks = await adapter.all('blocks');
+    assert.equal(blocks.length, 2, 'debió haber un bloque por lift: ' + blocks.length);
+    const bS = blocks.find(b => b.lift === 'Sentadilla'), bB = blocks.find(b => b.lift === 'Banca');
+    assert.ok(bS && bB && bS.id !== bB.id, 'bloques por lift mal creados');
+    const sets = await adapter.all('sets');
+    assert.equal(sets.length, 2);
+    const setS = sets.find(s => s.loadKg === 190), setB = sets.find(s => s.loadKg === 100);
+    assert.equal(setS.blockId, bS.id, 'el double de sentadilla colgó del bloque equivocado');
+    assert.equal(setB.blockId, bB.id, 'el triple de banca colgó del bloque de sentadilla');
+    /* CSV: cada rep lleva el lift de SU bloque */
+    const doc = await sb.BARRA_SESSIONS.createStore(adapter).exportAll(sess.id);
+    const rows = sb.BARRA_SESSIONS.toCSV(doc).split('\r\n').slice(1);
+    const rowS = rows.filter(r => r.split(',')[7] === '190');
+    const rowB = rows.filter(r => r.split(',')[7] === '100');
+    assert.equal(rowS.length, 2, 'filas de sentadilla: ' + rowS.length);
+    assert.equal(rowB.length, 3, 'filas de banca: ' + rowB.length);
+    assert.ok(rowS.every(r => r.split(',')[4] === 'Sentadilla'), 'CSV sentadilla mal etiquetado: ' + rowS[0]);
+    assert.ok(rowB.every(r => r.split(',')[4] === 'Banca'), 'CSV banca mal etiquetado: ' + rowB[0]);
+    /* bloques repetidos explícitos: elección determinista por posición */
+    await adapter.put('blocks', { id: 'blk-rep', sessionId: sess.id, lift: 'Sentadilla', variation: null, position: 9 });
+    sb.lift = 'Sentadilla'; series(els, sb, 2, 0.45, 210);
+    await els.saveSet.onclick();
+    const setS2 = (await adapter.all('sets')).find(s => s.loadKg === 210);
+    assert.equal(setS2.blockId, bS.id, 'con bloques repetidos eligió otro que el de menor posición');
+  });
+
+  await test('QA 6382990229-2: fallo de perfil deshace el append y mantiene la revisión pendiente', async () => {
+    const ls = mkLS();
+    const { sb, els, adapter } = loadVbt({ ls });
+    await settle();
+    ls.__fail = true; /* sin sesión activa: QuotaExceededError en cada setItem */
+    series(els, sb, 1, 0.5, 190);
+    await els.saveSet.onclick();
+    /* no reportó éxito: sin MARK_SAVED, botón habilitado, revisión pendiente */
+    assert.equal(sb.__markSaved, 0, 'marcó saved pese al fallo de storage');
+    assert.equal(els.saveSet.disabled, false, 'deshabilitó Save pese al fallo');
+    assert.ok(/pendiente/.test(els.saved.textContent), 'no anunció pendiente: ' + els.saved.textContent);
+    /* el append in-memory se deshizo: storage y perfil sin la entrada */
+    assert.equal(ls.getItem('barra.2.Sentadilla'), null, 'escribió el perfil pese al fallo');
+    assert.equal(els.history.children.length, 0, 'quedó una entrada fantasma en el perfil');
+    /* dirección 1: storage sigue caído -> el reintento tampoco commitea */
+    assert.equal(await sb.BARRA_RETRY_LAST_SET(), false, 'el reintento reportó éxito con storage caído');
+    assert.equal(sb.__markSaved, 0);
+    assert.equal(ls.getItem('barra.2.Sentadilla'), null);
+    /* dirección 2: storage recuperado + reload -> el reintento commitea una vez */
+    ls.__fail = false;
+    const h2 = loadVbt({ ls, adapter });
+    await settle(h2.sb);
+    series(h2.els, h2.sb, 1, 0.5, 190);
+    await h2.els.saveSet.onclick();
+    assert.equal(h2.sb.__markSaved, 1, 'no marcó saved tras el reintento exitoso');
+    assert.equal(h2.els.saveSet.disabled, true);
+    const prof = JSON.parse(ls.getItem('barra.2.Sentadilla'));
+    assert.equal(prof.entries.length, 1, 'el reintento duplicó la contribución: ' + prof.entries.length);
+    assert.ok(prof.entries[0].revId, 'la contribución no quedó vinculada por revId');
+    assert.equal(new Set(prof.entries.map(e => e.revId)).size, 1, 'revIds duplicados');
+  });
+
+  await test('QA 6382990229-3: editar carga valida el rango del analizador y preserva el export', async () => {
+    const { sb, els, adapter, ls } = loadVbt();
+    await settle();
+    await els.newSession.onclick();
+    const sess = (await adapter.all('sessions'))[0];
+    series(els, sb, 1, 0.5, 190);
+    await els.saveSet.onclick();
+    const set0 = (await adapter.all('sets'))[0];
+    const clickEdit = async v => {
+      sb.__prompt = v;
+      await els.sessionHistory.onclick({ target: { closest: () => ({ dataset: { act: 'edit', id: sess.id } }) } });
+    };
+    /* inválida: texto -> preserva la carga previa y no toca ningún store */
+    await clickEdit('abc');
+    assert.equal((await adapter.get('sets', set0.id)).loadKg, 190, 'cargó NaN/null pese a entrada inválida');
+    assert.ok(/inválida/.test(els.sessionStatus.textContent), 'no avisó: ' + els.sessionStatus.textContent);
+    /* inválidas: fuera de rango por abajo y por arriba */
+    await clickEdit('0');
+    assert.equal((await adapter.get('sets', set0.id)).loadKg, 190);
+    await clickEdit('1501');
+    assert.equal((await adapter.get('sets', set0.id)).loadKg, 190);
+    /* el perfil también conserva su kg */
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].kg, 190);
+    /* válida: 200 -> set y perfil siguen la carga */
+    await clickEdit('200');
+    assert.equal((await adapter.get('sets', set0.id)).loadKg, 200);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].kg, 200);
+    /* el export propio sigue siendo restaurable (kg numérico finito) */
+    const text = sb.VBT.exportBackup(null);
+    ls.removeItem('barra.2.Sentadilla'); /* sin conflicto previo */
+    const chk = sb.VBT.checkBackup(text);
+    assert.ok(chk.ok, 'el export ya no es restaurable: ' + JSON.stringify(chk));
+  });
+
+  await test('QA 6382990229-4: reopen enruta por reopenSession (tx única)', async () => {
+    const { sb, els, adapter } = loadVbt();
+    await settle();
+    /* sesión A activa; B se crea después y cierra A */
+    await els.newSession.onclick();
+    const A = (await adapter.all('sessions'))[0];
+    await els.newSession.onclick();
+    const B = (await adapter.all('sessions')).find(s => s.id !== A.id);
+    assert.equal((await adapter.get('sessions', A.id)).status, 'finished');
+    /* reabrir A por el handler de delegación del historial */
+    await els.sessionHistory.onclick({ target: { closest: () => ({ dataset: { act: 'reopen', id: A.id } }) } });
+    const a2 = await adapter.get('sessions', A.id);
+    assert.equal(a2.status, 'active', 'reopen no dejó la sesión activa');
+    assert.equal(a2.finishedAt, null);
+    assert.equal((await adapter.get('sessions', B.id)).status, 'finished', 'la otra activa no se cerró');
+    assert.ok(/reabierta/.test(els.sessionStatus.textContent), 'no anunció la reapertura: ' + els.sessionStatus.textContent);
+    /* la sesión reabierta queda activa en la UI: un guardado va para ella */
+    series(els, sb, 1, 0.5, 150);
+    await els.saveSet.onclick();
+    const set = (await adapter.all('sets'))[0];
+    assert.equal(set.sessionId, A.id, 'el set no fue a la sesión reabierta');
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();

@@ -87,6 +87,44 @@
               t.onerror = () => rej(t.error);
               t.onabort = () => rej(t.error || new Error('abort'));
             });
+          },
+          /* Serialización POR DATOS (no por adaptador): corre fn(api) dentro de
+             UNA tx readwrite sobre todos los stores indicados. IndexedDB serializa
+             entre sí las tx readwrite que tocan los mismos stores, AUNQUE sean de
+             conexiones/pestañas distintas; así dos adaptadores sobre los mismos
+             datos no se pisan. api da lecturas/escrituras ligadas a ESA tx: las
+             lecturas dependientes y sus escrituras ven el mismo snapshot y nada
+             intermedio (p.ej. un borrado concurrente) puede colarse entre ambas.
+             fn puede ser async; se resuelve con su valor al completarse la tx. */
+          runTx(names, fn) {
+            return new Promise((res, rej) => {
+              const t = tx('readwrite', names);
+              const bind = store => t.objectStore(store);
+              const api = {
+                get: (store, id) => new Promise((r2, j2) => {
+                  const q = bind(store).get(id);
+                  q.onsuccess = () => r2(q.result); q.onerror = () => j2(q.error);
+                }),
+                all: store => new Promise((r2, j2) => {
+                  const q = bind(store).getAll();
+                  q.onsuccess = () => r2(q.result || []); q.onerror = () => j2(q.error);
+                }),
+                where: (store, index, value) => new Promise((r2, j2) => {
+                  const q = bind(store).index(index).getAll(value);
+                  q.onsuccess = () => r2(q.result || []); q.onerror = () => j2(q.error);
+                }),
+                put: (store, obj) => bind(store).put(obj),
+                remove: (store, id) => bind(store).delete(id)
+              };
+              let outcome; /* {value} si fn terminó bien, {error} si lanzó */
+              Promise.resolve(fn(api)).then(
+                value => { outcome = { value }; },
+                error => { outcome = { error }; try { t.abort(); } catch (_) {} }
+              );
+              t.oncomplete = () => res(outcome && outcome.value);
+              t.onerror = () => rej(t.error);
+              t.onabort = () => rej((outcome && outcome.error) || t.error || new Error('abort'));
+            });
           }
         };
         resolve(adapter);

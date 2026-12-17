@@ -71,8 +71,13 @@ function refresh(){persist();profile();if(points.length&&!busy)render()}
 for(let id of ['goal','limit','rm','mvt','kg'])$(id).oninput=refresh
 $('edit').onclick=()=>{$('config').open=true;$('config').scrollIntoView({behavior:'smooth'})}
 function save(e){
+ /* Si persist falla (p. ej. cuota agotada) se deshace el append in-memory:
+    el perfil no debe conservar una entrada que no quedó en el storage. */
+ const before=entries.length
  entries.push({...e,date:new Date().toLocaleDateString('es-AR')})
- let ok=persist();profile();return ok
+ let ok=persist()
+ if(!ok){entries.length=before;profile();return false}
+ profile();return true
 }
 $('add').onclick=()=>{
  if(!num('mass')||!num('speed')){$('notice').textContent='Completá la carga y la velocidad media con valores válidos.';return}
@@ -80,6 +85,13 @@ $('add').onclick=()=>{
 }
 let reviewSeq = 0;
 let saveBusy=false, lastSnap=null, pendingQueue=[];
+/* Contribución de perfil vinculada durablemente a la revisión por revId: se
+   agrega exactamente UNA vez. save() deshace el append si persist falla, así
+   un reintento la re-agrega sin duplicar (un revId ya presente se saltea). */
+function ensureProfileContribution(snap){
+ if(entries.some(x=>x.revId===snap.id))return true
+ return save({kg:snap.loadKg,best:snap.bestMeanMs,n:snap.n,loss:snap.lossPct,rpe:snap.rpe,revId:snap.id})
+}
 $('saveSet').onclick=async()=>{
  let m=metrics(reps,configValues())
  if(!m.kg||!m.n||example||warning)return
@@ -89,8 +101,9 @@ $('saveSet').onclick=async()=>{
     métricas congeladas; id estable por revisión (se reusa sólo en reintentos).
     Unidades de schema: startS/durationS en segundos, travelCm en cm. Se
     conserva la secuencia original all[] con marca de inclusión y las reps
-    excluidas por separado. El destino (sesión/bloque) se captura ACÁ, antes
-    de cualquier await, para que un reintento no cambie de destino. */
+    excluidas por separado. El destino de SESIÓN se captura ACÁ, antes de
+    cualquier await, para que un reintento no cambie de destino; el bloque se
+    resuelve por lift en cada guardado (ver persistReviewedSet). */
  const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
  const marked=all.map((r,i)=>Object.assign(rep(r),{seq:i+1,included:reps.includes(r)}))
  /* Reintento de la revisión pendiente sólo si el análisis sigue siendo el
@@ -117,9 +130,10 @@ $('saveSet').onclick=async()=>{
  lastSnap=snap
  saveBusy=true
  try{
-  /* Contribución de perfil exactamente UNA vez por revisión: si el mismo
-     revId ya está en el perfil, un reintento no la vuelve a agregar. */
-  if(!entries.some(x=>x.revId===snap.id))save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe,revId:snap.id})
+  /* Contribución de perfil exactamente UNA vez por revisión. Si persist
+     falla se deshace el append y la revisión queda pendiente: no se marca
+     saved ni se deshabilita hasta que los destinos elegidos commiteen. */
+  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
   await persistReviewedSet(snap)
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x!==snap)
@@ -129,7 +143,7 @@ $('saveSet').onclick=async()=>{
  }catch(e){
   snap.pending=true /* revisión pendiente recuperable: el botón reintenta */
   if(!pendingQueue.includes(snap))pendingQueue.push(snap)
-  $('saved').textContent='Perfil guardado; la serie de sesión quedó pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
+  $('saved').textContent='La revisión quedó pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
  }finally{saveBusy=false}
 }
 /* Reintento manual de una revisión pendiente: misma identidad estable,
@@ -139,6 +153,10 @@ async function retryLastSet(snap){
  if(!snap||!snap.pending)return false
  saveBusy=true
  try{
+  /* El reintento re-verifica la contribución de perfil: si el primer intento
+     falló antes de persistirla (y quedó deshecha), acá se re-agrega; si ya
+     estaba persistida, el revId presente la saltea. */
+  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
   await persistReviewedSet(snap)
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x!==snap)
@@ -153,10 +171,10 @@ async function retryLastSet(snap){
 window.BARRA_RETRY_LAST_SET=()=>{const p=pendingQueue[0];return p?retryLastSet(p):Promise.resolve(false)}
 /* Persiste la serie revisada en el store de sesiones. El id es estable por
    revisión: los reintentos (mismo id) sobreescriben en vez de duplicar; se
-   reintenta hasta 3 veces antes de fallar. El destino se capturó en el snap:
-   se valida ANTES de escribir (sesión existente y activa; bloque propio de la
-   sesión) para no dejar huérfanos ni bloque falso tras un borrado. Sin sesión
-   el guardado es sólo de perfil. */
+   reintenta hasta 3 veces antes de fallar. El destino de SESIÓN se capturó en
+   el snap y se valida ANTES de escribir (sesión existente y activa) para no
+   dejar huérfanos; el BLOQUE se resuelve por sesión+lift+variación en CADA
+   guardado (ver abajo). Sin sesión el guardado es sólo de perfil. */
 async function persistReviewedSet(snap){
  if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return true
  const adapter=await BARRA_IDB.open()
@@ -172,23 +190,24 @@ async function persistReviewedSet(snap){
  const sess=await adapter.get('sessions',sessionId)
  if(!sess)throw Object.assign(new Error('la sesión '+sessionId+' ya no existe'),{recoverable:true})
  if(sess.status!=='active')throw Object.assign(new Error('la sesión '+sessionId+' no está activa'),{recoverable:true})
- let blockId=snap.blockId, createdBlock=null
- if(blockId){
-  const blk=await adapter.get('blocks',blockId)
-  if(!blk||blk.sessionId!==sessionId)throw Object.assign(new Error('el bloque '+blockId+' no pertenece a la sesión '+sessionId),{recoverable:true})
- }else{
-  /* Un bloque por lift/variación: se crea sólo tras validar la sesión, así
-     nunca queda un bloque con sessionId borrado. */
-  const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===sessionId)
-  let blk=blocks.find(b=>b.lift===snap.lift&&(b.variation||null)===(snap.variation||null))
-  if(!blk){
-   blk={id:BARRA_SESSIONS.newId('blk'),sessionId,lift:snap.lift,variation:snap.variation||null,position:blocks.length+1}
-   await adapter.put('blocks',blk)
-   createdBlock=blk
-  }
-  blockId=blk.id
-  snap.blockId=blockId
+ /* El bloque se resuelve por sesión+lift+variación EN CADA guardado: el
+    blockId capturado puede ser de otro lift (cambio de ejercicio dentro de la
+    misma sesión) y el set debe colgar del bloque DE SU lift, no del primer
+    bloque de la sesión. Bloques repetidos explícitos: si varios coinciden se
+    elige uno de forma determinista (posición y, a igualdad, id) y ese mismo
+    id queda persistido junto con el set. */
+ const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===sessionId)
+ const matches=blocks
+  .filter(b=>b.lift===snap.lift&&(b.variation||null)===(snap.variation||null))
+  .sort((a,b)=>(a.position||0)-(b.position||0)||String(a.id).localeCompare(String(b.id)))
+ let blk=matches[0], createdBlock=null
+ if(!blk){
+  blk={id:BARRA_SESSIONS.newId('blk'),sessionId,lift:snap.lift,variation:snap.variation||null,position:blocks.length+1}
+  await adapter.put('blocks',blk)
+  createdBlock=blk
  }
+ const blockId=blk.id
+ snap.blockId=blockId /* el bloque elegido viaja con el set */
  let err
  for(let i=0;i<3;i++){
   try{
@@ -359,12 +378,12 @@ if(_sh)_sh.onclick=async e=>{
    activeSession.blockId=m.blocks.length?m.blocks[0].id:null
    $('sessionStatus').textContent='Sesión activa '+s.id+' (reanudada)'
   }else if(act==='reopen'){
-   /* Reabrir cierra cualquier otra sesión activa para no violar la invariante. */
-   const others=(await adapter.all('sessions')).filter(x=>x.status==='active'&&x.id!==s.id)
-   for(const o of others)await BARRA_SESSIONS.finishSession(adapter,o.id)
-   s.status='active';s.finishedAt=null
-   await BARRA_SESSIONS.createStore(adapter).putSession(s)
-   activeSession=s
+   /* Reabrir enruta por la ruta de ciclo de vida transaccional:
+      reopenSession cierra cualquier otra sesión activa y reabre ésta EN UNA
+      sola tx (no en terminaciones separadas), respetando la invariante. */
+   const res=await BARRA_SESSIONS.reopenSession(adapter,s.id)
+   if(!res||res.ok===false)throw new Error((res&&res.error)||'reapertura rechazada')
+   activeSession=res.session
    const m=await sessionMetrics(adapter,s)
    activeSession.blockId=m.blocks.length?m.blocks[0].id:null
    $('sessionStatus').textContent='Sesión '+s.id+' reabierta'
@@ -374,10 +393,19 @@ if(_sh)_sh.onclick=async e=>{
    if(!last){$('sessionStatus').textContent='La sesión '+s.id+' no tiene sets para editar';return}
    const v=prompt('Nueva carga (kg) para el set '+last.id,last.loadKg)
    if(v===null)return
-   const res=await BARRA_SESSIONS.editSet(adapter,last.id,{loadKg:Number(v)||null})
+   /* La carga debe ser un número finito positivo dentro del rango aceptado
+      por el analizador (1–1500 kg, los mismos límites que los inputs). Se
+      valida ANTES de tocar cualquier store: una entrada inválida preserva la
+      carga previa y el export propio sigue siendo restaurable. */
+   const kg=Number(v)
+   if(!Number.isFinite(kg)||kg<1||kg>1500){
+    $('sessionStatus').textContent='Carga inválida: ingresá un número entre 1 y 1500 kg. El set '+last.id+' quedó sin cambios'
+    return
+   }
+   const res=await BARRA_SESSIONS.editSet(adapter,last.id,{loadKg:kg})
    if(!res||res.ok===false)throw new Error((res&&res.error)||'edición rechazada')
    /* Reconcilia el perfil: la entrada vinculada a este set sigue la carga. */
-   if(reconcileProfileSet(last.id,{kg:Number(v)||null}))loadProfile()
+   if(reconcileProfileSet(last.id,{kg}))loadProfile()
   }else if(act==='delete'){
    if(!confirm('¿Borrar la sesión '+s.id+' con sus bloques, sets y reps?'))return
    /* Captura los sets ANTES del borrado para reconciliar el perfil después. */

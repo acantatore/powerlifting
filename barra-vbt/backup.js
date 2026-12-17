@@ -202,7 +202,14 @@
        finished), manda el put entrante: no se pisa su título/finish con datos
        viejos ni con la hora actual. */
     const incomingIds = new Set(sessions.map(x => x.id));
-    const closes = opts.force
+    /* Cerrar una activa NO relacionada SÓLO cuando una entrante activa la
+       reemplaza de verdad: si el respaldo trae sólo sesiones finished, las
+       activas ajenas quedan intactas (antes se cerraban en silencio ante
+       cualquier conflicto con force). El cierre viaja en la MISMA tx que el
+       put entrante, así que sólo queda confirmado si la escritura completa
+       commitea; si la tx falla, no se cerró nada. */
+    const incomingActive = sessions.filter(x => x.status === 'active');
+    const closes = opts.force && incomingActive.length
       ? existing
           .filter(es => es.status === 'active' && !incomingIds.has(es.id))
           .map(es => Object.assign({}, es, { status: 'finished', finishedAt: new Date().toISOString() }))

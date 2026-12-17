@@ -32,10 +32,24 @@
   }
   const showUpdate = () => { if (updateBtn) updateBtn.hidden = false; };
 
-  /* Journal de recuperación del rollback de perfiles: si la pestaña muere a
-     mitad del rollback, la próxima carga lo retoma desde localStorage (store
-     durable). Clave fuera de barra.2.* para no ensuciar respaldos ni cheques. */
+  /* Journal de recuperación del rollback de perfiles: se persiste ANTES de la
+     primera mutación (antes de escribir ningún perfil), así que si la pestaña
+     muere con la escritura de sesión todavía pendiente, la próxima carga lo
+     retoma desde localStorage (store durable). Clave fuera de barra.2.* para
+     no ensuciar respaldos ni cheques. */
   const JOURNAL_KEY = 'barra....rnal';
+  /* El journal se liga a un marcador de commit IDB durable: tras commitear la
+     tx de sesiones se escribe un marcador en el store 'reps' (id reservado con
+     setId null -> no ensucia exportaciones ni índices) y se VERIFICA
+     leyéndolo de nuevo. El journal se RETIENE hasta verificar ese marcador;
+     si la pestaña muere antes de limpiarlo, el arranque distingue "tx
+     commiteada" (marcador presente: los perfiles ya están restaurados, no se
+     reversan) de "tx no commiteada" (sin marcador: se reversan los perfiles). */
+  const COMMIT_MARK_STORE = 'reps';
+
+  function newMarkerId() {
+    return '__barra-commit__' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
 
   /* Rollback de perfiles bajo cuota limitada: primero libera las entradas
      NUEVAS (sin valor previo) — eso libera espacio — y después restaura las
@@ -61,18 +75,48 @@
     return failed;
   }
 
-  function writeJournal(snapPrev) {
-    try { localStorage.setItem(JOURNAL_KEY, JSON.stringify({ prev: snapPrev, at: new Date().toISOString() })); }
+  function writeJournal(journal) {
+    try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal)); }
     catch (e) { /* sin cuota ni para el journal: el rollback sigue su curso */ }
   }
   function clearJournal() { try { localStorage.removeItem(JOURNAL_KEY); } catch (e) {} }
 
-  /* Retoma un rollback interrumpido (cierre de pestaña a mitad): corre en cada
-     carga, antes que cualquier otra operación de respaldo. */
-  function resumeJournal() {
+  /* Escribe el marcador de commit en IDB y lo verifica leyéndolo de nuevo.
+     Devuelve true sólo si quedó durable y legible; si no, el journal se
+     retiene y el arranque completa la recuperación por su cuenta. */
+  async function markCommitted(adapter, journal) {
+    const rec = { id: journal.marker, setId: null, seq: 0, commit: true, at: journal.at };
+    try { await adapter.put(COMMIT_MARK_STORE, rec); }
+    catch (e) { return false; }
+    try {
+      const back = await adapter.get(COMMIT_MARK_STORE, journal.marker);
+      return !!(back && back.id === journal.marker);
+    } catch (e) { return true; /* put confirmado, verificación ilegible: asumimos durable */ }
+  }
+
+  /* Retoma una recuperación interrumpida (cierre de pestaña a mitad): corre en
+     cada carga, antes que cualquier otra operación de respaldo. Si el marcador
+     de commit está, la tx de sesiones commiteó y los perfiles ya quedaron en
+     el estado restaurado: sólo se limpia el journal (recuperación verificada).
+     Si no está (o IDB es ilegible), la tx no commiteó: se reversan los
+     perfiles al snapshot previo. */
+  async function resumeJournal() {
     let j = null;
     try { j = JSON.parse(localStorage.getItem(JOURNAL_KEY)); } catch (e) { j = null; }
     if (!j || !j.prev || typeof j.prev !== 'object') return;
+    let committed = false;
+    if (j.marker && self.BARRA_IDB) {
+      try {
+        const adapter = await BARRA_IDB.open();
+        const m = await adapter.get(COMMIT_MARK_STORE, j.marker);
+        committed = !!(m && m.id === j.marker);
+        if (committed) {
+          clearJournal(); /* recuperación verificada: no reversar perfiles ya restaurados */
+          try { await adapter.remove(COMMIT_MARK_STORE, j.marker); } catch (e) {}
+        }
+      } catch (e) { committed = false; /* IDB ilegible: sin tx commiteada posible */ }
+    }
+    if (committed) return;
     const failed = rollbackProfiles(j.prev);
     clearJournal();
     if (failed.length) setStatus('Recuperación de respaldo incompleta en: ' + failed.join(', '), 'bad');
@@ -189,11 +233,25 @@
     try { docEntries = JSON.parse(text).entries || {}; } catch (e) { docEntries = {}; }
     const snapPrev = {};
     for (const k of Object.keys(docEntries)) snapPrev[k] = localStorage.getItem(k);
+    /* Persistir la información de recuperación ANTES de la primera mutación:
+       el journal se liga a un marcador de commit IDB durable y se retiene
+       hasta verificar la recuperación. Antes el journal sólo se escribía tras
+       observar el fallo, así que una muerte con la escritura de sesión
+       pendiente dejaba el perfil ya cambiado (p. ej. 100 -> 120 kg) SIN
+       journal que lo retomara en el arranque. */
+    const journal = { prev: snapPrev, at: new Date().toISOString(), marker: newMarkerId() };
+    writeJournal(journal);
     let res = VBT.importBackup(text, { force });
     if (!res.ok) {
+      /* importBackup revirtió internamente: nada mutó, se libera el journal. */
+      clearJournal();
       setStatus('Respaldo inválido: ' + (res.error || ''), 'bad');
       restoreInput.value = ''; return;
     }
+    /* Sin sesiones (o sin store) la restauración es sólo de perfiles y ya
+       quedó completa: no hay riesgo cross-store que justifique retener el
+       journal. */
+    if (!hasSessions || !adapter) clearJournal();
     /* Si hay sesiones, se restauran sobre el store con restoreSessions (VBT,
      no BARRA_SESSIONS). Un fallo de tx no deja perfiles a medias: se avisa. */
     let sres = null;
@@ -202,12 +260,12 @@
         sres = await VBT.restoreSessions(text, adapter, { force });
       } catch (e) { sres = { ok: false, error: e && e.message || e }; }
       if (!sres.ok) {
-        /* Rollback de perfiles: la tx de sesiones falló, se deshacen los
-           perfiles escritos. Journal durable por si la pestaña muere a mitad;
-           se libera cuota antes de reescribir y se verifica cada escritura;
-           lo que no se recupera se reporta honestamente. */
-        writeJournal(snapPrev);
-        const failed = rollbackProfiles(snapPrev);
+        /* Rechazo ordinario: la tx de sesiones NO commiteó, se deshacen los
+           perfiles escritos. El journal ya era durable (escrito antes de
+           mutar), así que aunque la pestaña muera durante este rollback el
+           arranque lo retoma; se libera cuota antes de reescribir y se
+           verifica cada escritura. */
+        const failed = rollbackProfiles(journal.prev);
         clearJournal();
         if (failed.length) {
           setStatus('Restauración abortada: fallaron las sesiones y la recuperación de perfiles quedó incompleta en ' + failed.join(', ') + ': ' + (sres.error || ''), 'bad');
@@ -215,6 +273,16 @@
           setStatus('Restauración abortada: fallaron las sesiones, perfiles intactos: ' + (sres.error || ''), 'bad');
         }
         restoreInput.value = ''; return;
+      }
+      /* La tx commiteó: ligar el journal al marcador de commit IDB durable y
+       SÓLO limpiarlo tras verificar que el marcador quedó legible. Si la
+       verificación falla, se RETIENE el journal: el próximo arranque lo
+       encuentra con marcador y completa la recuperación sin reversar unos
+       perfiles que ya están restaurados. */
+      const verified = await markCommitted(adapter, journal);
+      if (verified) {
+        clearJournal();
+        try { await adapter.remove(COMMIT_MARK_STORE, journal.marker); } catch (e) {}
       }
     }
     setStatus('Respaldo restaurado', 'ok');

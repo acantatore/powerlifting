@@ -246,41 +246,67 @@
     };
   }
 
-  /* Guardado atómico e idempotente de una serie revisada: set + reps en UNA
-     transacción multi-store, reemplazando las reps obsoletas del mismo set. El
-     id es estable por revisión (idemKey), así un reintento sobrescribe en vez de
-     duplicar; un fallo deja el store sin cambios parciales. */
+  /* --- serialización POR DATOS (no por adaptador) ---
+     El lock WeakMap de abajo es local a cada adaptador: dos adaptadores sobre
+     los mismos datos no se serializan entre sí. Cuando el adaptador trae
+     `runTx` (IDB), las operaciones dependientes corren dentro de UNA tx
+     readwrite sobre los cuatro stores: IndexedDB serializa entre sí las tx
+     readwrite que tocan los mismos stores aunque sean de conexiones
+     distintas, así que el borrado y el guardado se excluyen por datos. Sin
+     `runTx` (adaptador de memoria en tests) cae al lock local. */
+  const ALL_STORES = ['sessions', 'blocks', 'sets', 'reps'];
+  function dataApi(adapter) {
+    return {
+      get: (s, id) => adapter.get(s, id),
+      all: s => adapter.all(s),
+      where: (s, i, v) => adapter.where(s, i, v),
+      put: (s, o) => adapter.put(s, o),
+      remove: (s, id) => adapter.remove(s, id)
+    };
+  }
+  async function withDataTx(adapter, fn) {
+    if (adapter.runTx) return adapter.runTx(ALL_STORES, api => fn(api, true));
+    return withAdapterLock(adapter, () => fn(dataApi(adapter), false));
+  }
+  /* Aplica ops: dentro de la tx en curso (inTx) vía api; fuera, en UNA
+     adapter.tx si existe (atómico) o put/remove sueltos como último recurso. */
+  async function commitOps(adapter, api, ops, inTx) {
+    if (inTx) { for (const o of ops) { if (o.obj != null) api.put(o.store, o.obj); else api.remove(o.del, o.id); } return; }
+    if (adapter.tx) { await adapter.tx(ops); return; }
+    for (const o of ops) { if (o.obj != null) await api.put(o.store, o.obj); else await api.remove(o.del, o.id); }
+  }
+
+  /* Guardado atómico e idempotente de una serie revisada: la validación del
+     padre (sesión + bloque) Y las escrituras ocurren dentro de UNA tx
+     readwrite sobre los cuatro stores, serializada contra el borrado por
+     datos. La sesión debe existir y estar en un estado de ciclo de vida
+     permisible (active o reabierta), y el bloque (si lo hay) debe existir Y
+     pertenecer a ESTA sesión. Una pestaña vieja, un reintento tras borrar la
+     sesión o un block de otra sesión no deben dejar huérfanos ni editar una
+     sesión cerrada; se devuelve un fallo explícito. El id es estable por
+     revisión (idemKey), así un reintento sobrescribe en vez de duplicar. */
   async function saveReviewedSet(store, sessionId, set, reps, idemKey) {
     const id = idemKey || set.id;
-    /* Validación del padre + escritura bajo UNA tx readwrite serializada (lock
-       por adaptador): la sesión debe existir y estar en un estado de ciclo de
-       vida permisible (active o reabierta), y el bloque (si lo hay) debe
-       existir Y pertenecer a ESTA sesión. Una pestaña vieja, un reintento tras
-       borrar la sesión o un block de otra sesión no deben dejar huérfanos ni
-       editar una sesión cerrada; se devuelve un fallo explícito. */
-    return withAdapterLock(store, async () => {
-      if (store.get) {
-        const sess = await store.get('sessions', sessionId);
-        if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
-        if (sess.status !== 'active' && sess.status !== 'reopened') {
-          return { ok: false, error: 'sesión no editable (estado: ' + sess.status + ')', recoverable: false };
-        }
-        if (set.blockId != null) {
-          const blk = await store.get('blocks', set.blockId);
-          if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
-          if (blk.sessionId !== sessionId) {
-            return { ok: false, error: 'bloque de otra sesión: ' + set.blockId, recoverable: false };
-          }
+    return withDataTx(store, async (api, inTx) => {
+      const sess = await api.get('sessions', sessionId);
+      if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
+      if (sess.status !== 'active' && sess.status !== 'reopened') {
+        return { ok: false, error: 'sesión no editable (estado: ' + sess.status + ')', recoverable: false };
+      }
+      if (set.blockId != null) {
+        const blk = await api.get('blocks', set.blockId);
+        if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
+        if (blk.sessionId !== sessionId) {
+          return { ok: false, error: 'bloque de otra sesión: ' + set.blockId, recoverable: false };
         }
       }
       const s = Object.assign({}, set, { id, sessionId });
       const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
-      const old = await store.where('reps', 'setId', id);
+      const old = await api.where('reps', 'setId', id);
       const keep = new Set(rs.map(r => r.id));
       const ops = [{ store: 'sets', obj: s }].concat(rs.map(r => ({ store: 'reps', obj: r })))
         .concat(old.filter(o => !keep.has(o.id)).map(o => ({ del: 'reps', id: o.id })));
-      if (store.tx) await store.tx(ops);
-      else { await store.put('sets', s); for (const r of rs) await store.put('reps', r); }
+      await commitOps(store, api, ops, inTx);
       return { ok: true, set: s };
     });
   }
@@ -309,17 +335,16 @@
   }
 
   /* Convergencia cross-context: el lock es local a cada contexto, así que dos
-     pestañas podrían crear/reabrir a la vez. Tras la tx principal se re-lean las
-     activas y se cierran todas MENOS un ganador determinista (la de mayor
-     startedAt, desempate por id): todos los contextos eligen al mismo ganador y
-     ninguno lo cierra, así sobrevive siempre y queda "a lo sumo una activa".
-     `preferId` fuerza que ese id sea el ganador cuando se conoce (reopen). */
-  async function convergeActive(adapter, preferId) {
+     pestañas podrían crear a la vez. Tras la tx principal se re-lean las
+     activas y se cierran todas MENOS un ganador determinista: orden estable
+     por startedAt y, a igual fecha, por id (siempre el mismo para todos los
+     contextos, sin preferencias locales). Así queda "a lo sumo una activa". */
+  async function convergeActive(adapter) {
     const actives = (await adapter.all('sessions')).filter(s => s.status === 'active');
     if (actives.length <= 1) return;
     const byAge = actives.slice().sort((a, b) =>
       (a.startedAt || '').localeCompare(b.startedAt || '') || a.id.localeCompare(b.id));
-    const winner = (preferId && actives.some(s => s.id === preferId)) ? preferId : byAge[byAge.length - 1].id;
+    const winner = byAge[byAge.length - 1].id;
     const ops = actives.filter(s => s.id !== winner)
       .map(s => ({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) }));
     if (ops.length && adapter.tx) await adapter.tx(ops);
@@ -375,24 +400,28 @@
     return { ok: true, session };
   }
 
-  /* Reabrir una sesión cerrada: la reabre Y cierra cualquier otra activa en la
-     MISMA tx readwrite (no en tx separadas), respetando la invariante de una
-     sola activa. Idempotente en cuanto a que si la sesión ya existe devuelve el
-     estado; si no existe, error en vez de lanzar. */
+  /* Reabrir una sesión cerrada: la reabre Y cierra cualquier otra activa EN LA
+     MISMA tx readwrite serializada por datos (no en tx separadas), respetando
+     la invariante de una sola activa. Como la tx se serializa contra otras
+     tx de los mismos stores, dos reaperturas concurrentes (A en un contexto,
+     B en otro) se ejecutan una tras otra: la segunda ve el estado de la
+     primera, cierra su activa y reapreura la suya. Queda siempre UNA activa
+     (la de la última reapertura) y ambas devuelven success. Idempotente en
+     cuanto a que si la sesión ya existe devuelve el estado; si no existe,
+     error en vez de lanzar. */
   async function reopenSession(adapter, sessionId) {
-    return withAdapterLock(adapter, async () => {
-      const session = await adapter.get('sessions', sessionId);
+    return withDataTx(adapter, async (api, inTx) => {
+      const session = await api.get('sessions', sessionId);
       if (!session) return { ok: false, error: 'sesión no encontrada: ' + sessionId };
-      const others = (await adapter.all('sessions')).filter(s => s.status === 'active' && s.id !== sessionId);
+      const actives = (await api.all('sessions')).filter(s => s.status === 'active' && s.id !== sessionId);
       const reopened = Object.assign({}, session, { status: 'active', finishedAt: null });
-      /* Cierre de las otras + reapertura en UNA sola tx: atómico. */
-      const ops = others.map(s => ({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) }));
+      /* Cierre de las otras + reapertura en UNA sola tx: atómico y serializado. */
+      const ops = actives.map(s => ({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) }));
       ops.push({ store: 'sessions', obj: reopened });
-      if (adapter.tx) await adapter.tx(ops);
-      else for (const o of ops) await adapter.put(o.store, o.obj);
-      /* Convergencia por si otra pestaña reabrió/creó también una activa. */
-      await convergeActive(adapter, sessionId);
-      return { ok: true, session: reopened, closed: others.map(s => s.id) };
+      await commitOps(adapter, api, ops, inTx);
+      /* Convergencia por si otra pestaña creó también una activa entremedio. */
+      if (!inTx) await convergeActive(adapter);
+      return { ok: true, session: reopened, closed: actives.map(s => s.id) };
     });
   }
 
@@ -421,47 +450,42 @@
   }
 
   /* Borra una sesión completa en cascada: reps de sus sets, sus sets, sus
-     bloques y la sesión, DEPENDIENTES PRIMERO y en UNA sola tx. Los índices
-     existentes son reps.setId y sets.blockId; los bloques se filtran por
-     relación (blocks con sessionId). No se borra el padre antes de consultar. */
+     bloques y la sesión, DEPENDIENTES PRIMERO y en UNA sola tx readwrite sobre
+     los cuatro stores (la misma que usa saveReviewedSet), de modo que un
+     guardado concurrente y un borrado se serializan POR DATOS aunque sean de
+     adaptadores distintos: no pueden entremezclarse lecturas y escrituras ni
+     dejar sets/reps huérfanos. Los índices existentes son reps.setId y
+     sets.blockId; los bloques se filtran por relación (blocks con sessionId).
+     No se borra el padre antes de consultar. */
   async function deleteSession(adapter, sessionId) {
-    /* Serializada por adaptador: borrar la activa mientras otra creación corre
-       no debe dejar la invariante rota. */
-    return withAdapterLock(adapter, () => _deleteSession(adapter, sessionId));
-  }
-  async function _deleteSession(adapter, sessionId) {
-    const blocks = (await adapter.all('blocks')).filter(b => b.sessionId === sessionId);
-    const blockIds = new Set(blocks.map(b => b.id));
-    const sets = [];
-    for (const b of blocks) {
-      const ss = await adapter.where('sets', 'blockId', b.id);
-      for (const s of ss) sets.push(s);
-    }
-    /* Sets colgados por relación directa (sessionId propio, blockId null):
-       también dependen de esta sesión y se borran con ella. */
-    const allSets = await adapter.all('sets');
-    for (const s of allSets) {
-      if (s.sessionId === sessionId && !blockIds.has(s.blockId) && !sets.some(x => x.id === s.id)) sets.push(s);
-    }
-    const reps = [];
-    for (const s of sets) {
-      const rs = await adapter.where('reps', 'setId', s.id);
-      for (const r of rs) reps.push(r);
-    }
-    /* Orden de borrado: reps -> sets -> blocks -> sesión (dependientes primero). */
-    const ops = []
-      .concat(reps.map(r => ({ del: 'reps', id: r.id })))
-      .concat(sets.map(s => ({ del: 'sets', id: s.id })))
-      .concat(blocks.map(b => ({ del: 'blocks', id: b.id })))
-      .concat([{ del: 'sessions', id: sessionId }]);
-    if (adapter.tx) await adapter.tx(ops);
-    else {
-      for (const r of reps) await adapter.remove('reps', r.id);
-      for (const s of sets) await adapter.remove('sets', s.id);
-      for (const b of blocks) await adapter.remove('blocks', b.id);
-      await adapter.remove('sessions', sessionId);
-    }
-    return { ok: true, removed: { reps: reps.length, sets: sets.length, blocks: blocks.length } };
+    return withDataTx(adapter, async (api, inTx) => {
+      const blocks = (await api.all('blocks')).filter(b => b.sessionId === sessionId);
+      const blockIds = new Set(blocks.map(b => b.id));
+      const sets = [];
+      for (const b of blocks) {
+        const ss = await api.where('sets', 'blockId', b.id);
+        for (const s of ss) sets.push(s);
+      }
+      /* Sets colgados por relación directa (sessionId propio, blockId null):
+         también dependen de esta sesión y se borran con ella. */
+      const allSets = await api.all('sets');
+      for (const s of allSets) {
+        if (s.sessionId === sessionId && !blockIds.has(s.blockId) && !sets.some(x => x.id === s.id)) sets.push(s);
+      }
+      const reps = [];
+      for (const s of sets) {
+        const rs = await api.where('reps', 'setId', s.id);
+        for (const r of rs) reps.push(r);
+      }
+      /* Orden de borrado: reps -> sets -> blocks -> sesión (dependientes primero). */
+      const ops = []
+        .concat(reps.map(r => ({ del: 'reps', id: r.id })))
+        .concat(sets.map(s => ({ del: 'sets', id: s.id })))
+        .concat(blocks.map(b => ({ del: 'blocks', id: b.id })))
+        .concat([{ del: 'sessions', id: sessionId }]);
+      await commitOps(adapter, api, ops, inTx);
+      return { ok: true, removed: { reps: reps.length, sets: sets.length, blocks: blocks.length } };
+    });
   }
 
   /* Entrypoint de producción: corre la migración legacy UNA vez por arranque
