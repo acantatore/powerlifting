@@ -49,10 +49,12 @@
          validan cuando están presentes. */
       for (const e of p.entries) {
         if (!e || typeof e !== 'object' || Array.isArray(e)) return { ok: false, error: 'Registro inválido en ' + k };
-        if (!Number.isFinite(e.kg) || !Number.isFinite(e.best)) return { ok: false, error: 'Registro sin kg/best numéricos en ' + k };
+        // A session-linked set with every rep excluded has no speed or loss.
+        const excluded = e.n === 0 && e.best === null && e.loss === null && typeof e.revId === 'string' && e.revId.length > 0;
+        if (!Number.isFinite(e.kg) || (!excluded && !Number.isFinite(e.best))) return { ok: false, error: 'Registro sin kg/best numéricos en ' + k };
         /* n y loss exigidos numéricos finitos cuando están presentes. */
         for (const f of ['n', 'loss']) {
-          if (e[f] !== undefined && !Number.isFinite(e[f])) return { ok: false, error: 'Campo ' + f + ' inválido en ' + k };
+          if (e[f] !== undefined && !Number.isFinite(e[f]) && !(excluded && f === 'loss')) return { ok: false, error: 'Campo ' + f + ' inválido en ' + k };
         }
         /* rpe es anulable: el productor (num('rpe')) escribe null en blanco. */
         if (e.rpe !== undefined && e.rpe !== null && !Number.isFinite(e.rpe)) return { ok: false, error: 'Campo rpe inválido en ' + k };

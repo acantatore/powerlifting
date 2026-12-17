@@ -51,6 +51,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <div class="row wrap"><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button><button id=stop hidden>Detener</button></div>
 <small>El análisis empieza en el cuadro seleccionado y abarca hasta 90 segundos. Usá un video a velocidad normal.</small></div>
 <div class="row wrap" id=sessionBar><button id=newSession>Nueva sesión</button><button id=finishSession>Terminar sesión</button><button id=histSessions>Historial</button><small id=sessionStatus role=status></small></div>
+<div id=pendingReviews hidden aria-label="Guardados pendientes"></div>
 <ol id=sessionHistory hidden></ol>
 <div id=sessionDialog hidden role=dialog aria-label="Sesión activa"><p>Hay una sesión activa. ¿Reanudarla o empezar una nueva?</p><button id=btnResume>Reanudar</button><button id=btnNewSession>Nueva</button></div>
 <div id=sessionCompare hidden></div>

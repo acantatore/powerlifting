@@ -306,10 +306,28 @@
     return withDataTx(store, async (api, inTx) => {
       const sess = await api.get('sessions', sessionId);
       if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
+      const existing = await api.get('sets', id);
+      if (existing && existing.sessionId !== sessionId) {
+        return { ok: false, error: 'ID de set de otra sesión: ' + id, recoverable: false };
+      }
+      // A committed UI retry must not replace subsequent edits or move the set.
+      if (existing && set.resolveBlock) return { ok: true, set: existing };
       if (sess.status !== 'active' && sess.status !== 'reopened') {
         return { ok: false, error: 'sesión no editable (estado: ' + sess.status + ')', recoverable: false };
       }
-      if (set.blockId != null) {
+      const blockOps = [];
+      if (set.resolveBlock) {
+        const blocks = (await api.all('blocks')).filter(b => b.sessionId === sessionId);
+        const maxPos = list => list.reduce((m, x) => Math.max(m, Number(x.position) || 0), 0);
+        let block = blocks.find(b => b.lift === set.lift && (b.variation || null) === (set.variation || null));
+        if (!block) {
+          block = { id: newId('blk'), sessionId, lift: set.lift, variation: set.variation || null, position: maxPos(blocks) + 1 };
+          blockOps.push({ store: 'blocks', obj: block });
+        }
+        set = Object.assign({}, set, { blockId: block.id, position: maxPos(await api.where('sets', 'blockId', block.id)) + 1 });
+        delete set.resolveBlock;
+      }
+      if (set.blockId != null && !blockOps.length) {
         const blk = await api.get('blocks', set.blockId);
         if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
         if (blk.sessionId !== sessionId) {
@@ -320,7 +338,7 @@
       const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
       const old = await api.where('reps', 'setId', id);
       const keep = new Set(rs.map(r => r.id));
-      const ops = [{ store: 'sets', obj: s }].concat(rs.map(r => ({ store: 'reps', obj: r })))
+      const ops = blockOps.concat([{ store: 'sets', obj: s }]).concat(rs.map(r => ({ store: 'reps', obj: r })))
         .concat(old.filter(o => !keep.has(o.id)).map(o => ({ del: 'reps', id: o.id })));
       await commitOps(store, api, ops, inTx);
       return { ok: true, set: s };
@@ -478,31 +496,40 @@
     }
   }
   async function restoreExcluded(adapter, sessionId) {
-    return withIO(() => withDataTx(adapter, async (api, inTx) => {
-      const sets = await api.all('sets');
-      const mine = sets.filter(s => s.sessionId === sessionId);
-      const ops = [];
-      const touched = []; /* sets a sincronizar: summary y perfil, SIEMPRE */
-      let n = 0;
-      for (const s of mine) {
-        const reps = await api.where('reps', 'setId', s.id);
-        let hit = 0;
-        for (const r of reps) if (r.included === false) { r.included = true; ops.push({ store: 'reps', obj: r }); hit++; }
-        n += hit;
-        /* Summary y perfil se sincronizan SIEMPRE, aunque no haya reps que
-           reincorporar: un reintento tras un fallo de escritura del perfil no
-           debe quedar stale sólo porque las flags ya estaban correctas. */
-        const sum = summarizeSet(s, reps);
-        ops.push({ store: 'sets', obj: Object.assign({}, s, {
-          bestMeanMs: sum.bestMeanMs, n: sum.includedReps, lossPct: sum.finalLossPct
-        }) });
-        touched.push({ id: s.id, sum });
-      }
-      await commitOps(adapter, api, ops, inTx);
-      /* Destino fuera del store: el perfil vinculado por revId. */
-      for (const t of touched) syncProfileEntry(t.id, t.sum);
-      return { ok: true, restored: n };
-    }));
+    return updateRepInclusion(adapter, sessionId, null, null, true);
+  }
+  async function setRepIncluded(adapter, sessionId, setId, repId, included) {
+    return updateRepInclusion(adapter, sessionId, setId, repId, included === true);
+  }
+  async function updateRepInclusion(adapter, sessionId, setId, repId, included) {
+    return withIO(async () => {
+      const result = await withDataTx(adapter, async (api, inTx) => {
+        const sets = await api.all('sets');
+        const mine = sets.filter(s => s.sessionId === sessionId && (!setId || s.id === setId));
+        if (setId && !mine.length) return { ok: false, error: 'set no encontrado en la sesión' };
+        const ops = [], touched = [];
+        let n = 0;
+        for (const s of mine) {
+          const reps = await api.where('reps', 'setId', s.id);
+          if (repId && !reps.some(r => r.id === repId)) return { ok: false, error: 'rep no encontrada en el set' };
+          for (const r of reps) if ((!repId || r.id === repId) && (r.included !== false) !== included) {
+            r.included = included; ops.push({ store: 'reps', obj: r }); n++;
+          }
+          // Recompute even on retry; the previous profile write may have failed.
+          const sum = summarizeSet(s, reps);
+          ops.push({ store: 'sets', obj: Object.assign({}, s, {
+            bestMeanMs: sum.bestMeanMs, n: sum.includedReps, lossPct: sum.finalLossPct
+          }) });
+          touched.push({ id: s.id, sum });
+        }
+        await commitOps(adapter, api, ops, inTx);
+        return { ok: true, restored: n, touched };
+      });
+      if (!result.ok) return result;
+      // runTx resolves only after oncomplete, not after enqueuing writes.
+      for (const t of result.touched) syncProfileEntry(t.id, t.sum);
+      return { ok: true, restored: result.restored };
+    });
   }
 
   /* Borra un set y sus reps en cascada: DEPENDIENTES PRIMERO (reps vía índice
@@ -647,7 +674,7 @@
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
     summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, initSessions, createStore, saveReviewedSet,
-    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory, restoreExcluded,
+    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory, restoreExcluded, setRepIncluded,
     regressionRestoreContract
   };
 })(typeof self !== 'undefined' ? self : this);

@@ -16,7 +16,7 @@ function metrics(rs,c){
 }
 function model(data,v){
  let map=new Map()
- for(let {kg,best} of data)map.set(kg,Math.max(best,map.get(kg)||0))
+ for(let {kg,best} of data)if(Number.isFinite(best)&&best>0)map.set(kg,Math.max(best,map.get(kg)||0))
  let pairs=[...map],n=pairs.length
  if(n<3)return {n}
  let x=0,y=0,xx=0,xy=0,yy=0
@@ -67,7 +67,10 @@ for(let v of [.32,.42,.51,.59]){
  let b=document.createElement('button');b.textContent=fmt(v)+' m/s';b.value=v
  b.onclick=()=>{$('goal').value=v;refresh()};$('targets').append(b)
 }
-function refresh(){persist();profile();if(points.length&&!busy)render()}
+function refresh(){
+ try{const d=JSON.parse(localStorage.getItem(key()));if(d&&Array.isArray(d.entries))entries=d.entries}catch{}
+ persist();profile();if(points.length&&!busy)render()
+}
 for(let id of ['goal','limit','rm','mvt','kg'])$(id).oninput=refresh
 $('edit').onclick=()=>{$('config').open=true;$('config').scrollIntoView({behavior:'smooth'})}
 function save(e){
@@ -83,10 +86,33 @@ $('add').onclick=()=>{
  if(!num('mass')||!num('speed')){$('notice').textContent='Completá la carga y la velocidad media con valores válidos.';return}
  $('notice').textContent='';save({kg:num('mass'),best:num('speed')});$('mass').value=$('speed').value=''
 }
-let reviewSeq = 0;
-/* Hash corto y estable (djb2) para la identidad determinista de revisión. */
-function hashStr(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36)}
-let saveBusy=false, lastSnap=null, pendingQueue=[];
+let reviewSeq=0
+/* Each calculate() produces a fresh all[]; identity belongs to that analysis,
+   not its numeric measurements, session, or configuration. */
+let saveBusy=false,lastSnap=null,reviewSource=null,pendingQueue=[]
+function newReviewId(){
+ return 'rev-'+(self.crypto&&typeof self.crypto.randomUUID==='function'
+  ? self.crypto.randomUUID()
+  : Date.now().toString(36)+'-'+(++reviewSeq).toString(36)+'-'+Math.random().toString(36).slice(2))
+}
+function pendingReviews(){
+ return [...new Map([...readPendingOps(),...pendingQueue].filter(x=>x.pending).map(x=>[x.id,x])).values()]
+}
+function renderPendingReviews(){
+ const list=$('pendingReviews')
+ if(!list)return /* embed no trae historial standalone */
+ const pending=pendingReviews()
+ list.replaceChildren()
+ list.hidden=!pending.length
+ for(const snap of pending){
+  const row=document.createElement('div');row.className='row wrap'
+  const label=document.createElement('span')
+  label.textContent=snap.lift+(snap.variation?' · '+snap.variation:'')+' · '+snap.loadKg+' kg · '+snap.n+' reps · '+(snap.sessionId||'Perfil')
+  const button=document.createElement('button');button.textContent='Reintentar';button.dataset.pendingId=snap.id
+  button.onclick=()=>retryLastSet(snap)
+  row.append(label,button);list.append(row)
+ }
+}
 /* Registro durable de la operación pendiente: su identidad (revId) y sus
    destinos capturados (perfil, sesión, bloque, lift, vista) se persisten
    ANTES de escribir, así un reinicio puede recuperarla o revertirla en vez de
@@ -164,18 +190,16 @@ $('saveSet').onclick=async()=>{
     resuelve por lift en cada guardado (ver persistReviewedSet). */
  const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
  const marked=all.map((r,i)=>Object.assign(rep(r),{seq:i+1,included:reps.includes(r)}))
- /* Reintento de la revisión pendiente sólo si es LA MISMA revisión: misma
-    identidad estable y misma clave lift/vista capturada. Comparar sólo las
-    reps serializadas confundiría reviews distintas de otros lifts con reps
-    idénticas; un análisis nuevo se guarda independently. */
- if(lastSnap&&lastSnap.pending&&lastSnap.lift===lift&&lastSnap.view===viewName()&&JSON.stringify(lastSnap.all)===JSON.stringify(marked))return retryLastSet(lastSnap)
+ if(reviewSource===all&&lastSnap){
+  if(lastSnap.pending){
+   $('saved').textContent='Esta serie está pendiente. Usá Reintentar en la lista de guardados pendientes.'
+   renderPendingReviews()
+  }
+  return
+ }
+ reviewSource=all
  const snap={
-  /* Identidad EXPLÍCITA y determinista de revisión: lift+variación+carga+hash
-     de las reps. La MISMA revisión (mismos campos) reusa el id (reintento
-     sobrescribe); dos ejercicios distintos nunca lo comparten, así un box
-     squat 165 no se guarda como sentadilla 190. Este id es a la vez revId del
-     perfil, clave del journal pendiente e id del set, así todo queda alineado. */
-  id:'rev-'+lift+'-'+(($('variation')&&$('variation').value)||(activeSession&&activeSession.variation)||'')+'-'+m.kg+'-'+hashStr(JSON.stringify(marked)),
+  id:newReviewId(),
   view:viewName(),
   loadKg:m.kg, rpe:m.rpe,
   bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
@@ -201,22 +225,23 @@ $('saveSet').onclick=async()=>{
      Si el proceso muere a mitad, el arranque la encuentra y la recupera o la
      revierte (nunca queda media contribución ni journal faltante). */
   if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
-  /* Contribución de perfil exactamente UNA vez por revisión. Si persist
-      falla se deshace el append y la revisión queda pendiente: no se marca
-      saved ni se deshabilita hasta que los destinos elegidos commiteen. */
-  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
+  /* Primero confirma IndexedDB; después publica la contribución. Si el
+     perfil falla, el journal conserva el mismo ID para reintentar. */
   await persistReviewedSet(snap)
+  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
   snap.pending=false
-  pendingQueue=pendingQueue.filter(x=>x!==snap)
+  pendingQueue=pendingQueue.filter(x=>x.id!==snap.id)
   clearPendingOp(snap.id) /* se limpia SÓLO el id commiteado */
   /* saved se marca SOLO tras el commit de la transacción de sesión. */
-  if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-  $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
+  if(reviewSource===all&&lastSnap.id===snap.id){
+   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
+   $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
+  }else if($('sessionStatus'))$('sessionStatus').textContent='Serie guardada: '+snap.lift+' · '+snap.loadKg+' kg'
  }catch(e){
   snap.pending=true /* revisión pendiente recuperable: el botón reintenta */
   if(!pendingQueue.includes(snap))pendingQueue.push(snap)
-  $('saved').textContent='La revisión quedó pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
-}finally{saveBusy=false}
+  $('saved').textContent='La revisión quedó pendiente ('+(e&&e.message||'error')+'). Usá Reintentar.'
+}finally{saveBusy=false;renderPendingReviews()}
 }
 /* Reintento manual de una revisión pendiente: misma identidad estable,
    mismo destino capturado y sin re-agregar la contribución de perfil. */
@@ -230,27 +255,30 @@ async function retryLastSet(snap){
      si el proceso muere de nuevo a mitad, y NO pisa el registro de otras
      operaciones pendientes. */
   if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
-  /* El reintento re-verifica la contribución de perfil: si el primer intento
-     falló antes de persistirla (y quedó deshecha), acá se re-agrega; si ya
-     estaba persistida, el revId presente la saltea. */
-  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
+  /* Reintenta el destino de sesión y publica el perfil sólo tras el commit. */
   await persistReviewedSet(snap)
+  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
   snap.pending=false
-  pendingQueue=pendingQueue.filter(x=>x!==snap)
+  pendingQueue=pendingQueue.filter(x=>x.id!==snap.id)
   clearPendingOp(snap.id) /* se limpia SÓLO el id commiteado */
-  if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-  $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
+  if(lastSnap&&lastSnap.id===snap.id&&reviewSource===all){
+   lastSnap.pending=false
+   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
+   $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
+  }else if($('sessionStatus'))$('sessionStatus').textContent='Guardado pendiente recuperado: '+snap.lift+' · '+snap.loadKg+' kg'
   return true
  }catch(e){
-  $('saved').textContent='La serie sigue pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
+  const status=(lastSnap&&lastSnap.id===snap.id&&reviewSource===all)?$('saved'):($('sessionStatus')||$('saved'))
+  status.textContent='La serie sigue pendiente ('+(e&&e.message||'error')+'). Usá Reintentar.'
   return false
- }finally{saveBusy=false}
+ }finally{saveBusy=false;renderPendingReviews()}
 }
 /* El retry expone la operación pendiente durable: tras un reinicio la cola en
    memoria está vacía, así que se recupera del registro persistido (TODOS los
    registros claveados por revId, no sólo uno). */
-window.BARRA_RETRY_LAST_SET=()=>{
- const p=pendingQueue[0]||readPendingOps()[0]
+window.BARRA_RETRY_LAST_SET=id=>{
+ const pending=pendingReviews()
+ const p=id?pending.find(s=>s.id===id):pending.length===1?pending[0]:null
  return p?retryLastSet(p):Promise.resolve(false)
 }
 /* Persiste la serie revisada en el store de sesiones. El id es estable por
@@ -262,65 +290,26 @@ window.BARRA_RETRY_LAST_SET=()=>{
 async function persistReviewedSet(snap){
  if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return true
  const adapter=await BARRA_IDB.open()
- let sessionId=snap.sessionId
- /* Camino de recuperación: si el destino capturado ya no existe (o no había
-    sesión al capturar), el reintento re-apunta a la activa actual ANTES de
-    escribir; si tampoco hay, el fallo se propaga como recuperable. */
- if((!sessionId||!(await adapter.get('sessions',sessionId)))&&activeSession){
-  sessionId=activeSession.id;snap.sessionId=sessionId;snap.blockId=activeSession.blockId||null
- }
- if(!sessionId)return true /* sin sesión: guardado sólo de perfil, sin huérfanos */
- /* Validá el padre capturado ANTES de cualquier escritura. */
- const sess=await adapter.get('sessions',sessionId)
- if(!sess)throw Object.assign(new Error('la sesión '+sessionId+' ya no existe'),{recoverable:true})
- if(sess.status!=='active')throw Object.assign(new Error('la sesión '+sessionId+' no está activa'),{recoverable:true})
- /* El bloque se resuelve por sesión+lift+variación EN CADA guardado: el
-    blockId capturado puede ser de otro lift (cambio de ejercicio dentro de la
-    misma sesión) y el set debe colgar del bloque DE SU lift, no del primer
-    bloque de la sesión. Bloques repetidos explícitos: si varios coinciden se
-    elige uno de forma determinista (posición y, a igualdad, id) y ese mismo
-    id queda persistido junto con el set. */
- const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===sessionId)
- const matches=blocks
-  .filter(b=>b.lift===snap.lift&&(b.variation||null)===(snap.variation||null))
-  .sort((a,b)=>(a.position||0)-(b.position||0)||String(a.id).localeCompare(String(b.id)))
- let blk=matches[0], createdBlock=null
- if(!blk){
-  /* Sin reps incluidas no hay set que colgar: no crees un bloque vacío ni un
-     huérfano. El guardado queda sólo de perfil (devolvé true sin escribir). */
-  if(!snap.reps||!snap.reps.length)return true
-  blk={id:BARRA_SESSIONS.newId('blk'),sessionId,lift:snap.lift,variation:snap.variation||null,position:blocks.length+1}
-  await adapter.put('blocks',blk)
-  createdBlock=blk
- }
- const blockId=blk.id
- snap.blockId=blockId /* el bloque elegido viaja con el set */
+ const sessionId=snap.sessionId
+ if(!sessionId)return true /* standalone captured at save time */
  let err
  for(let i=0;i<3;i++){
   try{
    const res=await BARRA_SESSIONS.saveReviewedSet(adapter,sessionId,{
-    blockId,loadKg:snap.loadKg,view:snap.view,lift:snap.lift,variation:snap.variation,
+    blockId:null,resolveBlock:true,loadKg:snap.loadKg,view:snap.view,lift:snap.lift,variation:snap.variation,
     calibDiameterCm:snap.calibDiameterCm,analysisStatus:snap.analysisStatus,
     algorithmVersion:snap.algorithmVersion,targetVelocityMs:snap.targetVelocityMs,
-    lossLimitPct:snap.lossLimitPct,ref1RM:snap.ref1RM,
+    lossLimitPct:snap.lossLimitPct,ref1RM:snap.ref1RM,includeInProfile:true,
     rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
-   },snap.all,snap.id) /* snap.all conserva reps excluidas con su flag */
-   /* El helper puede devolver {ok:false,recoverable:true} (p. ej. la sesión
-     se borró entre la validación y la tx): se propaga el fallo ANTES de
-     marcar saved, y se deshace el bloque creado acá para no dejar huérfanos. */
-   if(res&&res.ok===false){
-    if(createdBlock){try{await adapter.remove('blocks',createdBlock.id)}catch(_){}}
-    throw Object.assign(new Error(res.error||'grabación rechazada'),{recoverable:true})
-   }
-   return true /* recién ahora cuenta como guardada: la tx ya hizo commit */
+   },snap.all,snap.id)
+   if(!res||res.ok===false)throw Object.assign(new Error((res&&res.error)||'grabación rechazada'),{recoverable:true})
+   for(const k of ['blockId','loadKg','bestMeanMs','n','lossPct','rpe'])if(k in res.set)snap[k]=res.set[k]
+   return true
   }catch(e){err=e}
  }
- /* Agotados los reintentos por excepción: deshacé también el bloque creado acá
-    (antes sólo se limpiaba en la rama ok:false), así no queda un bloque huérfano
-    vacío cuando ningún set llegó a commit. */
- if(createdBlock){try{await adapter.remove('blocks',createdBlock.id)}catch(_){}}
  throw err
 }
+
 let activeSession=null
 let sessionBusy=false
 /* Elección explícita resume/new cuando hay sesión activa: usa el diálogo
@@ -376,6 +365,7 @@ async function sessionMetrics(adapter,s){
  const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===s.id)
  let sets=[]
  for(const b of blocks)sets=sets.concat(await st.setsOf(b.id))
+ for(const set of await adapter.all('sets'))if(set.sessionId===s.id&&!sets.some(x=>x.id===set.id))sets.push(set)
  let reps=[]
  for(const x of sets)reps=reps.concat(await st.repsOf(x.id))
  return {blocks,sets,reps,volume:BARRA_SESSIONS.sessionVolume(blocks,sets,reps),n:BARRA_SESSIONS.includedReps(reps).length}
@@ -395,11 +385,30 @@ async function renderHistory(adapter){
   /* Resume sólo para un registro active; uno finished exige la acción
      explícita Reopen (transaccional), nunca se anuncia como reanudado. */
   const acts=s.status==='active'
-   ?[['resume','Reanudar'],['restoreExcluded','Recuperar excluidas'],['edit','Editar'],['delete','Borrar'],['compare','Comparar']]
-   :[['reopen','Reabrir'],['restoreExcluded','Recuperar excluidas'],['edit','Editar'],['delete','Borrar'],['compare','Comparar']]
+   ?[['resume','Reanudar'],['restoreExcluded','Recuperar excluidas'],['delete','Borrar'],['compare','Comparar']]
+   :[['reopen','Reabrir'],['restoreExcluded','Recuperar excluidas'],['delete','Borrar'],['compare','Comparar']]
   for(const [act,label] of acts){
    let b=document.createElement('button');b.textContent=label;b.dataset.act=act;b.dataset.id=s.id
    li.append(b)
+  }
+  for(const set of m.sets.slice().sort((a,b)=>(a.position||0)-(b.position||0))){
+   const block=m.blocks.find(b=>b.id===set.blockId)||{}
+   const detail=document.createElement('details');detail.open=true
+   const heading=document.createElement('summary')
+   heading.textContent=(block.lift||set.lift||s.lift||'—')+' '+(block.variation||set.variation||'')+' · '+set.loadKg+' kg · '+set.n+' reps'
+   const targets=document.createElement('p')
+   targets.textContent='Objetivo '+fmt(set.targetVelocityMs)+' m/s · Límite '+fmt(set.lossLimitPct)+' % · 1RM '+fmt(set.ref1RM)+' kg · RPE '+fmt(set.rpe)+' · Mejor '+fmt(set.bestMeanMs)+' m/s · Pérdida '+fmt(set.lossPct)+' %'
+   detail.append(heading,targets)
+   const edit=document.createElement('button');edit.textContent='Editar carga';edit.dataset.act='edit';edit.dataset.id=s.id;edit.dataset.setId=set.id
+   detail.append(edit)
+   const rows=document.createElement('ol')
+   for(const rep of m.reps.filter(r=>r.setId===set.id).sort((a,b)=>a.seq-b.seq)){
+    const row=document.createElement('li')
+    row.textContent='Rep '+rep.seq+' · Media '+fmt(rep.meanMs)+' m/s · Pico '+fmt(rep.peakMs)+' m/s · '+fmt(rep.travelCm)+' cm · '+fmt(rep.durationS)+' s'+(rep.included===false?' · Excluida':' · Incluida')
+    const b=document.createElement('button');b.textContent=rep.included===false?'Incluir':'Excluir';b.dataset.act='toggleRep';b.dataset.id=s.id;b.dataset.setId=set.id;b.dataset.repId=rep.id;b.dataset.include=String(rep.included===false)
+    row.append(b);rows.append(row)
+   }
+   detail.append(rows);li.append(detail)
   }
   ol.append(li)
  }
@@ -492,7 +501,7 @@ if(_sh)_sh.onclick=async e=>{
    $('sessionStatus').textContent='Sesión '+s.id+' reabierta'
   }else if(act==='edit'){
    const m=await sessionMetrics(adapter,s)
-   const last=m.sets[m.sets.length-1]
+   const last=b.dataset.setId?m.sets.find(x=>x.id===b.dataset.setId):m.sets[m.sets.length-1]
    if(!last){$('sessionStatus').textContent='La sesión '+s.id+' no tiene sets para editar';return}
    const v=prompt('Nueva carga (kg) para el set '+last.id,last.loadKg)
    if(v===null)return
@@ -519,6 +528,10 @@ if(_sh)_sh.onclick=async e=>{
    if(reconcileProfileDelete(setIds))loadProfile()
    if(activeSession&&activeSession.id===s.id)activeSession=null
    $('sessionStatus').textContent='Sesión '+s.id+' borrada'
+  }else if(act==='toggleRep'){
+   const res=await BARRA_SESSIONS.setRepIncluded(adapter,s.id,b.dataset.setId,b.dataset.repId,b.dataset.include==='true')
+   if(!res||res.ok===false)throw new Error((res&&res.error)||'edición rechazada')
+   loadProfile()
   }else if(act==='restoreExcluded'){
    /* Recupera las reps excluidas de todos los sets de la sesión (issue #3). */
    const res=await BARRA_SESSIONS.restoreExcluded(adapter,s.id)
@@ -565,8 +578,8 @@ function extra(m,i){
 }
 function showMetrics(m){
  $('stats').replaceChildren();$('bars').replaceChildren()
- $('saveSet').disabled=!!(example||warning||!m.kg||!m.n)
- $('saved').textContent=example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':''
+ $('saveSet').disabled=!!(example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
+ $('saved').textContent=example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':reviewSource===all&&lastSnap?(lastSnap.pending?'Serie pendiente. Usá Reintentar.':'Serie guardada en '+lastSnap.lift):''
  if(!m.n){$('summary').textContent='Sin repeticiones';return}
  let list=[['Mejor media',fmt(m.best)+' m/s'],['Media de la serie',fmt(m.mean)+' m/s'],['Pico máximo',fmt(m.peak)+' m/s'],['Pérdida final',m.n>1?fmt(m.loss.at(-1))+' %':'—']]
  if(m.kg)list.push(['Volumen',+m.volume.toFixed(2)+' kg'],['Potencia media¹',Math.round(m.kg*9.81*m.mean)+' W'])
@@ -617,9 +630,15 @@ async function bootSessions(){
     (fuente de verdad única y transaccional: nunca quedan dos revIds para un
     mismo set ni una fila de perfil fantasma que el próximo refresh re-escribe). */
  for(const pend of readPendingOps()){
-  let committed=false
-  try{committed=!!(await adapter.get('sets',pend.id))}catch{}
-  if(committed){clearPendingOp(pend.id);continue}
+  let committed=null
+  try{if(pend.sessionId)committed=await adapter.get('sets',pend.id)}catch{continue}
+  if(committed&&committed.sessionId===pend.sessionId){
+   for(const k of ['blockId','loadKg','bestMeanMs','n','lossPct','rpe'])if(k in committed)pend[k]=committed[k]
+   if(ensureProfileContribution(pend)){clearPendingOp(pend.id);continue}
+   /* Session committed, profile is still pending. Keep it retryable. */
+   if(!pendingQueue.some(x=>x.id===pend.id))pendingQueue.push(pend)
+   continue
+  }
   revertProfileContribution(pend.id)
   /* Reconciliá la entrada en memoria y la UI ya: sin esto, el próximo refresh()
      (el input de kg llama persist) re-escribe la fila vieja y terminás con dos
@@ -627,11 +646,9 @@ async function bootSessions(){
   const n=entries.length
   entries=entries.filter(e=>e.revId!==pend.id)
   if(entries.length!==n)profile()
-  /* Restaurá la identidad pendiente en el camino normal de reintento: la cola en
-     memoria y lastSnap reconocen LA MISMA revisión al re-guardar, sin llamar al
-     helper global BARRA_RETRY_LAST_SET. */
-  if(!pendingQueue.includes(pend))pendingQueue.push(pend)
-  if(!lastSnap)lastSnap=pend
+  /* La revisión se recupera mediante un reintento explícito por ID. */
+  if(!pendingQueue.some(x=>x.id===pend.id))pendingQueue.push(pend)
  }
+ renderPendingReviews()
 }
 bootSessions().catch(()=>{})

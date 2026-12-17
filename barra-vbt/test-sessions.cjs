@@ -741,6 +741,158 @@ function buildDoc(spec) {
     assert.equal(prof.n, 1);
   });
 
+  await test('fresh identical analyses are separate sets, including across sessions', async () => {
+    const { sb, els, ls, adapter } = loadVbt();
+    await settle();
+    await els.newSession.onclick();
+    const A = (await adapter.all('sessions'))[0];
+    for (let i=0;i<3;i++) {
+      series(els,sb,2,0.5,190); sb.$('variation').value='pausa';
+      await els.saveSet.onclick();
+    }
+    sb.lift='Banca';
+    for (let i=0;i<3;i++) {
+      series(els,sb,3,0.4,100); sb.$('variation').value='spoto';
+      await els.saveSet.onclick();
+    }
+    const doc=await sb.BARRA_SESSIONS.createStore(adapter).exportAll(A.id);
+    assert.equal(doc.blocks.length,2);
+    assert.equal(doc.sets.length,6);
+    assert.equal(doc.reps.length,15);
+    assert.equal(sb.BARRA_SESSIONS.sessionVolume(doc.blocks,doc.sets,doc.reps),2040);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries.length,3);
+    await els.finishSession.onclick();
+    const next=loadVbt({adapter,ls}); await settle();
+    await next.els.newSession.onclick();
+    const B=(await adapter.all('sessions')).find(s=>s.id!==A.id);
+    series(next.els,next.sb,2,0.5,190); next.sb.$('variation').value='pausa';
+    await next.els.saveSet.onclick();
+    assert.equal((await adapter.all('sets')).filter(s=>s.sessionId===A.id).length,6);
+    assert.equal((await adapter.all('sets')).filter(s=>s.sessionId===B.id).length,1);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries.length,4);
+    next.sb.confirm=()=>true;
+    const button={dataset:{act:'delete',id:B.id}};
+    await next.els.sessionHistory.onclick({target:{closest:()=>button}});
+    assert.equal((await adapter.all('sets')).filter(s=>s.sessionId===B.id).length,0);
+    assert.equal((await adapter.all('sets')).filter(s=>s.sessionId===A.id).length,6);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries.length,3);
+  });
+
+  await test('reloading a pending save cannot substitute an independent analysis; retry selects its ID', async () => {
+    const h=loadVbt(); await settle();
+    await h.els.newSession.onclick();
+    const tx=h.adapter.tx.bind(h.adapter);
+    h.adapter.tx=async ops=>{ if(ops.some(o=>o.store==='sets'))throw Error('abort'); return tx(ops); };
+    series(h.els,h.sb,2,0.5,190); await h.els.saveSet.onclick();
+    const pending=JSON.parse(h.ls.getItem([...h.ls.__m.keys()].find(k=>k.startsWith('barra.pending.op.'))));
+    h.adapter.tx=tx;
+    const next=loadVbt({adapter:h.adapter,ls:h.ls}); await settle();
+    series(next.els,next.sb,2,0.5,165); next.sb.$('variation').value='box';
+    await next.els.saveSet.onclick();
+    let sets=await h.adapter.all('sets');
+    assert.equal(sets.length,1);
+    assert.equal(sets[0].loadKg,165);
+    assert.equal(sets[0].variation,'box');
+    assert.notEqual(sets[0].id,pending.id);
+    assert.equal(await next.sb.BARRA_RETRY_LAST_SET(pending.id),true);
+    sets=await h.adapter.all('sets');
+    assert.equal(sets.length,2);
+    assert.equal(sets.find(s=>s.id===pending.id).loadKg,190);
+    assert.equal(JSON.parse(h.ls.getItem('barra.2.Sentadilla')).entries.length,2);
+  });
+
+  await test('same analysis cannot duplicate a successful save on a subsequent click', async () => {
+    const {sb,els,adapter,ls}=loadVbt(); await settle();
+    await els.newSession.onclick(); series(els,sb,2,0.5,190);
+    await els.saveSet.onclick(); await els.saveSet.onclick();
+    assert.equal((await adapter.all('sets')).length,1);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries.length,1);
+  });
+
+  await test('existing set ID cannot be moved into another workout', async () => {
+    const a=memAdapter();
+    await a.put('sessions',{id:'A',status:'finished'});
+    await a.put('sessions',{id:'B',status:'active'});
+    await a.put('sets',{id:'same',sessionId:'A',blockId:null,loadKg:190});
+    const res=await S.saveReviewedSet(a,'B',{blockId:null,loadKg:165},[{seq:1,meanMs:.5}],'same');
+    assert.equal(res.ok,false);
+    assert.equal((await a.get('sets','same')).sessionId,'A');
+    assert.equal((await a.all('reps')).length,0);
+  });
+
+  await test('aborted recovery transaction does not publish uncommitted profile metrics', async () => {
+    const {sb,ls,adapter}=loadVbt(); await settle();
+    await adapter.put('sessions',{id:'A',status:'active'});
+    await adapter.put('sets',{id:'set1',sessionId:'A',loadKg:190,bestMeanMs:.4,n:1,lossPct:0});
+    await adapter.put('reps',{id:'r1',setId:'set1',seq:1,meanMs:.5,included:false});
+    await adapter.put('reps',{id:'r2',setId:'set1',seq:2,meanMs:.4,included:true});
+    ls.setItem('barra.2.Sentadilla',JSON.stringify({entries:[{revId:'set1',kg:190,best:.4,n:1,loss:0}]}));
+    /* runTx mirrors the production boundary: writes are queued and reads
+       are cloned; rejection after the callback discards all queued ops. */
+    let abort=true;
+    adapter.runTx=async (names,fn)=>{
+      const ops=[],clone=x=>JSON.parse(JSON.stringify(x));
+      const value=await fn({
+        all:async k=>clone(await adapter.all(k)),
+        where:async (k,i,v)=>clone(await adapter.where(k,i,v)),
+        get:async (k,id)=>clone(await adapter.get(k,id)??null),
+        put:(k,obj)=>ops.push({store:k,obj:clone(obj)}),
+        remove:(k,id)=>ops.push({del:k,id})
+      });
+      if(abort)throw Error('abort after enqueue');
+      await adapter.tx(ops); return value;
+    };
+    await assert.rejects(sb.BARRA_SESSIONS.restoreExcluded(adapter,'A'),/abort after enqueue/);
+    assert.equal((await adapter.get('sets','set1')).n,1);
+    assert.equal((await adapter.get('reps','r1')).included,false);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].n,1);
+    abort=false;
+    await sb.BARRA_SESSIONS.restoreExcluded(adapter,'A');
+    assert.equal((await adapter.get('sets','set1')).n,2);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].n,2);
+  });
+
+  await test('history exposes saved targets and allows restoring one selected rep', async () => {
+    const {sb,els,adapter,ls}=loadVbt(); await settle();
+    await els.newSession.onclick();
+    const session=(await adapter.all('sessions'))[0];
+    series(els,sb,3,0.5,190); els.goal.value='0.42'; els.rm.value='230';
+    sb.reps=[sb.all[2]];
+    await els.saveSet.onclick();
+    const set=(await adapter.all('sets'))[0];
+    els.goal.value='0.59'; els.rm.value='250';
+    await els.histSessions.onclick();
+    const walk=el=>[el,...el.children.flatMap(walk)];
+    const nodes=walk(els.sessionHistory);
+    assert.ok(nodes.some(e=>e.textContent.includes('0.42')&&e.textContent.includes('230')), 'missing stored target/1RM');
+    const rep=(await adapter.where('reps','setId',set.id)).find(r=>r.seq===1);
+    const button=nodes.find(e=>e.dataset.repId===rep.id);
+    assert.ok(button,'missing per-rep action');
+    await els.sessionHistory.onclick({target:{closest:()=>button}});
+    assert.equal((await adapter.get('reps',rep.id)).included,true);
+    assert.equal((await adapter.where('reps','setId',set.id)).filter(r=>r.included).length,2);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].n,2);
+  });
+
+  await test('excluding every historical rep preserves a restorable backup and excludes it from the model', async () => {
+    const {sb,els,adapter,ls}=loadVbt(); await settle();
+    await els.newSession.onclick();
+    const session=(await adapter.all('sessions'))[0];
+    series(els,sb,1,0.5,190); await els.saveSet.onclick();
+    const set=(await adapter.all('sets'))[0];
+    const rep=(await adapter.all('reps'))[0];
+    await sb.BARRA_SESSIONS.setRepIncluded(adapter,session.id,set.id,rep.id,false);
+    const entry=JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0];
+    assert.equal(entry.best,null);
+    assert.equal(entry.n,0);
+    assert.equal(entry.loss,null);
+    assert.equal(sb.model([entry],null).n,0);
+    const doc=await sb.BARRA_SESSIONS.createStore(adapter).exportAll();
+    assert.equal(sb.VBT.importBackup(sb.VBT.exportBackup(doc),{force:true}).ok,true);
+    await sb.BARRA_SESSIONS.setRepIncluded(adapter,session.id,set.id,rep.id,true);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].n,1);
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();
