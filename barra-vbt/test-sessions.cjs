@@ -384,10 +384,11 @@ function buildDoc(spec) {
     const { session, block } = await S.createSession(adapter, { lift: 'squat' });
     assert.ok(session && session.id, 'sesión sin id');
     assert.equal(session.status, 'active', 'la sesión no arranca activa');
-    assert.ok(block && block.id && block.sessionId === session.id, 'bloque inicial mal creado');
-    /* serie revisada sobre el bloque */
+    /* Sin bloque ansioso: el bloque se crea perezosamente en el primer guardado. */
+    assert.equal(block, null, 'createSession no debe crear un bloque vacío');
+    /* serie revisada (el bloque se resuelve/crea por sesión+lift+variación) */
     await S.saveReviewedSet(adapter, session.id,
-      { blockId: block.id, loadKg: 100, view: 'Perfil' }, [{ seq: 1, meanMs: 0.5 }], 'rev-1');
+      { blockId: null, loadKg: 100, view: 'Perfil' }, [{ seq: 1, meanMs: 0.5 }], 'rev-1');
     /* cierre de sesión */
     const fin = await S.finishSession(adapter, session.id);
     assert.ok(fin.ok, 'finishSession falló: ' + (fin && fin.error));
@@ -452,7 +453,7 @@ function buildDoc(spec) {
     const a = memAdapter();
     const { session, block } = await SS.createSession(a, { lift: 'squat' });
     await SS.deleteSession(a, session.id); /* borra sesión y bloque */
-    const r = await SS.saveReviewedSet(a, session.id, { id: 'setX', blockId: block.id, loadKg: 100 }, [{ seq: 1, meanMs: 0.5 }], 'idem');
+    const r = await SS.saveReviewedSet(a, session.id, { id: 'setX', blockId: null, loadKg: 100 }, [{ seq: 1, meanMs: 0.5 }], 'idem');
     assert.equal(r.ok, false, 'guardó pese a la sesión inexistente');
     assert.equal(r.recoverable, true);
     assert.equal((await a.all('sets')).length, 0, 'dejó un set huérfano');

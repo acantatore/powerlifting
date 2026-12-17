@@ -377,28 +377,25 @@
       /* Reusá la activa: tomá su primer bloque o creá uno si no tiene. */
       const session = active[0];
       const blocks = (await adapter.all('blocks')).filter(b => b.sessionId === session.id);
-      let block = blocks[0] || null;
-      if (!block) {
-        block = { id: newId('blk'), sessionId: session.id, lift, variation: null, position: 1 };
-        await adapter.put('blocks', block);
-      }
-      return { session, block };
+      /* Sin bloque ansioso: el bloque se crea de forma perezosa en el primer
+         guardado por sesión+lift+variación (issue #3: nada de bloque vacío). */
+      return { session, block: blocks[0] || null };
     }
     const session = { id: newId('ses'), lift, status: 'active', startedAt: now(), finishedAt: null };
-    const block = { id: newId('blk'), sessionId: session.id, lift, variation: null, position: 1 };
-    /* Cierre de la previa + alta de sesión y bloque en UNA tx: atómico. */
+    /* Cierre de la previa + alta de sesión en UNA tx: atómico. El bloque se
+         crea perezosamente en el primer guardado (sin bloque vacío unvaried). */
     const ops = [];
     if (mode !== 'resume') {
       for (const s of active) {
         ops.push({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) });
       }
     }
-    ops.push({ store: 'sessions', obj: session }, { store: 'blocks', obj: block });
+    ops.push({ store: 'sessions', obj: session });
     if (adapter.tx) await adapter.tx(ops);
     else for (const o of ops) await adapter.put(o.store, o.obj);
     /* Convergencia por si otra pestaña dejó también una activa. */
     await convergeActive(adapter);
-    return { session, block };
+    return { session, block: null };
   }
 
   /* Cierra una sesión activa marcando finishedAt; idempotente en cuanto a que
