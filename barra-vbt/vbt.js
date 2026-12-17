@@ -286,7 +286,9 @@ if(_sh)_sh.onclick=async e=>{
    const box=$('sessionCompare')
    if(box){
     box.hidden=false
-    box.textContent=r.algoMismatch?'Ojo: mezcla de versiones de algoritmo. ':''+
+    /* El aviso de mezcla NO descarta los deltas: se concatenan siempre, y los
+       delta null (reps excluidas) se muestran como '—' vía fmt. */
+    box.textContent=(r.algoMismatch?'Ojo: mezcla de versiones de algoritmo. ':'')+
      r.matched.map(x=>x.key+': Δ mejor media '+fmt(x.deltaBestMeanMs)+' m/s · Δ volumen '+fmt(x.deltaVolumeKg)+' kg').join(' · ')+
      (r.unmatched.length?' · '+r.unmatched.length+' grupo(s) sin par':'')
    }

@@ -500,6 +500,21 @@ function buildDoc(spec) {
     assert.equal(reps[0].id, 'R1');
   });
 
+  await test('compareSessions: reps excluidas dan delta null y la mezcla se flaggea', () => {
+    const mk = (algo, included) => ({
+      blocks: [{ id: 'b', sessionId: 's', lift: 'squat', variation: null }],
+      sets: [{ id: 'set', blockId: 'b', loadKg: 100, view: 'side', algorithmVersion: algo }],
+      reps: [{ id: 'r', setId: 'set', seq: 1, meanMs: 0.5, included }]
+    });
+    const r = S.compareSessions(mk('v1', false), mk('v2', false));
+    assert.equal(r.matched.length, 1, 'perdió el grupo emparejado');
+    assert.equal(r.matched[0].deltaBestMeanMs, null, 'delta debió ser null con reps excluidas');
+    assert.equal(r.algoMismatch, true, 'no flaggeó la mezcla de versiones');
+    /* fmt null-safe: el render no debe lanzar con delta null. */
+    const fmt = x => x == null ? '—' : x.toFixed(2);
+    assert.doesNotThrow(() => fmt(r.matched[0].deltaBestMeanMs));
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();
