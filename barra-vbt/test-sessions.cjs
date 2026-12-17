@@ -741,6 +741,7 @@ function buildDoc(spec) {
     assert.equal(prof.n, 1);
   });
 
+
   await test('fresh identical analyses are separate sets, including across sessions', async () => {
     const { sb, els, ls, adapter } = loadVbt();
     await settle();
@@ -891,6 +892,26 @@ function buildDoc(spec) {
     assert.equal(sb.VBT.importBackup(sb.VBT.exportBackup(doc),{force:true}).ok,true);
     await sb.BARRA_SESSIONS.setRepIncluded(adapter,session.id,set.id,rep.id,true);
     assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].n,1);
+  });
+
+
+
+  await test('editSet: valida padre en tx y no resucita un set borrado', async () => {
+    const adapter = memAdapter();
+    await adapter.put('sessions', { id: 's1', status: 'active' });
+    await adapter.put('blocks', { id: 'b1', sessionId: 's1', lift: 'Sentadilla' });
+    await adapter.put('sets', { id: 'set1', sessionId: 's1', blockId: 'b1', loadKg: 190 });
+    /* edición válida dentro de la tx */
+    const ok = await S.editSet(adapter, 'set1', { loadKg: 200 });
+    assert.equal(ok.ok, true);
+    assert.equal((await adapter.get('sets', 'set1')).loadKg, 200);
+    /* set inexistente -> fallo explícito, sin lanzar */
+    const miss = await S.editSet(adapter, 'nope', { loadKg: 1 });
+    assert.equal(miss.ok, false);
+    /* bloque inexistente -> rechazo recuperable */
+    await adapter.put('sets', { id: 'set2', sessionId: 's1', blockId: 'bx', loadKg: 100 });
+    const bad = await S.editSet(adapter, 'set2', { loadKg: 110 });
+    assert.equal(bad.ok, false, 'aceptó un bloque inexistente');
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

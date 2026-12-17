@@ -466,6 +466,38 @@ function reconcileProfileDelete(setIds){
  })
  return hitCurrent
 }
+/* Reconciliación DURABLE y compartida de perfiles vinculados: se repite al
+   arranque (y tras cada mutación) y reconstruye cada entrada barra.2.* con
+   revId DESDE los sets commiteados. Una entrada cuyo set ya no existe se quita
+   (borrado fantasma); una existente se re-sincroniza a best/n/loss reales de
+   sus reps (edición de inclusión/exclusión fallida). Idempotente: correrla
+   muchas veces no cambia nada si ya está alineada. */
+async function reconcileProfileFromStore(adapter){
+ const sets=await adapter.all('sets')
+ const byId=new Map(sets.map(s=>[s.id,s]))
+ const S=self.BARRA_SESSIONS
+ let changed=false
+ /* Primero: quitar entradas cuyo set ya no existe (borrado fantasma). */
+ eachProfile((d,k)=>{
+  const n=d.entries.length
+  d.entries=d.entries.filter(e=>!e.revId||byId.has(e.revId))
+  if(d.entries.length!==n){changed=true;if(k===key())entries=d.entries}
+  return d.entries.length!==n
+ })
+ /* Segundo: re-sincronizar best/n/loss de cada entrada vinculado desde sus reps. */
+ for(const e of entries){
+  if(!e.revId)continue
+  const s=byId.get(e.revId)
+  if(!s)continue
+  const reps=await adapter.where('reps','setId',s.id)
+  const sum=S.summarizeSet(s,reps)
+  if(e.best!==sum.bestMeanMs||e.n!==sum.includedReps||e.loss!==sum.finalLossPct){
+   e.best=sum.bestMeanMs;e.n=sum.includedReps;e.loss=sum.finalLossPct;changed=true
+  }
+ }
+ if(changed)persist()
+ return changed
+}
 /* Delegación de eventos del historial: resume/reopen/edit/delete/compare. */
 const _sh=$('sessionHistory');
 if(_sh)_sh.onclick=async e=>{
@@ -612,6 +644,10 @@ async function bootSessions(){
  }
  const adapter=await BARRA_IDB.open()
  await BARRA_SESSIONS.initSessions(adapter,typeof localStorage!=='undefined'?localStorage:null)
+ /* Reconciliación durable de perfiles vinculados: se repite en CADA arranque,
+    así un borrado o una edición de inclusión cuyo perfil falló se corrige al
+    reiniciar (quita contribuciones fantasma y re-sincroniza best/n/loss). */
+ try{await reconcileProfileFromStore(adapter)}catch(_){}
  /* Restaurá la sesión activa: si existe, se relinkea (con su bloque) para que
     el primer Guardar serie de la recarga no escriba contra un destino viejo. */
  const hist=await BARRA_SESSIONS.listHistory(adapter)

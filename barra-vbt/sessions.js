@@ -456,14 +456,23 @@
     });
   }
 
-  /* Edición puntual de un set (carga, vista, etc.) sobre el registro existente. */
+  /* Edición puntual de un set (carga, vista, etc.) sobre el registro existente.
+     La lectura dependiente, la validación del padre y la escritura corren en UNA
+     tx de datos (withDataTx), igual que saveReviewedSet y deleteSession: un
+     deleteSession concurrente entre la lectura y el putSet ya no puede dejar un
+     set huérfano ni resucitar uno borrado. */
   async function editSet(adapter, setId, patch) {
-    const st = createStore(adapter);
-    const set = await adapter.get('sets', setId);
-    if (!set) return { ok: false, error: 'set no encontrado' };
-    Object.assign(set, patch);
-    await st.putSet(set);
-    return { ok: true, set };
+    return withDataTx(adapter, async (api, inTx) => {
+      const set = await api.get('sets', setId);
+      if (!set) return { ok: false, error: 'set no encontrado' };
+      if (set.blockId != null) {
+        const blk = await api.get('blocks', set.blockId);
+        if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
+      }
+      const next = Object.assign({}, set, patch);
+      await commitOps(adapter, api, [{ store: 'sets', obj: next }], inTx);
+      return { ok: true, set: next };
+    });
   }
 
   /* Reincorpora las reps excluidas de todos los sets de una sesión: marca
