@@ -90,14 +90,40 @@ let saveBusy=false, lastSnap=null, pendingQueue=[];
    ANTES de escribir, así un reinicio puede recuperarla o revertirla en vez de
    duplicar la contribución. Vive fuera del namespace barra.2.* para no
    confundirse con un perfil al barrer localStorage. */
-const PENDING_KEY='barra.pending.op'
+/* CLAVADO POR ID DE REVISIÓN: cada operación pendiente vive en su propia clave
+   (barra.pending.op.<revId>), así una segunda guardada NO destruye el único
+   registro durable de la primera. persistPendingOp VERIFICA la escritura
+   leyéndola de vuelta (un snapshot rechazado por cuota no deja journal faltante
+   porque se avisa antes de tocar el perfil); readPendingOps recupera TODOS los
+   registros; clearPendingOp borra sólo el id commiteado. */
+const PENDING_PREFIX='barra.pending.op.'
+const PENDING_LEGACY='barra.pending.op' /* clave única de versiones anteriores */
 function persistPendingOp(snap){
- try{localStorage.setItem(PENDING_KEY,JSON.stringify(snap))}catch{}
+ const k=PENDING_PREFIX+snap.id
+ try{
+  const v=JSON.stringify(snap)
+  localStorage.setItem(k,v)
+  /* Verificá: si el storage rechazó o truncó la escritura, no hay journal. */
+  if(localStorage.getItem(k)!==v)throw new Error('verificación pendiente')
+  return true
+ }catch(e){return false}
 }
-function readPendingOp(){
- try{return JSON.parse(localStorage.getItem(PENDING_KEY))||null}catch{return null}
+function readPendingOps(){
+ const out=[]
+ for(let i=0;i<localStorage.length;i++){
+  const k=localStorage.key(i)
+  if(!k||k.indexOf(PENDING_PREFIX)!==0)continue
+  try{const s=JSON.parse(localStorage.getItem(k));if(s&&s.id)out.push(s)}catch{}
+ }
+ /* Legado: la clave única de una sola operación, si aún existe. */
+ try{const s=JSON.parse(localStorage.getItem(PENDING_LEGACY));if(s&&s.id)out.push(s)}catch{}
+ return out
 }
-function clearPendingOp(){try{localStorage.removeItem(PENDING_KEY)}catch{}}
+function clearPendingOp(id){
+ try{localStorage.removeItem(PENDING_PREFIX+id)}catch{}
+ /* Limpiá también el legado si coincide con este id. */
+ try{const s=JSON.parse(localStorage.getItem(PENDING_LEGACY));if(s&&s.id===id)localStorage.removeItem(PENDING_LEGACY)}catch{}
+}
 /* Contribución de perfil vinculada durablemente a la revisión por revId: se
    agrega exactamente UNA vez y EN EL PERFIL CAPTURADO (snap.profileKey), no
    en el seleccionada actualmente: un reintento no puede contaminar el perfil
@@ -161,19 +187,21 @@ $('saveSet').onclick=async()=>{
  };
  lastSnap=snap
  saveBusy=true
- /* La operación pendiente se persiste con su identidad y destinos capturados
-    ANTES de cualquier escritura: si el proceso muere a mitad, el arranque la
-    encuentra y la recupera o la revierte (nunca queda media contribución). */
- persistPendingOp(snap)
  try{
+  /* La operación pendiente se persiste y VERIFICA (clave propia por revId)
+     ANTES de tocar el perfil: si el registro no quedó durable, la guardada se
+     aborta sin contribuir al perfil y la revisión queda pendiente recuperable.
+     Si el proceso muere a mitad, el arranque la encuentra y la recupera o la
+     revierte (nunca queda media contribución ni journal faltante). */
+  if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
   /* Contribución de perfil exactamente UNA vez por revisión. Si persist
-     falla se deshace el append y la revisión queda pendiente: no se marca
-     saved ni se deshabilita hasta que los destinos elegidos commiteen. */
+      falla se deshace el append y la revisión queda pendiente: no se marca
+      saved ni se deshabilita hasta que los destinos elegidos commiteen. */
   if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
   await persistReviewedSet(snap)
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x!==snap)
-  clearPendingOp()
+  clearPendingOp(snap.id) /* se limpia SÓLO el id commiteado */
   /* saved se marca SOLO tras el commit de la transacción de sesión. */
   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
   $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
@@ -181,7 +209,7 @@ $('saveSet').onclick=async()=>{
   snap.pending=true /* revisión pendiente recuperable: el botón reintenta */
   if(!pendingQueue.includes(snap))pendingQueue.push(snap)
   $('saved').textContent='La revisión quedó pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
- }finally{saveBusy=false}
+}finally{saveBusy=false}
 }
 /* Reintento manual de una revisión pendiente: misma identidad estable,
    mismo destino capturado y sin re-agregar la contribución de perfil. */
@@ -189,10 +217,12 @@ async function retryLastSet(snap){
  if(saveBusy)return false
  if(!snap||!snap.pending)return false
  saveBusy=true
- /* Re-persistimos la operación con su identidad y destinos capturados: el
-    reintento es recuperable incluso si el proceso muere de nuevo a mitad. */
- persistPendingOp(snap)
  try{
+  /* Re-persistimos y verificamos la operación con su identidad y destinos
+     capturados (clave propia por revId): el reintento es recuperable incluso
+     si el proceso muere de nuevo a mitad, y NO pisa el registro de otras
+     operaciones pendientes. */
+  if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
   /* El reintento re-verifica la contribución de perfil: si el primer intento
      falló antes de persistirla (y quedó deshecha), acá se re-agrega; si ya
      estaba persistida, el revId presente la saltea. */
@@ -200,7 +230,7 @@ async function retryLastSet(snap){
   await persistReviewedSet(snap)
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x!==snap)
-  clearPendingOp()
+  clearPendingOp(snap.id) /* se limpia SÓLO el id commiteado */
   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
   $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
   return true
@@ -210,9 +240,10 @@ async function retryLastSet(snap){
  }finally{saveBusy=false}
 }
 /* El retry expone la operación pendiente durable: tras un reinicio la cola en
-   memoria está vacía, así que se recupera del registro persistido. */
+   memoria está vacía, así que se recupera del registro persistido (TODOS los
+   registros claveados por revId, no sólo uno). */
 window.BARRA_RETRY_LAST_SET=()=>{
- const p=pendingQueue[0]||readPendingOp()
+ const p=pendingQueue[0]||readPendingOps()[0]
  return p?retryLastSet(p):Promise.resolve(false)
 }
 /* Persiste la serie revisada en el store de sesiones. El id es estable por
@@ -248,6 +279,9 @@ async function persistReviewedSet(snap){
   .sort((a,b)=>(a.position||0)-(b.position||0)||String(a.id).localeCompare(String(b.id)))
  let blk=matches[0], createdBlock=null
  if(!blk){
+  /* Sin reps incluidas no hay set que colgar: no crees un bloque vacío ni un
+     huérfano. El guardado queda sólo de perfil (devolvé true sin escribir). */
+  if(!snap.reps||!snap.reps.length)return true
   blk={id:BARRA_SESSIONS.newId('blk'),sessionId,lift:snap.lift,variation:snap.variation||null,position:blocks.length+1}
   await adapter.put('blocks',blk)
   createdBlock=blk
@@ -274,6 +308,10 @@ async function persistReviewedSet(snap){
    return true /* recién ahora cuenta como guardada: la tx ya hizo commit */
   }catch(e){err=e}
  }
+ /* Agotados los reintentos por excepción: deshacé también el bloque creado acá
+    (antes sólo se limpiaba en la rama ok:false), así no queda un bloque huérfano
+    vacío cuando ningún set llegó a commit. */
+ if(createdBlock){try{await adapter.remove('blocks',createdBlock.id)}catch(_){}}
  throw err
 }
 let activeSession=null
@@ -561,17 +599,29 @@ async function bootSessions(){
   activeSession.blockId=m.blocks.length?m.blocks[0].id:null
   if($('sessionStatus'))$('sessionStatus').textContent='Sesión activa '+act.id+' (restaurada)'
  }
- /* Recuperá o revertí la operación pendiente durable: si el set ya commiteó
-    en la sesión, limpiá el registro y conservá la contribución; si la tx de
-    sesión abortó, deshacé la contribución de perfil de esa revisión pero
-    CONSERVÁ el registro para que el retry la recupere (fuente de verdad
-    única y transaccional: nunca quedan dos revIds para un set). */
- const pend=readPendingOp()
- if(pend){
+ /* Recuperá o revertí TODAS las operaciones pendientes durables (claveadas por
+    revId, no sólo la última): si el set ya commiteó en la sesión, limpiá SÓLO
+    ese registro y conservá la contribución; si la tx de sesión abortó, deshacé
+    la contribución de perfil de esa revisión, reconciliá la memoria y la UI
+    ANTES de habilitar ediciones y restaurá la identidad en la cola de reintento
+    (fuente de verdad única y transaccional: nunca quedan dos revIds para un
+    mismo set ni una fila de perfil fantasma que el próximo refresh re-escribe). */
+ for(const pend of readPendingOps()){
   let committed=false
   try{committed=!!(await adapter.get('sets',pend.id))}catch{}
-  if(committed)clearPendingOp()
-  else revertProfileContribution(pend.id)
+  if(committed){clearPendingOp(pend.id);continue}
+  revertProfileContribution(pend.id)
+  /* Reconciliá la entrada en memoria y la UI ya: sin esto, el próximo refresh()
+     (el input de kg llama persist) re-escribe la fila vieja y terminás con dos
+     revIds de perfil para un mismo set almacenado. */
+  const n=entries.length
+  entries=entries.filter(e=>e.revId!==pend.id)
+  if(entries.length!==n)profile()
+  /* Restaurá la identidad pendiente en el camino normal de reintento: la cola en
+     memoria y lastSnap reconocen LA MISMA revisión al re-guardar, sin llamar al
+     helper global BARRA_RETRY_LAST_SET. */
+  if(!pendingQueue.includes(pend))pendingQueue.push(pend)
+  if(!lastSnap)lastSnap=pend
  }
 }
 bootSessions().catch(()=>{})

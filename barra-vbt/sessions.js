@@ -450,19 +450,58 @@
 
   /* Reincorpora las reps excluidas de todos los sets de una sesión: marca
      included=true en las reps con included=false. Devuelve cuántas se
-     recuperaron. Útil para el botón del historial (issue #3). */
+     recuperaron. Útil para el botón del historial (issue #3).
+     Las ops viajan como {store,obj}: el adaptador de producción (idb.js)
+     lee la operación como o.store || o.del, así que un op armado con
+     {put:...} llegaba con store undefined y no escribía nada (QA
+     4955898921). Además de las reps, se sincronizan los DOS destinos
+     derivados: el summary del set afectado (bestMeanMs/n/lossPct, en la
+     MISMA tx que las reps) y la entrada del perfil vinculado por revId. */
+  /* Sincroniza la entrada del perfil barra.2.* vinculada a un set (revId =
+     setId) con el summary recalculado. El perfil vive en localStorage, fuera
+     del store, así que se sincroniza tras el commit de las ops. */
+  function syncProfileEntry(setId, sum) {
+    const ls = typeof localStorage !== 'undefined' ? localStorage : null;
+    if (!ls) return;
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (!k || k.indexOf('barra.2.') !== 0) continue;
+      let d;
+      try { d = JSON.parse(ls.getItem(k)); } catch (e) { continue; }
+      if (!d || !Array.isArray(d.entries)) continue;
+      let hit = false;
+      for (const e of d.entries) if (e.revId === setId) {
+        e.best = sum.bestMeanMs; e.n = sum.includedReps; e.loss = sum.finalLossPct;
+        hit = true;
+      }
+      if (hit) ls.setItem(k, JSON.stringify(d));
+    }
+  }
   async function restoreExcluded(adapter, sessionId) {
     return withIO(async () => {
       const sets = await adapter.all('sets');
       const mine = sets.filter(s => s.sessionId === sessionId);
       const ops = [];
+      const touched = []; /* sets con reps recuperadas: summary y perfil a sincronizar */
       let n = 0;
       for (const s of mine) {
         const reps = await adapter.where('reps', 'setId', s.id);
-        for (const r of reps) if (r.included === false) { r.included = true; ops.push({ put: 'reps', obj: r }); n++; }
+        let hit = 0;
+        for (const r of reps) if (r.included === false) { r.included = true; ops.push({ store: 'reps', obj: r }); hit++; }
+        if (!hit) continue;
+        n += hit;
+        /* Summary del set recalculado desde las reps YA reincorporadas: va en
+           la misma tx que las reps para que nunca queden desincronizados. */
+        const sum = summarizeSet(s, reps);
+        ops.push({ store: 'sets', obj: Object.assign({}, s, {
+          bestMeanMs: sum.bestMeanMs, n: sum.includedReps, lossPct: sum.finalLossPct
+        }) });
+        touched.push({ id: s.id, sum });
       }
       if (ops.length && adapter.tx) await adapter.tx(ops);
-      else for (const o of ops) await adapter.put('reps', o.obj);
+      else for (const o of ops) await adapter.put(o.store, o.obj);
+      /* Destino fuera del store: el perfil vinculado por revId. */
+      for (const t of touched) syncProfileEntry(t.id, t.sum);
       return { ok: true, restored: n };
     });
   }
@@ -542,9 +581,82 @@
     return sessions.slice().sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
   }
 
+  /* --- regresión: contrato del adaptador + ambos destinos (QA 4955898921) --
+     Corre bajo Node sin navegador (`node sessions.js`). El adaptador de
+     prueba EXIGE el contrato de producción: idb.js lee cada op como
+     o.store || o.del, así que una op sin ninguno de los dos lanza (el bug
+     original armaba {put:'reps'} y el adaptador veía store undefined).
+     Además verifica los DOS destinos de restoreExcluded: el summary del set
+     afectado y la entrada del perfil vinculado por revId. */
+  async function regressionRestoreContract() {
+    const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+    const data = { sessions: [], blocks: [], sets: [], reps: [] };
+    const adapter = {
+      async put(store, obj) {
+        const a = data[store]; const i = a.findIndex(x => x.id === obj.id);
+        if (i >= 0) a[i] = obj; else a.push(obj); return obj;
+      },
+      async all(store) { return data[store].slice(); },
+      async where(store, idx, val) { return data[store].filter(x => x[idx] === val); },
+      async tx(ops) {
+        for (const o of ops) {
+          const store = o.store || o.del; /* la misma lectura que hace idb.js */
+          if (!store) throw new Error('op sin store ni del: ' + JSON.stringify(o));
+          if (o.obj != null) await this.put(store, o.obj);
+        }
+        return true;
+      }
+    };
+    /* localStorage de prueba: el perfil vive fuera del store. */
+    const m = new Map();
+    const ls = {
+      get length() { return m.size; },
+      key: i => [...m.keys()][i] ?? null,
+      getItem: k => m.has(k) ? m.get(k) : null,
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: k => m.delete(k)
+    };
+    const prevLS = globalThis.localStorage;
+    globalThis.localStorage = ls;
+    try {
+      const sess = { id: 'ses-r', status: 'active' };
+      data.sessions.push(sess);
+      const set = { id: 'set-r', sessionId: sess.id, blockId: null, loadKg: 190 };
+      data.sets.push(set);
+      /* Double en pausa: una rep a 0.50 incluida y otra a 0.40 excluida. */
+      data.reps.push({ id: 'set-r-rep-1', setId: set.id, seq: 1, included: true, meanMs: 0.5, peakMs: 0.6 });
+      data.reps.push({ id: 'set-r-rep-2', setId: set.id, seq: 2, included: false, meanMs: 0.4, peakMs: 0.5 });
+      /* Perfil vinculado por revId con el summary stale de la rep excluida. */
+      ls.setItem('barra.2.Sentadilla', JSON.stringify({
+        entries: [{ revId: set.id, kg: 190, best: 0.4, n: 1, loss: null, date: 'x' }]
+      }));
+      const res = await restoreExcluded(adapter, sess.id);
+      ok(res.ok && res.restored === 1, 'no recuperó la rep excluida: ' + JSON.stringify(res));
+      /* Destino 1: reps y summary del set quedan sincronizados. */
+      const reps = await adapter.where('reps', 'setId', set.id);
+      ok(reps.every(r => r.included !== false), 'quedó una rep excluida tras recuperar');
+      const set2 = data.sets.find(s => s.id === set.id);
+      ok(set2.bestMeanMs === 0.5 && set2.n === 2, 'summary del set desincronizado: ' + JSON.stringify(set2));
+      /* Destino 2: el perfil vinculado deja de mostrar la rep a 0.40. */
+      const prof = JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0];
+      ok(prof.best === 0.5 && prof.n === 2, 'perfil vinculado desincronizado: ' + JSON.stringify(prof));
+    } finally {
+      if (prevLS === undefined) delete globalThis.localStorage; else globalThis.localStorage = prevLS;
+    }
+  }
+
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
     summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, initSessions, createStore, saveReviewedSet,
-    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory, restoreExcluded
+    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory, restoreExcluded,
+    regressionRestoreContract
   };
 })(typeof self !== 'undefined' ? self : this);
+
+/* Auto-ejecución de la regresión sólo bajo Node ejecutado directo (en el
+   navegador y en el vm de test-sessions.cjs no hay require.main). */
+if (typeof module !== 'undefined' && typeof require !== 'undefined' && require.main === module) {
+  module.exports.BARRA_SESSIONS.regressionRestoreContract()
+    .then(() => console.log('ok - regresión: contrato del adaptador y ambos destinos (set summary + perfil)'))
+    .catch(e => { console.error('not ok - regresión restoreExcluded\n  ' + (e && e.message)); process.exitCode = 1; });
+}
