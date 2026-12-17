@@ -448,6 +448,25 @@
     return { ok: true, set };
   }
 
+  /* Reincorpora las reps excluidas de todos los sets de una sesión: marca
+     included=true en las reps con included=false. Devuelve cuántas se
+     recuperaron. Útil para el botón del historial (issue #3). */
+  async function restoreExcluded(adapter, sessionId) {
+    return withIO(async () => {
+      const sets = await adapter.all('sets');
+      const mine = sets.filter(s => s.sessionId === sessionId);
+      const ops = [];
+      let n = 0;
+      for (const s of mine) {
+        const reps = await adapter.where('reps', 'setId', s.id);
+        for (const r of reps) if (r.included === false) { r.included = true; ops.push({ put: 'reps', obj: r }); n++; }
+      }
+      if (ops.length && adapter.tx) await adapter.tx(ops);
+      else for (const o of ops) await adapter.put('reps', o.obj);
+      return { ok: true, restored: n };
+    });
+  }
+
   /* Borra un set y sus reps en cascada: DEPENDIENTES PRIMERO (reps vía índice
      reps.setId), luego el set, todo en UNA tx. Devuelve cuántas reps se quitaron. */
   async function deleteSet(adapter, setId) {
@@ -526,6 +545,6 @@
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
     summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, initSessions, createStore, saveReviewedSet,
-    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory
+    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory, restoreExcluded
   };
 })(typeof self !== 'undefined' ? self : this);

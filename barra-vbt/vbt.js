@@ -85,12 +85,42 @@ $('add').onclick=()=>{
 }
 let reviewSeq = 0;
 let saveBusy=false, lastSnap=null, pendingQueue=[];
+/* Registro durable de la operación pendiente: su identidad (revId) y sus
+   destinos capturados (perfil, sesión, bloque, lift, vista) se persisten
+   ANTES de escribir, así un reinicio puede recuperarla o revertirla en vez de
+   duplicar la contribución. Vive fuera del namespace barra.2.* para no
+   confundirse con un perfil al barrer localStorage. */
+const PENDING_KEY='barra.pending.op'
+function persistPendingOp(snap){
+ try{localStorage.setItem(PENDING_KEY,JSON.stringify(snap))}catch{}
+}
+function readPendingOp(){
+ try{return JSON.parse(localStorage.getItem(PENDING_KEY))||null}catch{return null}
+}
+function clearPendingOp(){try{localStorage.removeItem(PENDING_KEY)}catch{}}
 /* Contribución de perfil vinculada durablemente a la revisión por revId: se
-   agrega exactamente UNA vez. save() deshace el append si persist falla, así
-   un reintento la re-agrega sin duplicar (un revId ya presente se saltea). */
+   agrega exactamente UNA vez y EN EL PERFIL CAPTURADO (snap.profileKey), no
+   en el seleccionada actualmente: un reintento no puede contaminar el perfil
+   de otro lift. Un revId ya presente se saltea (idempotente entre reintentos). */
 function ensureProfileContribution(snap){
- if(entries.some(x=>x.revId===snap.id))return true
- return save({kg:snap.loadKg,best:snap.bestMeanMs,n:snap.n,loss:snap.lossPct,rpe:snap.rpe,revId:snap.id})
+ const pk=snap.profileKey||key()
+ let d
+ try{d=JSON.parse(localStorage.getItem(pk))||{}}catch{d={}}
+ if(!Array.isArray(d.entries))d.entries=[]
+ if(d.entries.some(x=>x.revId===snap.id))return true
+ d.entries.push({kg:snap.loadKg,best:snap.bestMeanMs,n:snap.n,loss:snap.lossPct,rpe:snap.rpe,revId:snap.id,date:new Date().toLocaleDateString('es-AR')})
+ try{localStorage.setItem(pk,JSON.stringify(d))}catch{return false}
+ if(pk===key()){entries=d.entries;profile()}
+ return true
+}
+/* Revierte la contribución de perfil de una revisión no commiteada, en todos
+   los perfiles barra.2.*: lo usa la recuperación de arranque. */
+function revertProfileContribution(revId){
+ eachProfile(d=>{
+  const n=d.entries.length
+  d.entries=d.entries.filter(e=>e.revId!==revId)
+  return d.entries.length!==n
+ })
 }
 $('saveSet').onclick=async()=>{
  let m=metrics(reps,configValues())
@@ -106,16 +136,18 @@ $('saveSet').onclick=async()=>{
     resuelve por lift en cada guardado (ver persistReviewedSet). */
  const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
  const marked=all.map((r,i)=>Object.assign(rep(r),{seq:i+1,included:reps.includes(r)}))
- /* Reintento de la revisión pendiente sólo si el análisis sigue siendo el
-    mismo: misma serie congelada, misma identidad estable y mismo destino
-    capturado (sin duplicar la contribución de perfil). */
- if(lastSnap&&lastSnap.pending&&JSON.stringify(lastSnap.all)===JSON.stringify(marked))return retryLastSet(lastSnap)
+ /* Reintento de la revisión pendiente sólo si es LA MISMA revisión: misma
+    identidad estable y misma clave lift/vista capturada. Comparar sólo las
+    reps serializadas confundiría reviews distintas de otros lifts con reps
+    idénticas; un análisis nuevo se guarda independently. */
+ if(lastSnap&&lastSnap.pending&&lastSnap.lift===lift&&lastSnap.view===viewName()&&JSON.stringify(lastSnap.all)===JSON.stringify(marked))return retryLastSet(lastSnap)
  const snap={
   id:'rev-'+Date.now()+'-'+(++reviewSeq),
   view:viewName(),
   loadKg:m.kg, rpe:m.rpe,
   bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
-  lift, variation:(activeSession&&activeSession.variation)||null,
+  lift, variation:($('variation')&&$('variation').value)||(activeSession&&activeSession.variation)||null,
+  profileKey:key(), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
   algorithmVersion:(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
@@ -129,6 +161,10 @@ $('saveSet').onclick=async()=>{
  };
  lastSnap=snap
  saveBusy=true
+ /* La operación pendiente se persiste con su identidad y destinos capturados
+    ANTES de cualquier escritura: si el proceso muere a mitad, el arranque la
+    encuentra y la recupera o la revierte (nunca queda media contribución). */
+ persistPendingOp(snap)
  try{
   /* Contribución de perfil exactamente UNA vez por revisión. Si persist
      falla se deshace el append y la revisión queda pendiente: no se marca
@@ -137,9 +173,10 @@ $('saveSet').onclick=async()=>{
   await persistReviewedSet(snap)
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x!==snap)
+  clearPendingOp()
   /* saved se marca SOLO tras el commit de la transacción de sesión. */
   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-  $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+  $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
  }catch(e){
   snap.pending=true /* revisión pendiente recuperable: el botón reintenta */
   if(!pendingQueue.includes(snap))pendingQueue.push(snap)
@@ -152,6 +189,9 @@ async function retryLastSet(snap){
  if(saveBusy)return false
  if(!snap||!snap.pending)return false
  saveBusy=true
+ /* Re-persistimos la operación con su identidad y destinos capturados: el
+    reintento es recuperable incluso si el proceso muere de nuevo a mitad. */
+ persistPendingOp(snap)
  try{
   /* El reintento re-verifica la contribución de perfil: si el primer intento
      falló antes de persistirla (y quedó deshecha), acá se re-agrega; si ya
@@ -160,15 +200,21 @@ async function retryLastSet(snap){
   await persistReviewedSet(snap)
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x!==snap)
+  clearPendingOp()
   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-  $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+  $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
   return true
  }catch(e){
   $('saved').textContent='La serie sigue pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
   return false
  }finally{saveBusy=false}
 }
-window.BARRA_RETRY_LAST_SET=()=>{const p=pendingQueue[0];return p?retryLastSet(p):Promise.resolve(false)}
+/* El retry expone la operación pendiente durable: tras un reinicio la cola en
+   memoria está vacía, así que se recupera del registro persistido. */
+window.BARRA_RETRY_LAST_SET=()=>{
+ const p=pendingQueue[0]||readPendingOp()
+ return p?retryLastSet(p):Promise.resolve(false)
+}
 /* Persiste la serie revisada en el store de sesiones. El id es estable por
    revisión: los reintentos (mismo id) sobreescriben en vez de duplicar; se
    reintenta hasta 3 veces antes de fallar. El destino de SESIÓN se capturó en
@@ -301,7 +347,12 @@ async function renderHistory(adapter){
   let li=document.createElement('li')
   li.textContent=s.id+' · '+(s.lift||'—')+' · '+(s.status||'')+' · '+(s.startedAt||'')+
    ' · Volumen '+fmt(m.volume)+' kg · '+m.n+' reps · '+m.sets.length+' sets'
-  for(const [act,label] of [['resume','Reanudar'],['reopen','Reabrir'],['edit','Editar'],['delete','Borrar'],['compare','Comparar']]){
+  /* Resume sólo para un registro active; uno finished exige la acción
+     explícita Reopen (transaccional), nunca se anuncia como reanudado. */
+  const acts=s.status==='active'
+   ?[['resume','Reanudar'],['restoreExcluded','Recuperar excluidas'],['edit','Editar'],['delete','Borrar'],['compare','Comparar']]
+   :[['reopen','Reabrir'],['restoreExcluded','Recuperar excluidas'],['edit','Editar'],['delete','Borrar'],['compare','Comparar']]
+  for(const [act,label] of acts){
    let b=document.createElement('button');b.textContent=label;b.dataset.act=act;b.dataset.id=s.id
    li.append(b)
   }
@@ -373,6 +424,13 @@ if(_sh)_sh.onclick=async e=>{
   const s=hist.find(x=>x.id===id)
   if(!s)return
   if(act==='resume'){
+   /* Resume sólo para un registro active: verificar el estado de ciclo de
+      vida ANTES de commitear datos vinculados. Una sesión finished no se
+      anuncia reanudada; exige la acción explícita Reopen (transaccional). */
+   if(s.status!=='active'){
+    $('sessionStatus').textContent='La sesión '+s.id+' está '+s.status+': usá Reabrir para reabrirla'
+    return
+   }
    activeSession=s
    const m=await sessionMetrics(adapter,s)
    activeSession.blockId=m.blocks.length?m.blocks[0].id:null
@@ -416,6 +474,11 @@ if(_sh)_sh.onclick=async e=>{
    if(reconcileProfileDelete(setIds))loadProfile()
    if(activeSession&&activeSession.id===s.id)activeSession=null
    $('sessionStatus').textContent='Sesión '+s.id+' borrada'
+  }else if(act==='restoreExcluded'){
+   /* Recupera las reps excluidas de todos los sets de la sesión (issue #3). */
+   const res=await BARRA_SESSIONS.restoreExcluded(adapter,s.id)
+   if(!res||res.ok===false)throw new Error((res&&res.error)||'recuperación rechazada')
+   $('sessionStatus').textContent='Sesión '+s.id+': '+res.restored+' reps excluidas reincorporadas'
   }else if(act==='compare'){
    const other=prompt('ID de la sesión con la que comparar '+s.id)
    if(!other)return
@@ -497,6 +560,18 @@ async function bootSessions(){
   const m=await sessionMetrics(adapter,act)
   activeSession.blockId=m.blocks.length?m.blocks[0].id:null
   if($('sessionStatus'))$('sessionStatus').textContent='Sesión activa '+act.id+' (restaurada)'
+ }
+ /* Recuperá o revertí la operación pendiente durable: si el set ya commiteó
+    en la sesión, limpiá el registro y conservá la contribución; si la tx de
+    sesión abortó, deshacé la contribución de perfil de esa revisión pero
+    CONSERVÁ el registro para que el retry la recupere (fuente de verdad
+    única y transaccional: nunca quedan dos revIds para un set). */
+ const pend=readPendingOp()
+ if(pend){
+  let committed=false
+  try{committed=!!(await adapter.get('sets',pend.id))}catch{}
+  if(committed)clearPendingOp()
+  else revertProfileContribution(pend.id)
  }
 }
 bootSessions().catch(()=>{})

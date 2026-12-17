@@ -193,6 +193,16 @@
       .concat(blocks.map(x => ({ store: 'blocks', obj: x })))
       .concat(sets.map(x => ({ store: 'sets', obj: x })))
       .concat(reps.map(x => ({ store: 'reps', obj: x })));
+    /* Marcador de commit en LA MISMA tx que las entidades restauradas: si la
+       tx commitea, el marcador quedó durable junto con los datos; si falla,
+       no existe y el arranque revierte los perfiles. Antes se escribía en UNA
+       tx separada y una muerte entre ambas escrituras dejaba el journal sin
+       marcador: el arranque reversaba perfiles ya restaurados (QA 6383214283).
+       setId null -> no ensucia exportaciones (exportAll filtra por setId) ni
+       índices; viaja DESPUÉS de validar, así que validateSessions no lo ve. */
+    if (opts.marker) {
+      ops.push({ store: 'reps', obj: { id: opts.marker.id, setId: null, seq: 0, commit: true, at: opts.marker.at } });
+    }
     /* Respaldo válido pero vacío (sin sesiones): no-op exitoso. Una tx de
        lectura/escritura con lista de stores vacía es inválida en IndexedDB. */
     if (!ops.length) return { ok: true, sessions: 0, blocks: 0, sets: 0, reps: 0 };
