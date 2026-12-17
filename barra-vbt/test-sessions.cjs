@@ -26,7 +26,7 @@ function load() {
 const S = load();
 
 function memAdapter() {
-  const data = { sessions: [], blocks: [], sets: [], reps: [] };
+  const data = { sessions: [], blocks: [], sets: [], reps: [], tomb: [] };
   return {
     async put(store, obj) { const a = data[store]; const i = a.findIndex(x => x.id === obj.id); if (i >= 0) a[i] = obj; else a.push(obj); return obj; },
     async putMany(store, objs) { for (const o of objs) await this.put(store, o); return objs; },

@@ -5,7 +5,7 @@
   'use strict';
 
   const DB_NAME = 'barra-vbt';
-  const STORES = ['sessions', 'blocks', 'sets', 'reps'];
+  const STORES = ['sessions', 'blocks', 'sets', 'reps', 'tomb'];
 
   function open() {
     return new Promise((resolve, reject) => {

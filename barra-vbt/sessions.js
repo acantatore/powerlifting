@@ -11,7 +11,7 @@
 (function (g) {
   'use strict';
 
-  const SCHEMA_VERSION = 1;
+  const SCHEMA_VERSION = 2;
 
   let seq = 0;
   const newId = p => (p || 'id') + '-' + Date.now().toString(36) + '-' + (seq++).toString(36) + '-' + Math.random().toString(36).slice(2, 6);
@@ -592,6 +592,9 @@
         .concat(sets.map(s => ({ del: 'sets', id: s.id })))
         .concat(blocks.map(b => ({ del: 'blocks', id: b.id })))
         .concat([{ del: 'sessions', id: sessionId }]);
+      /* Marca de borrado DURABLE dentro de la MISMA tx: si localStorage falla
+         (cuota) o el proceso se corta, el registro sobrevive en IndexedDB. */
+      ops.push({ store: 'tomb', obj: { id: 'del-' + sessionId, setIds: sets.map(s => s.id), at: Date.now() } });
       await commitOps(adapter, api, ops, inTx);
       /* IDs de los sets borrados, para que la UI los registre como borrado
          durable y la reconciliación los quite del perfil (no sólo por ausencia). */

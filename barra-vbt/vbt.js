@@ -475,37 +475,41 @@ function reconcileProfileDelete(setIds){
 async function reconcileProfileFromStore(adapter){
  const sets=await adapter.all('sets')
  const byId=new Map(sets.map(s=>[s.id,s]))
- /* Registro durable de sets borrados de verdad: sólo se quita del perfil una
-   entrada cuyo revId está ACÁ. Una entrada sin set y sin borrado registrado es
-   standalone/ambigua y se conserva (no se borra sólo por tener revId). */
- let deleted=new Set()
- try{deleted=new Set(JSON.parse(localStorage.getItem('barra.recon.deleted')||'[]'))}catch(_){}
+ /* Tombstones DURABLES en IndexedDB (mismo store que los datos): sólo se quita
+   del perfil una entrada cuyo revId está marcado COMO BORRADO y cuyo set YA no
+   existe. Un set restaurado (vino de un respaldo) manda sobre la marca vieja. */
+ const tomb=await adapter.all('tomb')
+ const deleted=new Set()
+ for(const t of tomb)for(const id of (t.setIds||[]))deleted.add(id)
  const S=self.BARRA_SESSIONS
  let changed=false
- /* Recolecta TODAS las entradas vinculadas de TODAS las claves de perfil (no só
-   la activa) para reconciliarlas en un loop async. */
- const linked=[]
- eachProfile((d,k)=>{
+ /* Recorre CADA clave barra.2.* con su documento propio y lo reescribe sólo si
+   cambió (incluye cambios sólo de kg/RPE), preservando settings y filas sin
+   revId. eachProfile parsea un doc por clave; aquí se conserva la asociación. */
+ const keys=[]
+ for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('barra.2.'))keys.push(k)}
+ for(const k of keys){
+  let d
+  try{d=JSON.parse(localStorage.getItem(k))}catch(_){continue}
+  if(!d||!Array.isArray(d.entries))continue
   const n=d.entries.length
-  d.entries=d.entries.filter(e=>!e.revId||!deleted.has(e.revId))
-  if(d.entries.length!==n){changed=true;if(k===key())entries=d.entries}
-  for(const e of d.entries)if(e.revId)linked.push(e)
-  return d.entries.length!==n
- })
- /* Re-sincroniza kg/RPE/best/n/loss de cada entrada VINCULADA (tiene set) desde
-   el set commiteado y sus reps, en CADA clave de perfil. */
- for(const e of linked){
-  const s=byId.get(e.revId)
-  if(!s)continue /* standalone: se conserva intacta */
-  const reps=await adapter.where('reps','setId',s.id)
-  const sum=S.summarizeSet(s,reps)
-  if(e.kg!==s.loadKg)e.kg=s.loadKg
-  if(e.rpe!=null&&s.rpe!=null&&e.rpe!==s.rpe)e.rpe=s.rpe
-  if(e.best!==sum.bestMeanMs||e.n!==sum.includedReps||e.loss!==sum.finalLossPct){
-   e.best=sum.bestMeanMs;e.n=sum.includedReps;e.loss=sum.finalLossPct;changed=true
+  d.entries=d.entries.filter(e=>!e.revId||!(deleted.has(e.revId)&&!byId.has(e.revId)))
+  let docChanged=d.entries.length!==n
+  for(const e of d.entries){
+   if(!e.revId)continue
+   const s=byId.get(e.revId)
+   if(!s)continue /* standalone: se conserva intacta */
+   const reps=await adapter.where('reps','setId',s.id)
+   const sum=S.summarizeSet(s,reps)
+   if(e.kg!==s.loadKg){e.kg=s.loadKg;docChanged=true}
+   if(e.rpe!=null&&s.rpe!=null&&e.rpe!==s.rpe){e.rpe=s.rpe;docChanged=true}
+   if(e.best!==sum.bestMeanMs||e.n!==sum.includedReps||e.loss!==sum.finalLossPct){
+    e.best=sum.bestMeanMs;e.n=sum.includedReps;e.loss=sum.finalLossPct;docChanged=true
+   }
   }
+  if(docChanged){localStorage.setItem(k,JSON.stringify(d));changed=true;if(k===key())entries=d.entries}
  }
- if(changed){persist();loadProfile()} /* recarga y renderiza el perfil activo */
+ if(changed)loadProfile() /* recarga y renderiza el perfil activo tras escribir */
  return changed
 }
 /* Registra ids de sets borrados de verdad para la reconciliación durable. */
