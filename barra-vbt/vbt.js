@@ -84,6 +84,8 @@ $('add').onclick=()=>{
  $('notice').textContent='';save({kg:num('mass'),best:num('speed')});$('mass').value=$('speed').value=''
 }
 let reviewSeq = 0;
+/* Hash corto y estable (djb2) para la identidad determinista de revisión. */
+function hashStr(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36)}
 let saveBusy=false, lastSnap=null, pendingQueue=[];
 /* Registro durable de la operación pendiente: su identidad (revId) y sus
    destinos capturados (perfil, sesión, bloque, lift, vista) se persisten
@@ -168,7 +170,12 @@ $('saveSet').onclick=async()=>{
     idénticas; un análisis nuevo se guarda independently. */
  if(lastSnap&&lastSnap.pending&&lastSnap.lift===lift&&lastSnap.view===viewName()&&JSON.stringify(lastSnap.all)===JSON.stringify(marked))return retryLastSet(lastSnap)
  const snap={
-  id:'rev-'+Date.now()+'-'+(++reviewSeq),
+  /* Identidad EXPLÍCITA y determinista de revisión: lift+variación+carga+hash
+     de las reps. La MISMA revisión (mismos campos) reusa el id (reintento
+     sobrescribe); dos ejercicios distintos nunca lo comparten, así un box
+     squat 165 no se guarda como sentadilla 190. Este id es a la vez revId del
+     perfil, clave del journal pendiente e id del set, así todo queda alineado. */
+  id:'rev-'+lift+'-'+(($('variation')&&$('variation').value)||(activeSession&&activeSession.variation)||'')+'-'+m.kg+'-'+hashStr(JSON.stringify(marked)),
   view:viewName(),
   loadKg:m.kg, rpe:m.rpe,
   bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
