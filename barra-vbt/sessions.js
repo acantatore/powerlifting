@@ -593,7 +593,9 @@
         .concat(blocks.map(b => ({ del: 'blocks', id: b.id })))
         .concat([{ del: 'sessions', id: sessionId }]);
       await commitOps(adapter, api, ops, inTx);
-      return { ok: true, removed: { reps: reps.length, sets: sets.length, blocks: blocks.length } };
+      /* IDs de los sets borrados, para que la UI los registre como borrado
+         durable y la reconciliación los quite del perfil (no sólo por ausencia). */
+      return { ok: true, setIds: sets.map(s => s.id), removed: { reps: reps.length, sets: sets.length, blocks: blocks.length } };
     });
   }
 

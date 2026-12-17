@@ -475,28 +475,48 @@ function reconcileProfileDelete(setIds){
 async function reconcileProfileFromStore(adapter){
  const sets=await adapter.all('sets')
  const byId=new Map(sets.map(s=>[s.id,s]))
+ /* Registro durable de sets borrados de verdad: sólo se quita del perfil una
+   entrada cuyo revId está ACÁ. Una entrada sin set y sin borrado registrado es
+   standalone/ambigua y se conserva (no se borra sólo por tener revId). */
+ let deleted=new Set()
+ try{deleted=new Set(JSON.parse(localStorage.getItem('barra.recon.deleted')||'[]'))}catch(_){}
  const S=self.BARRA_SESSIONS
  let changed=false
- /* Primero: quitar entradas cuyo set ya no existe (borrado fantasma). */
+ /* Recolecta TODAS las entradas vinculadas de TODAS las claves de perfil (no só
+   la activa) para reconciliarlas en un loop async. */
+ const linked=[]
  eachProfile((d,k)=>{
   const n=d.entries.length
-  d.entries=d.entries.filter(e=>!e.revId||byId.has(e.revId))
+  d.entries=d.entries.filter(e=>!e.revId||!deleted.has(e.revId))
   if(d.entries.length!==n){changed=true;if(k===key())entries=d.entries}
+  for(const e of d.entries)if(e.revId)linked.push(e)
   return d.entries.length!==n
  })
- /* Segundo: re-sincronizar best/n/loss de cada entrada vinculado desde sus reps. */
- for(const e of entries){
-  if(!e.revId)continue
+ /* Re-sincroniza kg/RPE/best/n/loss de cada entrada VINCULADA (tiene set) desde
+   el set commiteado y sus reps, en CADA clave de perfil. */
+ for(const e of linked){
   const s=byId.get(e.revId)
-  if(!s)continue
+  if(!s)continue /* standalone: se conserva intacta */
   const reps=await adapter.where('reps','setId',s.id)
   const sum=S.summarizeSet(s,reps)
+  if(e.kg!==s.loadKg)e.kg=s.loadKg
+  if(e.rpe!=null&&s.rpe!=null&&e.rpe!==s.rpe)e.rpe=s.rpe
   if(e.best!==sum.bestMeanMs||e.n!==sum.includedReps||e.loss!==sum.finalLossPct){
    e.best=sum.bestMeanMs;e.n=sum.includedReps;e.loss=sum.finalLossPct;changed=true
   }
  }
- if(changed)persist()
+ if(changed){persist();loadProfile()} /* recarga y renderiza el perfil activo */
  return changed
+}
+/* Registra ids de sets borrados de verdad para la reconciliación durable. */
+function reconAddDeleted(ids){
+ if(!ids||!ids.length)return
+ try{
+  let a=[];try{a=JSON.parse(localStorage.getItem('barra.recon.deleted')||'[]')}catch(_){}
+  const s=new Set(a);let hit=false
+  for(const id of ids)if(!s.has(id)){s.add(id);hit=true}
+  if(hit)localStorage.setItem('barra.recon.deleted',JSON.stringify([...s]))
+ }catch(_){}
 }
 /* Delegación de eventos del historial: resume/reopen/edit/delete/compare. */
 const _sh=$('sessionHistory');
@@ -555,7 +575,10 @@ if(_sh)_sh.onclick=async e=>{
    /* Captura los sets ANTES del borrado para reconciliar el perfil después. */
    const m=await sessionMetrics(adapter,s)
    const setIds=m.sets.map(x=>x.id)
-   await BARRA_SESSIONS.deleteSession(adapter,s.id)
+   const res=await BARRA_SESSIONS.deleteSession(adapter,s.id)
+   /* Registro durable de los ids borrados (los que devolvió la tx y los
+      capturados) para que la reconciliación los quite del perfil en cada arranque. */
+   reconAddDeleted((res&&res.setIds)||setIds)
    /* Reconcilia el perfil: quita las contribuciones de los sets borrados. */
    if(reconcileProfileDelete(setIds))loadProfile()
    if(activeSession&&activeSession.id===s.id)activeSession=null
