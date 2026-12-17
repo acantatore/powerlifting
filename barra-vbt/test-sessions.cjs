@@ -702,6 +702,45 @@ function buildDoc(spec) {
     assert.equal(set.sessionId, A.id, 'el set no fue a la sesión reabierta');
   });
 
+  await test('summarizeSet: pérdida final ordena por seq numérico, no por índice', () => {
+    /* Rep 10 a 0.25 y reps 1–9 a 0.50, pero en orden de índice la 10 va primera:
+       sin orden por seq la pérdida salía 0%; con orden debe ser 50%. */
+    const reps = [{ seq: 10, meanMs: 0.25, included: true }]
+      .concat(Array.from({ length: 9 }, (_, i) => ({ seq: i + 1, meanMs: 0.5, included: true })));
+    const sum = S.summarizeSet({ loadKg: 100 }, reps);
+    assert.equal(sum.bestMeanMs, 0.5, 'mejor mal');
+    assert.ok(Math.abs(sum.finalLossPct - 50) < 1e-9, 'pérdida final mal ordenada: ' + sum.finalLossPct);
+  });
+
+  await test('restoreExcluded: sincroniza perfil aunque no haya reps que reincorporar', async () => {
+    /* Sandbox propio con un localStorage controlable: syncProfileEntry lee el
+       localStorage del contexto de sessions.js, no el global de Node. */
+    const m = new Map();
+    const ls = {
+      get length() { return m.size; },
+      key: i => [...m.keys()][i] ?? null,
+      getItem: k => m.has(k) ? m.get(k) : null,
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: k => m.delete(k)
+    };
+    ls.setItem('barra.2.Sentadilla', JSON.stringify({ entries: [{ revId: 'set1', kg: 100, best: 0.4, n: 1, loss: null }] }));
+    const sb = { console, Promise, URL, JSON, Date, Math, Object, Set, localStorage: ls };
+    vm.createContext(sb);
+    vm.runInContext(read('sessions.js'), sb);
+    const SS = sb.BARRA_SESSIONS;
+    const adapter = memAdapter();
+    await adapter.put('sessions', { id: 's1', status: 'active' });
+    await adapter.put('sets', { id: 'set1', sessionId: 's1', blockId: null, loadKg: 100 });
+    await adapter.put('reps', { id: 'r1', setId: 'set1', seq: 1, meanMs: 0.5, included: true });
+    const res = await SS.restoreExcluded(adapter, 's1');
+    assert.equal(res.ok, true);
+    assert.equal(res.restored, 0, 'no debía reincorporar nada');
+    /* Aun con 0 reps recuperadas, el perfil se sincroniza al summary real. */
+    const prof = JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0];
+    assert.equal(prof.best, 0.5, 'perfil quedó stale tras restore sin flips');
+    assert.equal(prof.n, 1);
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();

@@ -342,7 +342,7 @@ if(_ns)_ns.onclick=async()=>{
   }
   const {session,block}=await BARRA_SESSIONS.createSession(adapter,{lift})
   activeSession=session
-  activeSession.blockId=block.id /* el bloque inicial queda ligado a la sesión */
+  activeSession.blockId=block?block.id:null /* el bloque inicial (si lo hay) queda ligado */
   $('sessionStatus').textContent='Sesión activa '+session.id
  }catch(e){
   $('sessionStatus').textContent='No se pudo crear la sesión: '+(e&&e.message||'error')
@@ -516,6 +516,9 @@ if(_sh)_sh.onclick=async e=>{
    /* Recupera las reps excluidas de todos los sets de la sesión (issue #3). */
    const res=await BARRA_SESSIONS.restoreExcluded(adapter,s.id)
    if(!res||res.ok===false)throw new Error((res&&res.error)||'recuperación rechazada')
+   /* Refrescá el perfil en memoria ANTES de aceptar ediciones: sin esto, el
+      próximo refresh() re-escribe la fila vieja y revierte la recuperación. */
+   loadProfile()
    $('sessionStatus').textContent='Sesión '+s.id+': '+res.restored+' reps excluidas reincorporadas'
   }else if(act==='compare'){
    const other=prompt('ID de la sesión con la que comparar '+s.id)

@@ -51,8 +51,11 @@
        como en el analizador; no se fía del lossPct precomputado de una rep fuera. */
     let finalLoss = null;
     if (inc.length) {
+      /* Orden por seq numérico: el orden del índice/insert no garantiza que la
+         rep 10 venga después de la 1; sin orden, la pérdida final sale mal. */
+      const ordered = inc.slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
       let bestSoFar = -Infinity;
-      for (const r of inc) {
+      for (const r of ordered) {
         if (typeof r.meanMs !== 'number') continue;
         bestSoFar = Math.max(bestSoFar, r.meanMs);
         finalLoss = (1 - r.meanMs / bestSoFar) * 100;
@@ -475,32 +478,31 @@
     }
   }
   async function restoreExcluded(adapter, sessionId) {
-    return withIO(async () => {
-      const sets = await adapter.all('sets');
+    return withIO(() => withDataTx(adapter, async (api, inTx) => {
+      const sets = await api.all('sets');
       const mine = sets.filter(s => s.sessionId === sessionId);
       const ops = [];
-      const touched = []; /* sets con reps recuperadas: summary y perfil a sincronizar */
+      const touched = []; /* sets a sincronizar: summary y perfil, SIEMPRE */
       let n = 0;
       for (const s of mine) {
-        const reps = await adapter.where('reps', 'setId', s.id);
+        const reps = await api.where('reps', 'setId', s.id);
         let hit = 0;
         for (const r of reps) if (r.included === false) { r.included = true; ops.push({ store: 'reps', obj: r }); hit++; }
-        if (!hit) continue;
         n += hit;
-        /* Summary del set recalculado desde las reps YA reincorporadas: va en
-           la misma tx que las reps para que nunca queden desincronizados. */
+        /* Summary y perfil se sincronizan SIEMPRE, aunque no haya reps que
+           reincorporar: un reintento tras un fallo de escritura del perfil no
+           debe quedar stale sólo porque las flags ya estaban correctas. */
         const sum = summarizeSet(s, reps);
         ops.push({ store: 'sets', obj: Object.assign({}, s, {
           bestMeanMs: sum.bestMeanMs, n: sum.includedReps, lossPct: sum.finalLossPct
         }) });
         touched.push({ id: s.id, sum });
       }
-      if (ops.length && adapter.tx) await adapter.tx(ops);
-      else for (const o of ops) await adapter.put(o.store, o.obj);
+      await commitOps(adapter, api, ops, inTx);
       /* Destino fuera del store: el perfil vinculado por revId. */
       for (const t of touched) syncProfileEntry(t.id, t.sum);
       return { ok: true, restored: n };
-    });
+    }));
   }
 
   /* Borra un set y sus reps en cascada: DEPENDIENTES PRIMERO (reps vía índice
