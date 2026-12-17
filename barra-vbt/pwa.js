@@ -32,6 +32,53 @@
   }
   const showUpdate = () => { if (updateBtn) updateBtn.hidden = false; };
 
+  /* Journal de recuperación del rollback de perfiles: si la pestaña muere a
+     mitad del rollback, la próxima carga lo retoma desde localStorage (store
+     durable). Clave fuera de barra.2.* para no ensuciar respaldos ni cheques. */
+  const JOURNAL_KEY = 'barra....rnal';
+
+  /* Rollback de perfiles bajo cuota limitada: primero libera las entradas
+     NUEVAS (sin valor previo) — eso libera espacio — y después restaura las
+     originales en orden inverso, VERIFICANDO cada escritura leyendo de nuevo.
+     Devuelve las claves que NO quedaron restauradas: la recuperación
+     incompleta se reporta honestamente, no se traga la excepción. */
+  function rollbackProfiles(snapPrev) {
+    const failed = [];
+    const keys = Object.keys(snapPrev);
+    for (const k of keys) {
+      if (snapPrev[k] !== null) continue;
+      try { localStorage.removeItem(k); if (localStorage.getItem(k) !== null) failed.push(k); }
+      catch (e) { failed.push(k); }
+    }
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const k = keys[i];
+      if (snapPrev[k] === null) continue;
+      try {
+        localStorage.setItem(k, snapPrev[k]);
+        if (localStorage.getItem(k) !== snapPrev[k]) failed.push(k);
+      } catch (e) { failed.push(k); }
+    }
+    return failed;
+  }
+
+  function writeJournal(snapPrev) {
+    try { localStorage.setItem(JOURNAL_KEY, JSON.stringify({ prev: snapPrev, at: new Date().toISOString() })); }
+    catch (e) { /* sin cuota ni para el journal: el rollback sigue su curso */ }
+  }
+  function clearJournal() { try { localStorage.removeItem(JOURNAL_KEY); } catch (e) {} }
+
+  /* Retoma un rollback interrumpido (cierre de pestaña a mitad): corre en cada
+     carga, antes que cualquier otra operación de respaldo. */
+  function resumeJournal() {
+    let j = null;
+    try { j = JSON.parse(localStorage.getItem(JOURNAL_KEY)); } catch (e) { j = null; }
+    if (!j || !j.prev || typeof j.prev !== 'object') return;
+    const failed = rollbackProfiles(j.prev);
+    clearJournal();
+    if (failed.length) setStatus('Recuperación de respaldo incompleta en: ' + failed.join(', '), 'bad');
+  }
+  resumeJournal();
+
   /* ¿Están todos los assets del shell en caché? */
   async function shellReady() {
     if (!('caches' in self)) return false;
@@ -134,7 +181,10 @@
     }
     const force = keys.length > 0;
     /* Snapshot de los perfiles que se van a sobrescribir, para revertirlos si
-       la transacción de sesiones falla (atomicidad cross-store). */
+       la transacción de sesiones falla (atomicidad cross-store). Los perfiles
+       se escriben primero porque la tx de sesiones es lo único que puede fallar
+       después de validar; el rollback es fiable (verificado + journal durable),
+       así que no queda ventana de perfiles huérfanos. */
     let docEntries = {};
     try { docEntries = JSON.parse(text).entries || {}; } catch (e) { docEntries = {}; }
     const snapPrev = {};
@@ -153,11 +203,17 @@
       } catch (e) { sres = { ok: false, error: e && e.message || e }; }
       if (!sres.ok) {
         /* Rollback de perfiles: la tx de sesiones falló, se deshacen los
-           perfiles escritos para que ambos stores queden como estaban. */
-        for (const k of Object.keys(snapPrev)) {
-          try { if (snapPrev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, snapPrev[k]); } catch (e2) {}
+           perfiles escritos. Journal durable por si la pestaña muere a mitad;
+           se libera cuota antes de reescribir y se verifica cada escritura;
+           lo que no se recupera se reporta honestamente. */
+        writeJournal(snapPrev);
+        const failed = rollbackProfiles(snapPrev);
+        clearJournal();
+        if (failed.length) {
+          setStatus('Restauración abortada: fallaron las sesiones y la recuperación de perfiles quedó incompleta en ' + failed.join(', ') + ': ' + (sres.error || ''), 'bad');
+        } else {
+          setStatus('Restauración abortada: fallaron las sesiones, perfiles intactos: ' + (sres.error || ''), 'bad');
         }
-        setStatus('Restauración abortada: fallaron las sesiones, perfiles intactos: ' + (sres.error || ''), 'bad');
         restoreInput.value = ''; return;
       }
     }

@@ -93,13 +93,22 @@
     try {
       for (const k of keys) { localStorage.setItem(k, data.entries[k]); written.push(k); }
     } catch (e) {
-      /* deshacer en orden inverso: liberar espacio antes de reescribir las
-         claves anteriores, para no rebasar la cuota al revertir. */
+      /* Deshacer bajo cuota limitada: primero liberar las entradas NUEVAS
+         (sin valor previo), que es lo que libera espacio; después restaurar
+         las originales en orden inverso y VERIFICAR cada escritura leyendo
+         de nuevo. Lo que no se recupera se reporta honestamente en vez de
+         prometer un rollback total. */
+      const failed = [];
+      for (const k of written) {
+        if (prev[k] !== null) continue;
+        try { localStorage.removeItem(k); if (localStorage.getItem(k) !== null) failed.push(k); } catch (e2) { failed.push(k); }
+      }
       for (let i = written.length - 1; i >= 0; i--) {
         const k = written[i];
-        try { if (prev[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, prev[k]); } catch (e2) { /* mejor esfuerzo */ }
+        if (prev[k] === null) continue;
+        try { localStorage.setItem(k, prev[k]); if (localStorage.getItem(k) !== prev[k]) failed.push(k); } catch (e2) { failed.push(k); }
       }
-      return { ok: false, error: 'No se pudo escribir el respaldo' };
+      return { ok: false, error: 'No se pudo escribir el respaldo' + (failed.length ? '; recuperación incompleta en: ' + failed.join(', ') : '') };
     }
     return { ok: true, restored: keys.length };
   }
@@ -135,9 +144,13 @@
       for (const x of arr) { const cur = await store.get(name, x.id); if (cur) conflicts.push(name + ':' + x.id); }
     }
     if (conflicts.length) return { ok: false, conflict: true, keys: conflicts };
+    /* Dos sesiones activas DISTINTAS dentro del documento: inválido por sí
+       solo (la app permite una activa por workspace); se rechaza sin mirar
+       el store. */
+    const incomingActive = sessions.filter(x => x.status === 'active');
+    if (incomingActive.length > 1) return { ok: false, error: 'El respaldo trae más de una sesión activa' };
     /* Conflicto de sesión activa: el documento entrante trae una activa y el
        workspace ya tiene otra distinta -> quedarían dos activas al importar. */
-    const incomingActive = sessions.filter(x => x.status === 'active');
     if (incomingActive.length && store.all) {
       const existing = await store.all('sessions');
       const clash = existing.some(x => x.status === 'active' && !incomingActive.some(i => i.id === x.id));
@@ -152,10 +165,21 @@
     return v.ok ? { ok: true } : v;
   }
 
+  /* Serializa restauraciones concurrentes (p. ej. dos pestañas o doble click):
+     validación, cálculo de cierres y tx ocurren bajo un mismo lock, para que
+     dos restores no se pisen ni dejen dos activas (idem createSession). */
+  let _restoreChain = Promise.resolve();
+  async function restoreSessions(text, store, opts) {
+    const prev = _restoreChain;
+    let release;
+    _restoreChain = new Promise(res => { release = res; });
+    await prev;
+    try { return await _restoreSessions(text, store, opts); } finally { release(); }
+  }
   /* Restaura la sección de sesiones (v2) sobre un adaptador. Valida IDs únicos,
      campos requeridos y todas las referencias; detecta conflicto en CADA entidad;
      escribe todo en UNA transacción (atómico) y expone el fallo explícitamente. */
-  async function restoreSessions(text, store, opts) {
+  async function _restoreSessions(text, store, opts) {
     opts = opts || {};
     const v = await validateSessions(text, store);
     if (!v.ok && !v.conflict) return v; /* error de validación: no escribe */
@@ -172,17 +196,18 @@
     /* Respaldo válido pero vacío (sin sesiones): no-op exitoso. Una tx de
        lectura/escritura con lista de stores vacía es inválida en IndexedDB. */
     if (!ops.length) return { ok: true, sessions: 0, blocks: 0, sets: 0, reps: 0 };
-    /* Forzar: cerrar en la MISMA tx cualquier sesión activa existente que no
-       esté en el documento entrante, para no dejar dos activas. */
-    if (opts.force && store.all) {
-      const incomingActive = new Set(sessions.filter(x => x.status === 'active').map(x => x.id));
-      const existing = await store.all('sessions');
-      for (const es of existing) {
-        if (es.status === 'active' && !incomingActive.has(es.id)) {
-          ops.push({ store: 'sessions', obj: Object.assign({}, es, { status: 'finished', finishedAt: new Date().toISOString() }) });
-        }
-      }
-    }
+    const existing = store.all ? await store.all('sessions') : [];
+    /* Forzar: cerrar en la MISMA tx sólo las activas existentes que el
+       documento NO reemplace. Si la misma sesión viene en el doc (active o
+       finished), manda el put entrante: no se pisa su título/finish con datos
+       viejos ni con la hora actual. */
+    const incomingIds = new Set(sessions.map(x => x.id));
+    const closes = opts.force
+      ? existing
+          .filter(es => es.status === 'active' && !incomingIds.has(es.id))
+          .map(es => Object.assign({}, es, { status: 'finished', finishedAt: new Date().toISOString() }))
+      : [];
+    for (const c of closes) ops.push({ store: 'sessions', obj: c });
     /* Reemplazo de un set: borrar sus reps obsoletas (las existentes que no
        vienen en el respaldo) para que las métricas coincidan con el backup. */
     const incomingRepIds = new Set(reps.map(r => r.id));
@@ -190,6 +215,15 @@
       const old = await store.where('reps', 'setId', set.id);
       for (const o of old) if (!incomingRepIds.has(o.id)) ops.push({ del: 'reps', id: o.id });
     }
+    /* Validar el workspace RESULTANTE antes de aplicar: como máximo una sesión
+       activa. El documento manda sobre el registro existente; las activas en
+       conflicto genuino se cierran arriba. */
+    const result = new Map();
+    for (const es of existing) result.set(es.id, es);
+    for (const x of sessions) result.set(x.id, x);
+    for (const c of closes) result.set(c.id, c);
+    const actives = [...result.values()].filter(x => x.status === 'active');
+    if (actives.length > 1) return { ok: false, error: 'El workspace resultante tendría ' + actives.length + ' sesiones activas' };
     try {
       if (store.tx) await store.tx(ops);
       else for (const o of ops) await store.put(o.store, o.obj);

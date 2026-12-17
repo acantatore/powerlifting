@@ -134,6 +134,11 @@
       const bl = blockOf[s && s.blockId];
       if (bl && bl.sessionId) return bl.sessionId;
       if (s && s.sessionId) return s.sessionId;
+      /* Filas explícitamente NO asignadas (migración legacy: sin bloque ni
+         sesión): session_id VACÍO, sin inventar asignación ni caer en
+         doc.session.id. Se distinguen por legacyKey / analysisStatus. */
+      if (s && (s.legacyKey != null || s.analysisStatus === 'legacy')) return '';
+      /* Documento legacy de sesión única (doc.session): sólo acá se atribuye. */
       return (doc.session && doc.session.id) || '';
     };
     const head = ['session_id', 'block_id', 'set_id', 'rep_seq', 'lift', 'variation', 'view',
@@ -247,26 +252,37 @@
      duplicar; un fallo deja el store sin cambios parciales. */
   async function saveReviewedSet(store, sessionId, set, reps, idemKey) {
     const id = idemKey || set.id;
-    /* Validar el padre ANTES de escribir: la sesión (y el bloque, si lo hay)
-       deben existir. Una pestaña vieja o un reintento tras borrar la sesión no
-       deben dejar sets/reps huérfanos; se devuelve un fallo recuperable. */
-    if (store.get) {
-      const sess = await store.get('sessions', sessionId);
-      if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
-      if (set.blockId != null) {
-        const blk = await store.get('blocks', set.blockId);
-        if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
+    /* Validación del padre + escritura bajo UNA tx readwrite serializada (lock
+       por adaptador): la sesión debe existir y estar en un estado de ciclo de
+       vida permisible (active o reabierta), y el bloque (si lo hay) debe
+       existir Y pertenecer a ESTA sesión. Una pestaña vieja, un reintento tras
+       borrar la sesión o un block de otra sesión no deben dejar huérfanos ni
+       editar una sesión cerrada; se devuelve un fallo explícito. */
+    return withAdapterLock(store, async () => {
+      if (store.get) {
+        const sess = await store.get('sessions', sessionId);
+        if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
+        if (sess.status !== 'active' && sess.status !== 'reopened') {
+          return { ok: false, error: 'sesión no editable (estado: ' + sess.status + ')', recoverable: false };
+        }
+        if (set.blockId != null) {
+          const blk = await store.get('blocks', set.blockId);
+          if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
+          if (blk.sessionId !== sessionId) {
+            return { ok: false, error: 'bloque de otra sesión: ' + set.blockId, recoverable: false };
+          }
+        }
       }
-    }
-    const s = Object.assign({}, set, { id, sessionId });
-    const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
-    const old = await store.where('reps', 'setId', id);
-    const keep = new Set(rs.map(r => r.id));
-    const ops = [{ store: 'sets', obj: s }].concat(rs.map(r => ({ store: 'reps', obj: r })))
-      .concat(old.filter(o => !keep.has(o.id)).map(o => ({ del: 'reps', id: o.id })));
-    if (store.tx) await store.tx(ops);
-    else { await store.put('sets', s); for (const r of rs) await store.put('reps', r); }
-    return { ok: true, set: s };
+      const s = Object.assign({}, set, { id, sessionId });
+      const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
+      const old = await store.where('reps', 'setId', id);
+      const keep = new Set(rs.map(r => r.id));
+      const ops = [{ store: 'sets', obj: s }].concat(rs.map(r => ({ store: 'reps', obj: r })))
+        .concat(old.filter(o => !keep.has(o.id)).map(o => ({ del: 'reps', id: o.id })));
+      if (store.tx) await store.tx(ops);
+      else { await store.put('sets', s); for (const r of rs) await store.put('reps', r); }
+      return { ok: true, set: s };
+    });
   }
 
   /* --- ciclo de vida de sesión --- */
@@ -276,18 +292,44 @@
      multi-store (lectura previa + escrituras atómicas), de modo que nunca
      quedan dos activas a la vez. En modo 'resume' no cierra la previa: reusá
      la activa existente si hay (y su bloque inicial, creándolo si falta). */
-  async function createSession(adapter, opts) {
-    /* Serializa creaciones concurrentes (p. ej. Promise.all de dos pestañas o
-       doble click): la lectura de activas + el alta ocurren bajo un mismo lock,
-       de modo que nunca queden dos sesiones activas por contexto. */
-    const run = () => _createSession(adapter, opts);
-    const prev = _createChain;
+  /* Lock serializado POR ADAPTADOR: reemplaza al viejo _createChain global
+     (que además bloqueaba adaptadores distintos). La unicidad de sesión activa
+     se resuelve leyendo y escribiendo bajo un mismo lock por adaptador; el
+     lock local no se comparte entre pestañas, pero cada contexto serializa sus
+     propias ops y la tx readwrite de cierre+alta hace el resto. */
+  const _adapterLocks = new WeakMap();
+  async function withAdapterLock(adapter, fn) {
+    let l = _adapterLocks.get(adapter);
+    if (!l) { l = { chain: Promise.resolve() }; _adapterLocks.set(adapter, l); }
+    const prev = l.chain;
     let release;
-    _createChain = new Promise(res => { release = res; });
+    l.chain = new Promise(res => { release = res; });
     await prev;
-    try { return await run(); } finally { release(); }
+    try { return await fn(); } finally { release(); }
   }
-  let _createChain = Promise.resolve();
+
+  /* Convergencia cross-context: el lock es local a cada contexto, así que dos
+     pestañas podrían crear/reabrir a la vez. Tras la tx principal se re-lean las
+     activas y se cierran todas MENOS un ganador determinista (la de mayor
+     startedAt, desempate por id): todos los contextos eligen al mismo ganador y
+     ninguno lo cierra, así sobrevive siempre y queda "a lo sumo una activa".
+     `preferId` fuerza que ese id sea el ganador cuando se conoce (reopen). */
+  async function convergeActive(adapter, preferId) {
+    const actives = (await adapter.all('sessions')).filter(s => s.status === 'active');
+    if (actives.length <= 1) return;
+    const byAge = actives.slice().sort((a, b) =>
+      (a.startedAt || '').localeCompare(b.startedAt || '') || a.id.localeCompare(b.id));
+    const winner = (preferId && actives.some(s => s.id === preferId)) ? preferId : byAge[byAge.length - 1].id;
+    const ops = actives.filter(s => s.id !== winner)
+      .map(s => ({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) }));
+    if (ops.length && adapter.tx) await adapter.tx(ops);
+  }
+
+  async function createSession(adapter, opts) {
+    /* Serializa creaciones concurrentes (p. ej. Promise.all o doble click) por
+       adaptador: la lectura de activas + el alta ocurren bajo un mismo lock. */
+    return withAdapterLock(adapter, () => _createSession(adapter, opts));
+  }
   async function _createSession(adapter, opts) {
     const mode = (opts && opts.mode) || 'new';
     const lift = (opts && opts.lift) || null;
@@ -316,6 +358,8 @@
     ops.push({ store: 'sessions', obj: session }, { store: 'blocks', obj: block });
     if (adapter.tx) await adapter.tx(ops);
     else for (const o of ops) await adapter.put(o.store, o.obj);
+    /* Convergencia por si otra pestaña dejó también una activa. */
+    await convergeActive(adapter);
     return { session, block };
   }
 
@@ -329,6 +373,27 @@
     session.finishedAt = now();
     await st.putSession(session);
     return { ok: true, session };
+  }
+
+  /* Reabrir una sesión cerrada: la reabre Y cierra cualquier otra activa en la
+     MISMA tx readwrite (no en tx separadas), respetando la invariante de una
+     sola activa. Idempotente en cuanto a que si la sesión ya existe devuelve el
+     estado; si no existe, error en vez de lanzar. */
+  async function reopenSession(adapter, sessionId) {
+    return withAdapterLock(adapter, async () => {
+      const session = await adapter.get('sessions', sessionId);
+      if (!session) return { ok: false, error: 'sesión no encontrada: ' + sessionId };
+      const others = (await adapter.all('sessions')).filter(s => s.status === 'active' && s.id !== sessionId);
+      const reopened = Object.assign({}, session, { status: 'active', finishedAt: null });
+      /* Cierre de las otras + reapertura en UNA sola tx: atómico. */
+      const ops = others.map(s => ({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) }));
+      ops.push({ store: 'sessions', obj: reopened });
+      if (adapter.tx) await adapter.tx(ops);
+      else for (const o of ops) await adapter.put(o.store, o.obj);
+      /* Convergencia por si otra pestaña reabrió/creó también una activa. */
+      await convergeActive(adapter, sessionId);
+      return { ok: true, session: reopened, closed: others.map(s => s.id) };
+    });
   }
 
   /* Edición puntual de un set (carga, vista, etc.) sobre el registro existente. */
@@ -360,6 +425,11 @@
      existentes son reps.setId y sets.blockId; los bloques se filtran por
      relación (blocks con sessionId). No se borra el padre antes de consultar. */
   async function deleteSession(adapter, sessionId) {
+    /* Serializada por adaptador: borrar la activa mientras otra creación corre
+       no debe dejar la invariante rota. */
+    return withAdapterLock(adapter, () => _deleteSession(adapter, sessionId));
+  }
+  async function _deleteSession(adapter, sessionId) {
     const blocks = (await adapter.all('blocks')).filter(b => b.sessionId === sessionId);
     const blockIds = new Set(blocks.map(b => b.id));
     const sets = [];
@@ -416,6 +486,6 @@
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
     summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, initSessions, createStore, saveReviewedSet,
-    createSession, finishSession, editSet, deleteSet, deleteSession, listHistory
+    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory
   };
 })(typeof self !== 'undefined' ? self : this);

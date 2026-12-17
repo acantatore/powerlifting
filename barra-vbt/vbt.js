@@ -1,3 +1,8 @@
+/* Identificador explícito del algoritmo del analizador: cada set analizado
+   hace snapshot de él (ver saveSet). Los sets de versiones anteriores a esta
+   constante se representan como 'legacy-desconocida' — nunca null — para que
+   compareSessions pueda avisar de mezcla de algoritmos en vez de ignorarlos. */
+if(!self.BARRA_ALGO_VERSION)self.BARRA_ALGO_VERSION='analyzer-1'
 function metrics(rs,c){
  let best=0,loss=[],mean=0,peak=0,hit=0,first=null
  rs.forEach((r,i)=>{
@@ -74,82 +79,138 @@ $('add').onclick=()=>{
  $('notice').textContent='';save({kg:num('mass'),best:num('speed')});$('mass').value=$('speed').value=''
 }
 let reviewSeq = 0;
-let saveBusy=false, lastSnap=null;
+let saveBusy=false, lastSnap=null, pendingQueue=[];
 $('saveSet').onclick=async()=>{
  let m=metrics(reps,configValues())
  if(!m.kg||!m.n||example||warning)return
  if(!$('rpe').reportValidity())return
  if(saveBusy)return /* lock in-flight: una única llamada por revisión */
- if(save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe})){
-  /* Snapshot inmutable ANTES de cualquier await: view serializable, reps y
-     métricas congeladas; id estable por revisión (se reusa sólo en reintentos).
-     Unidades de schema: startS/durationS en segundos, travelCm en cm. Se
-     conserva la secuencia original all[] con marca de inclusión y las reps
-     excluidas por separado. */
-  const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
-  const marked=all.map((r,i)=>Object.assign(rep(r),{seq:i+1,included:reps.includes(r)}))
-  const snap={
-   id:'rev-'+Date.now()+'-'+(++reviewSeq),
-   view:viewName(),
-   loadKg:m.kg, rpe:m.rpe,
-   bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
-   lift, variation:(activeSession&&activeSession.variation)||null,
-   calibDiameterCm:Number($('diam').value)||null,
-   analysisStatus:example?'simulated':warning?'partial':'complete',
-   algorithmVersion:(self.BARRA_ALGO_VERSION||null),
-   targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
-   all:marked,
-   excluded:marked.filter(x=>!x.included),
-   reps:marked.filter(x=>x.included)
-  };
-  lastSnap=snap
-  saveBusy=true
-  try{
-   await persistReviewedSet(snap)
-   /* saved se marca SOLO tras el commit de la transacción de sesión. */
-   if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-   $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
-  }catch(e){
-   $('saved').textContent='Perfil guardado; la serie de sesión falló ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
-  }finally{saveBusy=false}
- }
+ /* Snapshot inmutable ANTES de cualquier await: view serializable, reps y
+    métricas congeladas; id estable por revisión (se reusa sólo en reintentos).
+    Unidades de schema: startS/durationS en segundos, travelCm en cm. Se
+    conserva la secuencia original all[] con marca de inclusión y las reps
+    excluidas por separado. El destino (sesión/bloque) se captura ACÁ, antes
+    de cualquier await, para que un reintento no cambie de destino. */
+ const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
+ const marked=all.map((r,i)=>Object.assign(rep(r),{seq:i+1,included:reps.includes(r)}))
+ /* Reintento de la revisión pendiente sólo si el análisis sigue siendo el
+    mismo: misma serie congelada, misma identidad estable y mismo destino
+    capturado (sin duplicar la contribución de perfil). */
+ if(lastSnap&&lastSnap.pending&&JSON.stringify(lastSnap.all)===JSON.stringify(marked))return retryLastSet(lastSnap)
+ const snap={
+  id:'rev-'+Date.now()+'-'+(++reviewSeq),
+  view:viewName(),
+  loadKg:m.kg, rpe:m.rpe,
+  bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
+  lift, variation:(activeSession&&activeSession.variation)||null,
+  calibDiameterCm:Number($('diam').value)||null,
+  analysisStatus:example?'simulated':warning?'partial':'complete',
+  algorithmVersion:(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
+  targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
+  sessionId:activeSession?activeSession.id:null,
+  blockId:activeSession?(activeSession.blockId||null):null,
+  all:marked,
+  excluded:marked.filter(x=>!x.included),
+  reps:marked.filter(x=>x.included),
+  pending:true
+ };
+ lastSnap=snap
+ saveBusy=true
+ try{
+  /* Contribución de perfil exactamente UNA vez por revisión: si el mismo
+     revId ya está en el perfil, un reintento no la vuelve a agregar. */
+  if(!entries.some(x=>x.revId===snap.id))save({kg:m.kg,best:m.best,n:m.n,loss:m.loss.at(-1),rpe:m.rpe,revId:snap.id})
+  await persistReviewedSet(snap)
+  snap.pending=false
+  pendingQueue=pendingQueue.filter(x=>x!==snap)
+  /* saved se marca SOLO tras el commit de la transacción de sesión. */
+  if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
+  $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+ }catch(e){
+  snap.pending=true /* revisión pendiente recuperable: el botón reintenta */
+  if(!pendingQueue.includes(snap))pendingQueue.push(snap)
+  $('saved').textContent='Perfil guardado; la serie de sesión quedó pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
+ }finally{saveBusy=false}
 }
+/* Reintento manual de una revisión pendiente: misma identidad estable,
+   mismo destino capturado y sin re-agregar la contribución de perfil. */
+async function retryLastSet(snap){
+ if(saveBusy)return false
+ if(!snap||!snap.pending)return false
+ saveBusy=true
+ try{
+  await persistReviewedSet(snap)
+  snap.pending=false
+  pendingQueue=pendingQueue.filter(x=>x!==snap)
+  if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
+  $('saved').textContent='Serie guardada en '+lift;$('saveSet').disabled=true
+  return true
+ }catch(e){
+  $('saved').textContent='La serie sigue pendiente ('+(e&&e.message||'error')+'). Reintentá con Guardar serie.'
+  return false
+ }finally{saveBusy=false}
+}
+window.BARRA_RETRY_LAST_SET=()=>{const p=pendingQueue[0];return p?retryLastSet(p):Promise.resolve(false)}
 /* Persiste la serie revisada en el store de sesiones. El id es estable por
    revisión: los reintentos (mismo id) sobreescriben en vez de duplicar; se
-   reintenta hasta 3 veces antes de fallar. Sin sesión activa el guardado es
-   sólo de perfil: no se crean filas huérfanas de sesión. */
+   reintenta hasta 3 veces antes de fallar. El destino se capturó en el snap:
+   se valida ANTES de escribir (sesión existente y activa; bloque propio de la
+   sesión) para no dejar huérfanos ni bloque falso tras un borrado. Sin sesión
+   el guardado es sólo de perfil. */
 async function persistReviewedSet(snap){
  if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return true
- if(!activeSession)return true
  const adapter=await BARRA_IDB.open()
- const sessionId=activeSession.id
- /* Un bloque por lift/variación: si la sesión no tiene uno para este lift, se
-    crea (ordenado) y se liga, en vez de reusar el bloque inicial de otro lift. */
- let blockId=activeSession.blockId
- const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===sessionId)
- let blk=blocks.find(b=>b.lift===snap.lift&&(b.variation||null)===(snap.variation||null))
- if(!blk){
-  blk={id:BARRA_SESSIONS.newId('blk'),sessionId,lift:snap.lift,variation:snap.variation||null,position:blocks.length+1}
-  await adapter.put('blocks',blk)
+ let sessionId=snap.sessionId
+ /* Camino de recuperación: si el destino capturado ya no existe (o no había
+    sesión al capturar), el reintento re-apunta a la activa actual ANTES de
+    escribir; si tampoco hay, el fallo se propaga como recuperable. */
+ if((!sessionId||!(await adapter.get('sessions',sessionId)))&&activeSession){
+  sessionId=activeSession.id;snap.sessionId=sessionId;snap.blockId=activeSession.blockId||null
  }
- blockId=blk.id
+ if(!sessionId)return true /* sin sesión: guardado sólo de perfil, sin huérfanos */
+ /* Validá el padre capturado ANTES de cualquier escritura. */
+ const sess=await adapter.get('sessions',sessionId)
+ if(!sess)throw Object.assign(new Error('la sesión '+sessionId+' ya no existe'),{recoverable:true})
+ if(sess.status!=='active')throw Object.assign(new Error('la sesión '+sessionId+' no está activa'),{recoverable:true})
+ let blockId=snap.blockId, createdBlock=null
+ if(blockId){
+  const blk=await adapter.get('blocks',blockId)
+  if(!blk||blk.sessionId!==sessionId)throw Object.assign(new Error('el bloque '+blockId+' no pertenece a la sesión '+sessionId),{recoverable:true})
+ }else{
+  /* Un bloque por lift/variación: se crea sólo tras validar la sesión, así
+     nunca queda un bloque con sessionId borrado. */
+  const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===sessionId)
+  let blk=blocks.find(b=>b.lift===snap.lift&&(b.variation||null)===(snap.variation||null))
+  if(!blk){
+   blk={id:BARRA_SESSIONS.newId('blk'),sessionId,lift:snap.lift,variation:snap.variation||null,position:blocks.length+1}
+   await adapter.put('blocks',blk)
+   createdBlock=blk
+  }
+  blockId=blk.id
+  snap.blockId=blockId
+ }
  let err
  for(let i=0;i<3;i++){
   try{
-   await BARRA_SESSIONS.saveReviewedSet(adapter,sessionId,{
+   const res=await BARRA_SESSIONS.saveReviewedSet(adapter,sessionId,{
     blockId,loadKg:snap.loadKg,view:snap.view,lift:snap.lift,variation:snap.variation,
     calibDiameterCm:snap.calibDiameterCm,analysisStatus:snap.analysisStatus,
     algorithmVersion:snap.algorithmVersion,targetVelocityMs:snap.targetVelocityMs,
     lossLimitPct:snap.lossLimitPct,ref1RM:snap.ref1RM,
     rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
    },snap.all,snap.id) /* snap.all conserva reps excluidas con su flag */
+   /* El helper puede devolver {ok:false,recoverable:true} (p. ej. la sesión
+     se borró entre la validación y la tx): se propaga el fallo ANTES de
+     marcar saved, y se deshace el bloque creado acá para no dejar huérfanos. */
+   if(res&&res.ok===false){
+    if(createdBlock){try{await adapter.remove('blocks',createdBlock.id)}catch(_){}}
+    throw Object.assign(new Error(res.error||'grabación rechazada'),{recoverable:true})
+   }
    return true /* recién ahora cuenta como guardada: la tx ya hizo commit */
   }catch(e){err=e}
  }
  throw err
 }
-/* Reintento manual de la última revisión fallida (reusa el mismo id estable). */
-window.BARRA_RETRY_LAST_SET=()=>lastSnap?persistReviewedSet(lastSnap):Promise.resolve(false)
 let activeSession=null
 let sessionBusy=false
 /* Elección explícita resume/new cuando hay sesión activa: usa el diálogo
@@ -238,6 +299,49 @@ if(_hs)_hs.onclick=async()=>{
   ol.hidden=!ol.hidden
  }catch(e){}
 }
+/* El perfil se indexa por lift y un set de sesión puede ser de cualquiera:
+   la reconciliación barre todos los perfiles barra.2.*. Cada entrada lleva el
+   revId del set que la generó, así editar o borrar un set vinculado actualiza
+   o quita su contribución de perfil (nunca queda una entrada fantasma). */
+function eachProfile(fn){
+ for(let i=0;i<localStorage.length;i++){
+  const k=localStorage.key(i)
+  if(!k||k.indexOf('barra.2.')!==0)continue
+  let d
+  try{d=JSON.parse(localStorage.getItem(k))}catch{continue}
+  if(!d||!Array.isArray(d.entries))continue
+  if(fn(d,k))localStorage.setItem(k,JSON.stringify(d))
+ }
+}
+function reconcileProfileSet(setId,patch){
+ let hitCurrent=false
+ eachProfile((d,k)=>{
+  let hit=false
+  d.entries=d.entries.filter(e=>{
+   if(e.revId!==setId)return true
+   hit=true
+   if(k===key())hitCurrent=true
+   Object.assign(e,patch)
+   return true
+  })
+  return hit
+ })
+ return hitCurrent
+}
+function reconcileProfileDelete(setIds){
+ const kill=new Set(setIds)
+ let hitCurrent=false
+ eachProfile((d,k)=>{
+  const n=d.entries.length
+  d.entries=d.entries.filter(e=>{
+   if(!(e.revId&&kill.has(e.revId)))return true
+   if(k===key())hitCurrent=true
+   return false
+  })
+  return d.entries.length!==n
+ })
+ return hitCurrent
+}
 /* Delegación de eventos del historial: resume/reopen/edit/delete/compare. */
 const _sh=$('sessionHistory');
 if(_sh)_sh.onclick=async e=>{
@@ -270,10 +374,18 @@ if(_sh)_sh.onclick=async e=>{
    if(!last){$('sessionStatus').textContent='La sesión '+s.id+' no tiene sets para editar';return}
    const v=prompt('Nueva carga (kg) para el set '+last.id,last.loadKg)
    if(v===null)return
-   await BARRA_SESSIONS.editSet(adapter,last.id,{loadKg:Number(v)||null})
+   const res=await BARRA_SESSIONS.editSet(adapter,last.id,{loadKg:Number(v)||null})
+   if(!res||res.ok===false)throw new Error((res&&res.error)||'edición rechazada')
+   /* Reconcilia el perfil: la entrada vinculada a este set sigue la carga. */
+   if(reconcileProfileSet(last.id,{kg:Number(v)||null}))loadProfile()
   }else if(act==='delete'){
    if(!confirm('¿Borrar la sesión '+s.id+' con sus bloques, sets y reps?'))return
+   /* Captura los sets ANTES del borrado para reconciliar el perfil después. */
+   const m=await sessionMetrics(adapter,s)
+   const setIds=m.sets.map(x=>x.id)
    await BARRA_SESSIONS.deleteSession(adapter,s.id)
+   /* Reconcilia el perfil: quita las contribuciones de los sets borrados. */
+   if(reconcileProfileDelete(setIds))loadProfile()
    if(activeSession&&activeSession.id===s.id)activeSession=null
    $('sessionStatus').textContent='Sesión '+s.id+' borrada'
   }else if(act==='compare'){
@@ -334,10 +446,29 @@ function exportData(){
  return ['Ejercicio;Angulo;Carga_kg;Diametro_cm;Rep;Media_m_s;Perdida_pct;Delta_objetivo_m_s;Potencia_gravedad_W;Pico_m_s;Recorrido_cm;Duracion_s;Inicio_s;Objetivo_m_s;Limite_pct;Primera_rep_limite;Media_serie_m_s;Volumen_kg;1RM_real_kg;Intensidad_pct;RPE;Estado',...reps.map((r,i)=>[lift,viewName(),m.kg,Number($('diam').value),i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t),m.goal,m.limit,m.first,fmt(m.mean),m.volume||null,m.rm,m.intensity?fmt(m.intensity):null,m.rpe,example?'Simulado':warning?'Parcial':'Completo'].map(x=>x==null||x==='—'?'':String(x).replace('.',',')).join(';'))]
 }
 loadProfile()
-/* Inicialización de sesiones al arranque: corre la migración legacy una vez y
-   queda disponible para el historial. Sin IDB o sin sesiones, es inocuo. */
-if (self.BARRA_SESSIONS && self.BARRA_IDB) {
-  BARRA_IDB.open()
-    .then(adapter => BARRA_SESSIONS.initSessions(adapter, typeof localStorage !== 'undefined' ? localStorage : null))
-    .catch(() => {});
+/* Inicialización de sesiones: NO depende del orden de los <script> de
+   index.html (sessions.js/idb.js pueden evaluarse después que vbt.js): espera
+   su aparición con un sondeo acotado, awaited la migración legacy y restaura
+   la sesión activa desde el store al arrancar, relinkándola con su bloque para
+   que guardar tras una recarga no cree huérfanos. Sin IDB o sin sesiones, es
+   inocuo. */
+async function bootSessions(){
+ let tries=0
+ while(!(self.BARRA_SESSIONS&&self.BARRA_IDB)){
+  if(tries++>100||typeof setTimeout!=='function')return /* los módulos nunca llegaron: inocuo */
+  await new Promise(r=>setTimeout(r,50))
+ }
+ const adapter=await BARRA_IDB.open()
+ await BARRA_SESSIONS.initSessions(adapter,typeof localStorage!=='undefined'?localStorage:null)
+ /* Restaurá la sesión activa: si existe, se relinkea (con su bloque) para que
+    el primer Guardar serie de la recarga no escriba contra un destino viejo. */
+ const hist=await BARRA_SESSIONS.listHistory(adapter)
+ const act=hist.find(s=>s.status==='active')
+ if(act){
+  activeSession=act
+  const m=await sessionMetrics(adapter,act)
+  activeSession.blockId=m.blocks.length?m.blocks[0].id:null
+  if($('sessionStatus'))$('sessionStatus').textContent='Sesión activa '+act.id+' (restaurada)'
+ }
 }
+bootSessions().catch(()=>{})
