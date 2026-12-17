@@ -267,7 +267,7 @@
      readwrite que tocan los mismos stores aunque sean de conexiones
      distintas, así que el borrado y el guardado se excluyen por datos. Sin
      `runTx` (adaptador de memoria en tests) cae al lock local. */
-  const ALL_STORES = ['sessions', 'blocks', 'sets', 'reps'];
+  const ALL_STORES = ['sessions', 'blocks', 'sets', 'reps', 'tomb'];
   function dataApi(adapter) {
     return {
       get: (s, id) => adapter.get(s, id),

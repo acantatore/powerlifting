@@ -914,6 +914,36 @@ function buildDoc(spec) {
     assert.equal(bad.ok, false, 'aceptó un bloque inexistente');
   });
 
+  await test('deleteSession: la tombstone entra en la tx de producción (scope enforced)', async () => {
+    const adapter = memAdapter();
+    await adapter.put('sessions', { id: 's1', status: 'active' });
+    await adapter.put('blocks', { id: 'b1', sessionId: 's1', lift: 'Sentadilla' });
+    await adapter.put('sets', { id: 'set1', sessionId: 's1', blockId: 'b1', loadKg: 190 });
+    await adapter.put('reps', { id: 'r1', setId: 'set1', seq: 1, meanMs: 0.5 });
+    /* runTx que EXIGE que cada store escrito esté en el scope de la tx. */
+    const SCOPE = ['sessions', 'blocks', 'sets', 'reps', 'tomb'];
+    adapter.runTx = async (names, fn) => {
+      for (const n of names) if (!SCOPE.includes(n)) throw new Error('scope inválido ' + n);
+      const ops = [];
+      const value = await fn({
+        all: async k => adapter.all(k),
+        where: async (k, i, v) => adapter.where(k, i, v),
+        get: async (k, id) => adapter.get(k, id),
+        put: (k, obj) => { if (!names.includes(k)) throw new Error('objectStore ' + k + ' is not in transaction scope'); ops.push({ store: k, obj }); },
+        remove: (k, id) => { if (!names.includes(k)) throw new Error('objectStore ' + k + ' is not in transaction scope'); ops.push({ del: k, id }); }
+      });
+      await adapter.tx(ops);
+      return value;
+    };
+    const res = await S.deleteSession(adapter, 's1');
+    assert.ok(res.ok, 'deleteSession falló con scope enforced: ' + (res && res.error));
+    assert.equal((await adapter.all('sessions')).length, 0);
+    assert.equal((await adapter.all('sets')).length, 0);
+    const tomb = await adapter.all('tomb');
+    assert.equal(tomb.length, 1, 'no quedó tombstone');
+    assert.ok(tomb[0].setIds.includes('set1'), 'tombstone sin el id borrado');
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();
