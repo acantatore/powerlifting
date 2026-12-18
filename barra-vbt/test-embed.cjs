@@ -564,6 +564,16 @@ const HOST = 'https://host.test';
     assert.equal(wi.m.requestId, 'r9', 'WRONG_INSTANCE sin requestId correlacionado');
   });
 
+  await test('embed: sin controles de sesión standalone', () => {
+    /* El embed aísla la UI de sesión: no debe arrastrar los controles del
+       standalone (nueva sesión, finalizar, historial, exportar sesiones). */
+    const html = fs.readFileSync(path.join(DIR, 'embed', 'index.html'), 'utf8');
+    for (const id of ['newSession', 'finishSession', 'histSessions', 'expSessions']) {
+      assert.ok(!html.includes('id="' + id + '"'),
+        'embed/index.html arrastra el control standalone id="' + id + '"');
+    }
+  });
+
   console.log('\n' + passed + ' ok, ' + failed + ' fail');
   if (failed) process.exitCode = 1;
 })();

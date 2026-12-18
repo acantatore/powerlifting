@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.1.4';
+  const APP_VERSION = '1.10.0';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
@@ -16,6 +16,8 @@
     './index.html',
     './app.js',
     './vbt.js',
+    './sessions.js',
+    './idb.js',
     './backup.js',
     './pwa.js',
     './pwa-config.js',

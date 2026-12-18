@@ -250,7 +250,7 @@ function detect(P,s,min,requireDescent=false){
  finish();return result
 }
 function calculate(){all=detect(points,scale,lift==='Banca'?.08:.14,rearView);reps=all.slice();render()}
-function fmt(x){return x.toFixed(2).replace('.',',')}
+function fmt(x){return x==null?'—':x.toFixed(2).replace('.',',')}
 function render(){
  $('out').hidden=false;$('title').textContent=lift+(rearView?' · ¾ trasero':'')+' · '+reps.length+' rep.'
  $('rows').replaceChildren()
