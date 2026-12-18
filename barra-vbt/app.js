@@ -316,13 +316,24 @@ function detect(P,s,min,requireDescent=false,bench=min===.08&&!requireDescent){
  let duration=P[b].t-P[a].t,dist=A[b]-A[a],peak=0
  if(duration<.16||dist/duration>3)return
  for(let i=a;i<=b-3;i++)peak=Math.max(peak,(A[i+3]-A[i])/(P[i+3].t-P[i].t))
- lastTop=top;result.push({a,b,mean:dist/duration,peak,dist,duration,t:P[a].t})
+ const r={a,b,mean:dist/duration,peak,dist,duration,t:P[a].t}
+ // En ¾ la bajada también determina si se acepta la repetición.
+ const from=requireDescent?(result.length?lastTop+1:0):bottom
+ const loss=trackingLoss(P,from,top)
+ if(loss)r.reason=loss
+ lastTop=top;result.push(r)
  }
  for(let i=1;i<A.length;i++){
  if(A[i]>A[top])top=i
  if(A[i]<A[bottom]||A[top]-A[i]>.035){finish();bottom=top=i}
  }
  finish();return result
+}
+function trackingLoss(P,from,to){
+ for(let i=from;i<=to;i++){
+  const p=P[i]
+  if(p.lost)return 'Pérdida de seguimiento · '+(p.lossTime??p.t).toFixed(2)+' s'
+ }
 }
 function measure(P,s,a,b){
  const duration=P[b].t-P[a].t,dist=(P[a].y-P[b].y)*s
@@ -374,8 +385,8 @@ function detectBench(P,s,min,H,A){
   if(!descent)reasons.push('Sin descenso previo · posible despegue')
   if(reversed)reasons.push('Reversión durante el empuje')
   if(!complete)reasons.push('Incompleta · sin bloqueo')
-  const loss=P.slice(phaseStart,i+1).find(p=>p.lost)
-  if(loss)reasons.push('Pérdida de seguimiento · '+(loss.lossTime??loss.t).toFixed(2)+' s')
+  const loss=trackingLoss(P,phaseStart,i)
+  if(loss)reasons.push(loss)
   const shortAttempt=descent&&!complete&&r.dist>=candidateMin
   if((r.dist>=min||shortAttempt)&&r.duration>=.16&&r.mean<=3){
    if(reasons.length)r.reason=reasons.join(' · ')

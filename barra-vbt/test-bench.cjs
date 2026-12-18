@@ -99,3 +99,21 @@ assert.match(cut[0].reason,/Incompleta/)
 const pair=bench([...base,[18,0],[30,.3],[30,-30],[18,0],[30,0]])
 assert.deepEqual(pair.map(r=>[r.a,r.b,r.reason]),[[75,93,undefined],[153,171,undefined]])
 console.log('Banca: deriva, reversión temprana y cortes OK')
+
+// El último cuadro válido y el centro remarcado delimitan la pérdida.
+// Sólo debe quedar pendiente la repetición afectada.
+for(const rear of [false,true]){
+ const trace=Array.from({length:121},(_,i)=>({t:i/30,y:30-Math.abs(i%60-30)}))
+ const clean=detect(trace,.01,.14,rear)
+ assert.equal(clean.length,2)
+ for(const [index,frame] of [[0,45],[1,105]]){
+  const recovered=trace.map((p,i)=>i===frame-1?{...p,lost:true,lossTime:frame/30}:i===frame?{...p,lost:true}:p)
+  const rs=detect(recovered,.01,.14,rear)
+  assert.equal(rs.length,2)
+  assert.equal(rs[index].reason,'Pérdida de seguimiento · '+(frame/30).toFixed(2)+' s')
+  assert.deepEqual(rs[1-index],clean[1-index])
+ }
+}
+const interrupted=pull.map((p,i)=>({...p,lost:i===15}))
+assert.match(detect(interrupted,.01,.14,false)[0].reason,/seguimiento/)
+console.log('Pérdida de seguimiento en sentadilla y peso muerto OK')
