@@ -103,3 +103,17 @@ Una actualización se descarga en segundo plano y queda en espera; la app la apl
 
 - `node test.cjs` (con Node.js y FFmpeg): comprueba ambas vistas con el video simulado y el filtro de salida del rack.
 - `node test-pwa.cjs`: verifica la política de caché, el manifest, el respaldo/restauración y el service worker, sin navegador.
+
+## Banca de perfil y revisión
+
+Marcá el inicio y después el fin para acotar la serie. Al volver al inicio, marcá ambos bordes del disco, comprobá la ampliación y usá **Previsualizar 1 s**. Confirmá el diámetro real en cm al analizar. Si el seguimiento se pierde, usá **Remarcar centro y continuar** y tocá el centro en el cuadro indicado.
+
+La detección busca un descenso, una pausa opcional y una subida de al menos 8 cm hasta el primer bloqueo. Una subida sin descenso visible, una reversión, una pérdida de seguimiento o un final sin bloqueo requieren revisión. Los tramos naranjas quedan fuera de las métricas y del CSV de la serie hasta confirmarlos.
+
+Tocá una fila o la curva para reproducir el tramo. Ajustá los límites en pasos de 1/30 s del análisis. Para dividir, ubicá el deslizador entre los dos empujes y elegí **Dividir acá**. Ajustá el fin del primero y el inicio del segundo antes de confirmar. **Restaurar** recupera una exclusión individual. **Restaurar repeticiones** recupera la detección original durante la revisión. Corregí antes de guardar la serie.
+
+### Validación
+
+Ejecutá `node test-bench.cjs` para las trayectorias sintéticas y la edición individual. El control de 30 cm en 0,60 s debe medir 0,50 m/s con y sin devolución al rack.
+
+Con filmaciones autorizadas, probá primero el video completo y después el recorte. Registrá por ID anónimo el ángulo, FPS, resolución, diámetro confirmado, conteos manual y automático, falsos positivos y negativos, cuadros de inicio y fin manuales y detectados, instantes de pérdida y correcciones. Convertí los tiempos a cuadros según los FPS del video. Compará velocidades solo con una referencia independiente calibrada. Mantené videos, nombres y enlaces privados fuera del repositorio.

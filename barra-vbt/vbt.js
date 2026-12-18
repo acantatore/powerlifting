@@ -207,7 +207,7 @@ $('saveSet').onclick=async()=>{
   profileKey:key(), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
-  algorithmVersion:(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
+  algorithmVersion:lift==='Banca'?'bench-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
   targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
   sessionId:activeSession?activeSession.id:null,
   blockId:activeSession?(activeSession.blockId||null):null,

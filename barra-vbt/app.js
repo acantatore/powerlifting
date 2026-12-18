@@ -4,7 +4,7 @@ let lift='Sentadilla'
 ;['Sentadilla','Banca','Peso muerto'].forEach((n,i)=>{
  let b=document.createElement('button')
  b.innerHTML=icon(['M3 8h22M6 5v6m16-6v6M14 5a2 2 0 1 0-.1 0M10 8l-2 5 5 4-6 2-2 6m8-8 7 2 2 6M18 8l2 5-7 4','M2 19h23M5 19v6m17-6v6M4 15a2 2 0 1 0 .1 0M8 16h11l6 7M11 16V6M5 6h13M7 3v6m9-6v6','M19 7a2.5 2.5 0 1 0-.1 0M16 9l-8 5 5 4-2 7m5-16 1 11M3 20h22M6 17v6m16-6v6'][i])+n
- b.onclick=()=>{if(busy)return;if(rearView&&n!=="Sentadilla")setView(false);lift=n;$("views").hidden=i!==0;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length)calculate()}
+ b.onclick=()=>{if(busy||lift===n)return;if(rearView&&n!=="Sentadilla")setView(false);lift=n;$("views").hidden=i!==0;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length>=2)calculate()}
  if(!i)b.className='sel';$('tabs').append(b)
 })
 ;[['M3 7h15v14H3zM18 12l7-4v12l-7-4','Filmá de perfil','Cámara fija y disco completo a la vista.'],['M3 11V4h7m8 0h7v7M3 17v7h7m8 0h7v-7M14 8v12M8 14h12','Calibrá el disco','Marcá sus bordes y confirmá el diámetro.'],['M4 4v20h21M9 18v-5m6 5V7m6 11V10','Revisá la serie','Compará las subidas y exportá los datos.']].forEach(([d,a,b])=>$('tips').innerHTML+='<div class=row>'+icon(d)+'<div><b>'+a+'</b><small>'+b+'</small></div></div>')
@@ -68,10 +68,12 @@ v.onloadeddata=()=>{
  let k=Math.min(1,900/Math.max(v.videoWidth,v.videoHeight))
  canvas.width=Math.round(k*v.videoWidth);canvas.height=Math.round(k*v.videoHeight)
  $('seek').max=Math.max(0,v.duration-.01);$('work').hidden=false;$('drop').hidden=true;$('tips').hidden=true
+ trimStart=trimEnd=null
  resetMarks()
  if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
 function resetVideo(){
+ closeReview()
  unsaved=false
  v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];reps=[];all=[];if(url)URL.revokeObjectURL(url);url=null
  if(window.BARRA_ONWORK)window.BARRA_ONWORK()
@@ -85,13 +87,17 @@ window.BARRA_RESET=()=>new Promise(ok=>{
  const wait=()=>{if(busy)return setTimeout(wait,40);resetVideo();ok()}
  wait()
 })
-function resetMarks(){unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){closeReview();remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
  paint()
  $('seek').value=v.currentTime;$('time').textContent=v.currentTime.toFixed(2)+' s'
  $('run').disabled=busy||marks.length!==requiredMarks()||!!points.length
+ $('preview').disabled=$('run').disabled
+ $('trim').hidden=busy||!!points.length
+ showRange()
+ magnify()
  if(!marks.length)return
  ctx.lineWidth=2;ctx.strokeStyle=lime;ctx.fillStyle=lime
  if(marks.length===1){ctx.beginPath();ctx.arc(...marks[0],5,0,7);ctx.fill();return}
@@ -105,8 +111,9 @@ function draw(p){
  ctx.stroke();ctx.beginPath();ctx.moveTo(x-10,y);ctx.lineTo(x+10,y);ctx.moveTo(x,y-10);ctx.lineTo(x,y+10);ctx.stroke()
 }
 canvas.onclick=e=>{
- if(busy||points.length||v.seeking)return
+ if(busy||v.seeking||(points.length&&!remark))return
  let b=canvas.getBoundingClientRect()
+ if(remark)return run(false,[(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height])
  if(marks.length===requiredMarks())marks=[]
  marks.push([(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height])
  if(window.BARRA_ONPHASE&&marks.length)window.BARRA_ONPHASE('calibrating')
@@ -126,7 +133,7 @@ canvas.onclick=e=>{
  msg(marks.length===1?'Ahora tocá el borde inferior del mismo disco.':'Verificá el círculo y el diámetro. Si hace falta, volvé a marcar.')
  draw()
 }
-function move(t){if(!points.length)resetMarks();v.currentTime=Math.min(+$('seek').max,Math.max(0,t))}
+function move(t){playId++;remark=false;if(!points.length)resetMarks();v.currentTime=Math.min(+$('seek').max,Math.max(0,t))}
 $('seek').oninput=e=>move(+e.target.value)
 $('back').onclick=()=>move(v.currentTime-1/30)
 $('next').onclick=()=>move(v.currentTime+1/30)
@@ -136,7 +143,7 @@ function seek(t){return new Promise((ok,fail)=>{
  v.addEventListener('seeked',done,{once:true});v.currentTime=t
 })}
 function lock(on){
- busy=on;$('rear').disabled=$('side').disabled=on;for(let id of ['clear','reset','seek','back','next','diam'])$(id).disabled=on
+ busy=on;$('rear').disabled=$('side').disabled=on;for(let id of ['clear','reset','seek','back','next','diam','preview','setStart','setEnd','whole'])$(id).disabled=on
  $('stop').hidden=!on;$('run').hidden=on
  if(window.BARRA_ONPHASE)window.BARRA_ONPHASE(on?'analyzing':'phase-done')
 }
@@ -144,6 +151,38 @@ $('stop').onclick=()=>halt=true
 function frame(){
  paint()
  return ctx.getImageData(0,0,canvas.width,canvas.height).data
+}
+let trimStart=null,trimEnd=null,recovery=null,remark=false
+function showRange(){
+ $('range').textContent=fmt(trimStart??v.currentTime)+' – '+fmt(trimEnd??+$('seek').max)+' s'
+}
+$('setStart').onclick=()=>{trimStart=v.currentTime;showRange()}
+$('setEnd').onclick=()=>{
+ trimEnd=v.currentTime
+ trimStart??=0
+ move(trimStart)
+ showRange()
+}
+$('whole').onclick=()=>{trimStart=0;trimEnd=null;move(0);showRange()}
+function magnify(){
+ const z=$('zoom')
+ z.hidden=busy||!!points.length||!marks.length
+ if(z.hidden)return
+ const g=z.getContext('2d')
+ g.fillStyle='#080909';g.fillRect(0,0,320,110)
+ const size=Math.min(canvas.width,canvas.height)/9
+ marks.slice(0,2).forEach(([x,y],i)=>{
+  g.drawImage(canvas,x-size/2,y-size/2,size,size,160*i+25,0,110,110)
+  g.strokeStyle=lime
+  g.beginPath();g.moveTo(160*i+25,55);g.lineTo(160*i+135,55);g.stroke()
+ })
+}
+$('resume').onclick=async()=>{
+ closeReview()
+ try{await seek(recovery)}catch{return msg('No se pudo volver al cuadro perdido.')}
+ if(recovery==null||Math.abs(v.currentTime-recovery)>.001)return
+ remark=true
+ msg('Tocá el centro del disco en este cuadro para retomar el seguimiento.')
 }
 function tracker(data,x,y,r){
  let rx=rearView?Math.abs(marks[2][0]-x):r
@@ -196,31 +235,60 @@ function tracker(data,x,y,r){
  dx=bx-x;dy=by-y;x=bx;y=by;return {x,y}
  }
 }
-async function run(){
+async function run(preview=false,resumeAt=null){
  if(busy||v.seeking||marks.length!==requiredMarks())return
- unsaved=true /* un nuevo análisis invalida lo ya guardado/exportado */
+ unsaved=true
  if(!$('diam').value||!$('diam').checkValidity())return msg('Ingresá un diámetro de 5 a 100 cm.')
- let [x,y,r]=center();scale=+$('diam').value/200/r;start=v.currentTime
- let end=Math.min(start+90,v.duration-.01)
- if(end-start<.3)return msg('Elegí un inicio anterior.')
- lock(true);halt=false;warning='';points=[]
- try{
- let track=tracker(frame(),x,y,r);points.push({t:start,x,y})
- for(let n=1;start+n/30<=end&&!halt;n++){
- let t=start+n/30;await seek(t);let p={t,...track(frame())};points.push(p);draw(p)
- msg('Analizando '+Math.round(100*(t-start)/(end-start))+' % · Verificá que la cruz siga el centro.')
+ const [cx,cy,r]=center(),[x,y]=resumeAt||[cx,cy]
+ if(!resumeAt){
+  if(trimStart!=null&&Math.abs(trimStart-v.currentTime)>.001){
+   move(trimStart);return msg('Marcá el disco en el inicio elegido.')
+  }
+  if(!example&&!preview&&!confirm('¿Confirmás un diámetro de '+$('diam').value+' cm?'))return
+  scale=+$('diam').value/200/r
+  start=v.currentTime
+  points=[]
  }
- if(halt)warning='Análisis detenido. Los datos son parciales.'
- else if(end<v.duration-.02)warning='Se analizaron los primeros 90 segundos del tramo.'
- }catch(e){warning=e?.message||'No se pudo leer un cuadro. Probá otro formato.'}
- lock(false);if(points.length<6)points=[]
- msg(warning||'Análisis completo. Deslizá el control para revisar el seguimiento.')
- draw();if(points.length)calculate()
+ const end=Math.min(start+(preview?1:90),trimEnd??+$('seek').max)
+ if(end-start<.3)return msg('Elegí un inicio anterior al fin de la serie.')
+ lock(true);halt=false;warning='';remark=false;recovery=null
+ $('resume').hidden=$('out').hidden=true
+ try{
+  const track=tracker(frame(),x,y,r)
+  points.push({t:start+points.length/30,x,y,lost:!!resumeAt})
+  for(let n=points.length;start+n/30<=end&&!halt;n++){
+   const t=start+n/30
+   await seek(t)
+   const p={t,...track(frame())}
+   points.push(p);draw(p)
+   msg((preview?'Vista previa':'Analizando')+' '+Math.round(100*(t-start)/(end-start))+' % · Verificá que la cruz siga el centro.')
+  }
+  if(halt)warning='Análisis detenido. Los datos son parciales.'
+  else if(!preview&&end<(trimEnd??v.duration)-.02)warning='Se analizaron los primeros 90 segundos del tramo.'
+ }catch(e){
+  warning=fmt(v.currentTime)+' s · '+(e?.message||'No se pudo leer un cuadro.')
+  if(!preview&&points.length){
+   recovery=start+points.length/30
+   points.at(-1).lost=true
+   points.at(-1).lossTime=recovery
+   $('resume').hidden=false
+  }
+ }
+ if(preview){
+  points=[]
+  try{await seek(start)}catch{warning='No se pudo volver al inicio.'}
+  msg(warning||'Vista previa completa. Verificá el diámetro antes de analizar.')
+ }else msg(warning||'Análisis completo. Deslizá el control para revisar el seguimiento.')
+ lock(false)
+ draw()
+ if(points.length>=2)calculate()
 }
-$('run').onclick=run
-$('diam').onchange=()=>{if(points.length&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
-function detect(P,s,min,requireDescent=false){
+$('preview').onclick=()=>run(true)
+$('run').onclick=()=>run()
+$('diam').onchange=()=>{if(points.length>=2&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
+function detect(P,s,min,requireDescent=false,bench=min===.08&&!requireDescent){
  const H=P.map(p=>(P[0].y-p.y)*s),A=H.map((a,i)=>(2*a+(H[i-1]??a)+(H[i+1]??a))/4)
+ if(bench)return detectBench(P,s,min,H,A)
  let bottom=0,top=0,result=[],lastTop=0
  function finish(){
  if(A[top]-A[bottom]<min)return
@@ -249,32 +317,182 @@ function detect(P,s,min,requireDescent=false){
  }
  finish();return result
 }
-function calculate(){all=detect(points,scale,lift==='Banca'?.08:.14,rearView);reps=all.slice();render()}
+function measure(P,s,a,b){
+ const duration=P[b].t-P[a].t,dist=(P[a].y-P[b].y)*s
+ let peak=0
+ for(let i=a;i+3<=b;i++)peak=Math.max(peak,(P[i].y-P[i+3].y)*s/(P[i+3].t-P[i].t))
+ return {a,b,mean:dist/duration,peak,dist,duration,t:P[a].t}
+}
+function detectBench(P,s,min,H,A){
+ const result=[]
+ let high=0,low=0,top=0,press=false,reversed=false,setup=null
+ for(let i=1;i<A.length;i++){
+  if(!press){
+   if(A[i]>=A[high]&&A[i]-A[low]<.005&&A[i]<=A[i-1])high=low=i
+   if(A[i]<=A[low])low=i
+   if(A[i]-A[low]<min-.005)continue
+   press=true
+   top=i
+  }
+  if(A[i]>A[top])top=i
+  const descent=A[high]-A[low]>=min-.005
+  const nearTop=!descent||A[top]>=A[high]-.035
+  const falling=A[top]-A[i]>.035
+  if(falling&&!nearTop)reversed=true
+  // Esperar 100 ms de estabilidad, salvo si ya empezó otra bajada.
+  const stable=i>=top+3&&A[top]-A[i]<.005
+  const complete=nearTop&&(stable||falling)
+  if(!complete&&i<A.length-1)continue
+
+  // La media móvil desplaza los extremos. Medir en la señal original,
+  // desde el último cuadro en el pecho hasta el primero en el bloqueo.
+  let a=low,b=top
+  for(let k=Math.max(0,low-1);k<=low+1;k++)if(H[k]<=H[a])a=k
+  for(let k=Math.max(a+1,top-1);k<=Math.min(i,top+1);k++)if(H[k]>H[b])b=k
+  const chest=H[a],lockout=H[b]
+  while(a+1<b&&H[a+1]-chest<.0015)a++
+  while(b>a+1&&lockout-H[b-1]<.0015)b--
+  const r=measure(P,s,a,b)
+  const reasons=[]
+  if(!descent)reasons.push('Sin descenso previo · posible despegue')
+  if(reversed)reasons.push('Reversión durante el empuje')
+  if(!complete)reasons.push('Incompleta · sin bloqueo')
+  const loss=P.slice(high,i+1).find(p=>p.lost)
+  if(loss)reasons.push('Pérdida de seguimiento · '+(loss.lossTime??loss.t).toFixed(2)+' s')
+  if(r.dist>=min&&r.duration>=.16&&r.mean<=3){
+   if(reasons.length)r.reason=reasons.join(' · ')
+   // Una subida inicial corta seguida de una bajada mucho mayor es preparación.
+   if(descent&&setup&&setup.dist<.6*r.dist)result.pop()
+   setup=!descent&&!result.length?r:null
+   result.push(r)
+  }
+  high=top
+  low=i
+  press=reversed=false
+ }
+ return result
+}
+let original=[],selected=null,playId=0
+function calculate(){
+ original=detect(points,scale,lift==='Banca'?.08:.14,rearView,lift==='Banca')
+ restoreReps()
+}
+function restoreReps(){
+ closeReview()
+ all=original.slice()
+ updateReview()
+}
+function updateReview(){
+ unsaved=true
+ reps=all.filter(r=>!r.reason&&!r.excluded)
+ render()
+}
+function closeReview(){
+ playId++
+ selected=null
+ $('review').hidden=true
+}
+function showReview(){
+ const r=selected,i=all.indexOf(r)
+ $('review').hidden=false
+ $('interval').textContent='Tramo '+(i+1)+' · '+fmt(r.t)+' – '+fmt(points[r.b].t)+' s'
+ $('reason').textContent=r.excluded?'Excluida':r.reason||'Confirmada'
+ $('include').hidden=!r.reason&&!r.excluded
+ $('include').textContent=r.excluded?'Restaurar':'Confirmar'
+ $('exclude').hidden=!!r.excluded
+ $('merge').disabled=i===all.length-1
+ $('aPrev').disabled=r.a<=(all[i-1]?.b??0)
+ $('bNext').disabled=r.b>=(all[i+1]?.a??points.length-1)
+ $('aNext').disabled=$('bPrev').disabled=r.b-r.a<=3
+}
+async function playRep(r){
+ remark=false
+ selected=r
+ showReview()
+ $('scene').scrollIntoView({block:'start'})
+ const id=++playId
+ for(let i=r.a;i<=r.b&&id===playId;i++){
+  try{await seek(points[i].t)}catch{if(id===playId)msg('No se pudo leer el cuadro.');return}
+  await new Promise(done=>setTimeout(done,1000/30))
+ }
+}
+function replaceRep(r,items,count=1){
+ playId++
+ all.splice(all.indexOf(r),count,...items)
+ if(selected===r)selected=items[0]
+ if(selected)showReview()
+ updateReview()
+}
+function manual(a,b){
+ return {...measure(points,scale,a,b),reason:'Edición manual · revisá los límites'}
+}
+function adjust(edge,step){
+ const r=selected,a=r.a+(edge==='a'?step:0),b=r.b+(edge==='b'?step:0)
+ replaceRep(r,[manual(a,b)])
+ move(points[selected[edge]].t)
+}
+$('aPrev').onclick=()=>adjust('a',-1)
+$('aNext').onclick=()=>adjust('a',1)
+$('bPrev').onclick=()=>adjust('b',-1)
+$('bNext').onclick=()=>adjust('b',1)
+$('playRep').onclick=()=>playRep(selected)
+$('closeRep').onclick=closeReview
+$('include').onclick=()=>{
+ const r=selected
+ if(!r.excluded&&r.dist<=0)return msg('El tramo debe terminar más arriba del inicio.')
+ replaceRep(r,[{...r,excluded:false,reason:r.excluded?r.reason:null}])
+}
+$('exclude').onclick=()=>replaceRep(selected,[{...selected,excluded:true}])
+$('merge').onclick=()=>replaceRep(selected,[manual(selected.a,all[all.indexOf(selected)+1].b)],2)
+$('split').onclick=()=>{
+ const r=selected,k=Math.round((v.currentTime-points[0].t)*30)
+ if(k-r.a<3||r.b-k<3)return msg('Elegí un cuadro interior con al menos 0,1 s a cada lado.')
+ replaceRep(r,[manual(r.a,k),manual(k,r.b)])
+}
 function fmt(x){return x==null?'—':x.toFixed(2).replace('.',',')}
 function render(){
  $('out').hidden=false;$('title').textContent=lift+(rearView?' · ¾ trasero':'')+' · '+reps.length+' rep.'
  $('rows').replaceChildren()
- const m=metrics(reps,configValues());reps.forEach((r,i)=>{
- let row=$('rows').insertRow()
- for(let x of [i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t)])row.insertCell().textContent=x
- let b=document.createElement('button');b.textContent='×';b.title='Excluir repetición';b.className='plain';b.onclick=()=>{unsaved=true;reps.splice(i,1);render()};row.insertCell().append(b)
+ const m=metrics(reps,configValues())
+ all.forEach(r=>{
+  const i=reps.indexOf(r),row=$('rows').insertRow()
+  const status=r.excluded?'Excluida':r.reason?'Revisar':i+1
+  const values=[status,fmt(r.mean),...(i<0?['—','—','—']:extra(m,i)),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t)]
+  for(const x of values)row.insertCell().textContent=x
+  row.style.cursor='pointer'
+  row.onclick=()=>playRep(r)
+  const b=document.createElement('button')
+  b.textContent=r.excluded?'Restaurar':r.reason?'Revisar':'×'
+  b.title=r.excluded?'Restaurar repetición':r.reason||'Excluir repetición'
+  b.className='plain'
+  b.onclick=e=>{
+   e.stopPropagation()
+   if(r.reason&&!r.excluded)return playRep(r)
+   replaceRep(r,[{...r,excluded:!r.excluded}])
+  }
+  row.insertCell().append(b)
  })
  showMetrics(m)
  $('note').textContent=warning+' '+(!all.length?'No se detectaron subidas suficientes. Revisá la escala y el encuadre.':'')
- $('csv').disabled=!reps.length;$('restore').hidden=all.length===reps.length
+ $('csv').disabled=!reps.length;$('restore').hidden=all.length===original.length&&all.every((r,i)=>r===original[i])
  let c=$('chart'),w=c.width=c.clientWidth*2,h=c.height=320,g=c.getContext('2d')
  let heights=points.map(p=>100*scale*(points[0].y-p.y)),lo=Math.floor(Math.min(...heights)),hi=Math.max(lo+1,Math.ceil(Math.max(...heights)))
  let Y=z=>30+(hi-z)/(hi-lo)*245,X=i=>78+i*(w-100)/(points.length-1)
  g.font='24px Arial';g.fillStyle='#bbb';g.strokeStyle='#393c40'
  for(let y of [lo,(lo+hi)/2,hi]){g.fillText(Math.round(y),0,Y(y)+7);g.beginPath();g.moveTo(78,Y(y));g.lineTo(w,Y(y));g.stroke()}
  function line(a,b,color){g.strokeStyle=color;g.lineWidth=5;g.beginPath();for(let i=a;i<=b;i++)g.lineTo(X(i),Y(heights[i]));g.stroke()}
- line(0,points.length-1,'#8d9298');for(let r of reps)line(r.a,r.b,lime)
+ line(0,points.length-1,'#8d9298');for(const r of all)line(r.a,r.b,r.excluded?'#666':r.reason?'#ffb599':lime)
+ c.onclick=e=>{
+  const x=e.offsetX*w/c.clientWidth
+  const r=all.find(r=>X(r.a)-5<=x&&x<=X(r.b)+5)
+  if(r)playRep(r)
+ }
   /* El embed se entera cuando hay un resultado para revisar (lifecycle #1).
      Si ya no quedan reps (excluidas o recalibradas), se invalida el preview. */
   if(window.BARRA_ONRESULT&&reps.length)window.BARRA_ONRESULT({reps:reps.length})
   else if(window.BARRA_ONWORK)window.BARRA_ONWORK()
  }
-$('restore').onclick=()=>{reps=all.slice();render()}
+$('restore').onclick=restoreReps
 $('csv').onclick=()=>{
  unsaved=false
  let a=document.createElement('a');a.download='Barra-'+lift+'.csv'
