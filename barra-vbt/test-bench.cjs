@@ -39,7 +39,7 @@ console.log('Banca OK')
 const elements={}
 const $=id=>elements[id]??={}
 const points=Array.from({length:90},(_,i)=>({t:i/30,y:-i}))
-const editor=new Function('$','points',`
+const editor=new Function('$','points','v',`
  let all=[],reps=[],scale=.01,lift='Banca',rearView=false,unsaved=false
  function render(){}
  function move(){}
@@ -47,8 +47,8 @@ const editor=new Function('$','points',`
  original=[measure(points,scale,0,20),measure(points,scale,40,60)]
  restoreReps()
  selected=all[0]
- return ()=>({all,reps,original})
-`)($,points)
+ return ()=>({all,reps,original,restoreReps})
+`)($,points,{currentTime:1})
 const second=editor().reps[1]
 $('aNext').onclick()
 assert.deepEqual(editor().reps,[second])
@@ -63,6 +63,15 @@ assert.equal(editor().reps[0].a,1)
 $('merge').onclick()
 assert.equal(editor().all.length,1)
 assert.equal(editor().reps.length,0)
+const identity=editor().all
+$('split').onclick()
+assert.equal(editor().all.length,2)
+assert.equal(editor().reps.length,0)
+assert.equal(editor().all[0].b,30)
+assert.equal(editor().all[1].a,30)
+editor().restoreReps()
+assert.equal(editor().all,identity)
+assert.deepEqual(editor().reps,editor().original)
 console.log('Revisión OK')
 
 // En peso muerto de perfil el ascenso inicial sigue contando sin descenso.
@@ -70,3 +79,23 @@ console.log('Revisión OK')
 const pull=Array.from({length:31},(_,i)=>({t:i/30,y:-i}))
 assert.equal(detect(pull,.01,.14,false).length,1)
 assert.equal(detect(pull,.01,.14,true).length,0)
+
+// La barra puede seguir moviéndose milímetros durante el bloqueo.
+const drift=bench([...base,[18,0],[30,.3],[10,2],[15,2]])
+assert.equal(drift.length,1)
+assert.ok(!drift[0].reason)
+assert.equal(drift[0].b,93)
+assert.ok(Math.abs(drift[0].mean-.5)<1e-6)
+const early=bench([...base,[6,-24],[6,-30],[18,0],[30,0]])
+assert.equal(early.length,1)
+assert.match(early[0].reason,/Reversión/)
+// El despegue puede ser menor al umbral de detección de un empuje.
+const partial=bench([[15,0],[12,6],[15,6],[30,-24],[30,-24],[18,2],[20,2]])
+assert.match(partial[0].reason,/Incompleta/)
+const cut=bench([...base,[6,-24]])
+assert.equal(cut.length,1)
+assert.match(cut[0].reason,/Incompleta/)
+// Un bloqueo que deriva no debe modificar la siguiente repetición.
+const pair=bench([...base,[18,0],[30,.3],[30,-30],[18,0],[30,0]])
+assert.deepEqual(pair.map(r=>[r.a,r.b,r.reason]),[[75,93,undefined],[153,171,undefined]])
+console.log('Banca: deriva, reversión temprana y cortes OK')

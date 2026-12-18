@@ -90,6 +90,7 @@ let reviewSeq=0
 /* Each calculate() produces a fresh all[]; identity belongs to that analysis,
    not its numeric measurements, session, or configuration. */
 let saveBusy=false,lastSnap=null,reviewSource=null,pendingQueue=[]
+window.BARRA_REVIEW_LOCKED=()=>reviewSource===all&&!!lastSnap
 function newReviewId(){
  return 'rev-'+(self.crypto&&typeof self.crypto.randomUUID==='function'
   ? self.crypto.randomUUID()
@@ -189,7 +190,9 @@ $('saveSet').onclick=async()=>{
     cualquier await, para que un reintento no cambie de destino; el bloque se
     resuelve por lift en cada guardado (ver persistReviewedSet). */
  const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
- const marked=all.map((r,i)=>Object.assign(rep(r),{seq:i+1,included:reps.includes(r)}))
+ // Los candidatos sin confirmar no son exclusiones recuperables. Conservar
+ // la numeración original aun si un tramo no llega al historial ni al CSV.
+ const marked=all.flatMap((r,i)=>r.reason?[]:[{...rep(r),seq:i+1,included:reps.includes(r)}])
  if(reviewSource===all&&lastSnap){
   if(lastSnap.pending){
    $('saved').textContent='Esta serie está pendiente. Usá Reintentar en la lista de guardados pendientes.'

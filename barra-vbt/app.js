@@ -95,6 +95,7 @@ function draw(p){
  $('seek').value=v.currentTime;$('time').textContent=v.currentTime.toFixed(2)+' s'
  $('run').disabled=busy||marks.length!==requiredMarks()||!!points.length
  $('preview').disabled=$('run').disabled
+ showDiameter()
  $('trim').hidden=busy||!!points.length
  showRange()
  magnify()
@@ -244,7 +245,6 @@ async function run(preview=false,resumeAt=null){
   if(trimStart!=null&&Math.abs(trimStart-v.currentTime)>.001){
    move(trimStart);return msg('Marcá el disco en el inicio elegido.')
   }
-  if(!example&&!preview&&!confirm('¿Confirmás un diámetro de '+$('diam').value+' cm?'))return
   scale=+$('diam').value/200/r
   start=v.currentTime
   points=[]
@@ -285,7 +285,14 @@ async function run(preview=false,resumeAt=null){
 }
 $('preview').onclick=()=>run(true)
 $('run').onclick=()=>run()
-$('diam').onchange=()=>{if(points.length>=2&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
+// La confirmación forma parte del botón. Un iframe de otro origen puede
+// bloquear window.confirm, lo que impediría analizar cualquier video real.
+function showDiameter(){
+ const d=$('diam')
+ $('run').textContent=d.value&&d.checkValidity()?'Confirmar '+d.value+' cm y analizar':'Analizar serie'
+}
+$('diam').oninput=showDiameter
+$('diam').onchange=()=>{showDiameter();if(points.length>=2&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
 function detect(P,s,min,requireDescent=false,bench=min===.08&&!requireDescent){
  const H=P.map(p=>(P[0].y-p.y)*s),A=H.map((a,i)=>(2*a+(H[i-1]??a)+(H[i+1]??a))/4)
  if(bench)return detectBench(P,s,min,H,A)
@@ -325,12 +332,17 @@ function measure(P,s,a,b){
 }
 function detectBench(P,s,min,H,A){
  const result=[]
- let high=0,low=0,top=0,press=false,reversed=false,setup=null
+ // Una subida corta puede revertirse antes de alcanzar los 8 cm.
+ // Se sigue desde los 4 cm, pero sólo un empuje completo puede contar.
+ const candidateMin=.04
+ let high=0,low=0,top=0,press=false,reversed=false,setup=null,phaseStart=0
  for(let i=1;i<A.length;i++){
   if(!press){
-   if(A[i]>=A[high]&&A[i]-A[low]<.005&&A[i]<=A[i-1])high=low=i
+   // Actualizar la altura de referencia incluso tras un despegue corto.
+   if(A[i]>=A[high]&&A[high]-A[low]<min-.005&&A[i]-A[low]<min-.005)high=i
    if(A[i]<=A[low])low=i
-   if(A[i]-A[low]<min-.005)continue
+   const threshold=A[high]-A[low]>=min-.005?candidateMin:min
+   if(A[i]-A[low]<threshold-.005)continue
    press=true
    top=i
   }
@@ -340,15 +352,20 @@ function detectBench(P,s,min,H,A){
   const falling=A[top]-A[i]>.035
   if(falling&&!nearTop)reversed=true
   // Esperar 100 ms de estabilidad, salvo si ya empezó otra bajada.
-  const stable=i>=top+3&&A[top]-A[i]<.005
+  // La estabilidad depende del rango de alturas en 100 ms. Una deriva
+  // leve puede crear un máximo nuevo en cada muestra hasta el rack.
+  const windowStart=i-3
+  const heights=H.slice(Math.max(0,windowStart),i+1)
+  const stable=windowStart>low&&Math.max(...heights)-Math.min(...heights)<=.002
+   &&Math.abs(A[top]-H[windowStart])<.005
   const complete=nearTop&&(stable||falling)
   if(!complete&&i<A.length-1)continue
 
   // La media móvil desplaza los extremos. Medir en la señal original,
   // desde el último cuadro en el pecho hasta el primero en el bloqueo.
-  let a=low,b=top
+  let a=low,b=stable?windowStart:top
   for(let k=Math.max(0,low-1);k<=low+1;k++)if(H[k]<=H[a])a=k
-  for(let k=Math.max(a+1,top-1);k<=Math.min(i,top+1);k++)if(H[k]>H[b])b=k
+  if(!stable)for(let k=Math.max(a+1,top-1);k<=Math.min(i,top+1);k++)if(H[k]>H[b])b=k
   const chest=H[a],lockout=H[b]
   while(a+1<b&&H[a+1]-chest<.0015)a++
   while(b>a+1&&lockout-H[b-1]<.0015)b--
@@ -357,9 +374,10 @@ function detectBench(P,s,min,H,A){
   if(!descent)reasons.push('Sin descenso previo · posible despegue')
   if(reversed)reasons.push('Reversión durante el empuje')
   if(!complete)reasons.push('Incompleta · sin bloqueo')
-  const loss=P.slice(high,i+1).find(p=>p.lost)
+  const loss=P.slice(phaseStart,i+1).find(p=>p.lost)
   if(loss)reasons.push('Pérdida de seguimiento · '+(loss.lossTime??loss.t).toFixed(2)+' s')
-  if(r.dist>=min&&r.duration>=.16&&r.mean<=3){
+  const shortAttempt=descent&&!complete&&r.dist>=candidateMin
+  if((r.dist>=min||shortAttempt)&&r.duration>=.16&&r.mean<=3){
    if(reasons.length)r.reason=reasons.join(' · ')
    // Una subida inicial corta seguida de una bajada mucho mayor es preparación.
    if(descent&&setup&&setup.dist<.6*r.dist)result.pop()
@@ -367,6 +385,7 @@ function detectBench(P,s,min,H,A){
    result.push(r)
   }
   high=top
+  phaseStart=i+1
   low=i
   press=reversed=false
  }
@@ -374,12 +393,13 @@ function detectBench(P,s,min,H,A){
 }
 let original=[],selected=null,playId=0
 function calculate(){
+ all=[] // Nueva identidad de análisis, incluso si las mediciones son iguales.
  original=detect(points,scale,lift==='Banca'?.08:.14,rearView,lift==='Banca')
  restoreReps()
 }
 function restoreReps(){
  closeReview()
- all=original.slice()
+ all.splice(0,all.length,...original) // Restaurar no crea otra serie guardable.
  updateReview()
 }
 function updateReview(){
@@ -416,20 +436,26 @@ async function playRep(r){
   await new Promise(done=>setTimeout(done,1000/30))
  }
 }
+function reviewLocked(){
+ if(!globalThis.BARRA_REVIEW_LOCKED?.())return false
+ msg('Esta serie ya se envió a guardar. Revisá el historial o iniciá otro análisis.')
+ return true
+}
 function replaceRep(r,items,count=1){
+ if(reviewLocked())return
  playId++
  all.splice(all.indexOf(r),count,...items)
  if(selected===r)selected=items[0]
  if(selected)showReview()
  updateReview()
+ return true
 }
 function manual(a,b){
  return {...measure(points,scale,a,b),reason:'Edición manual · revisá los límites'}
 }
 function adjust(edge,step){
  const r=selected,a=r.a+(edge==='a'?step:0),b=r.b+(edge==='b'?step:0)
- replaceRep(r,[manual(a,b)])
- move(points[selected[edge]].t)
+ if(replaceRep(r,[manual(a,b)]))move(points[selected[edge]].t)
 }
 $('aPrev').onclick=()=>adjust('a',-1)
 $('aNext').onclick=()=>adjust('a',1)
@@ -473,7 +499,10 @@ function render(){
   row.insertCell().append(b)
  })
  showMetrics(m)
- $('note').textContent=warning+' '+(!all.length?'No se detectaron subidas suficientes. Revisá la escala y el encuadre.':'')
+ const pending=all.some(r=>r.reason&&!r.excluded)
+ const note=!all.length?'No se detectaron subidas suficientes. Revisá la escala y el encuadre.':
+  pending?'Los tramos en naranja quedan fuera del guardado y del CSV. Revisalos antes de guardar.':''
+ $('note').textContent=[warning,note].filter(Boolean).join(' ')
  $('csv').disabled=!reps.length;$('restore').hidden=all.length===original.length&&all.every((r,i)=>r===original[i])
  let c=$('chart'),w=c.width=c.clientWidth*2,h=c.height=320,g=c.getContext('2d')
  let heights=points.map(p=>100*scale*(points[0].y-p.y)),lo=Math.floor(Math.min(...heights)),hi=Math.max(lo+1,Math.ceil(Math.max(...heights)))
@@ -492,7 +521,7 @@ function render(){
   if(window.BARRA_ONRESULT&&reps.length)window.BARRA_ONRESULT({reps:reps.length})
   else if(window.BARRA_ONWORK)window.BARRA_ONWORK()
  }
-$('restore').onclick=restoreReps
+$('restore').onclick=()=>{if(!reviewLocked())restoreReps()}
 $('csv').onclick=()=>{
  unsaved=false
  let a=document.createElement('a');a.download='Barra-'+lift+'.csv'

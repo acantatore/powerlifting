@@ -106,9 +106,11 @@ Una actualización se descarga en segundo plano y queda en espera; la app la apl
 
 ## Banca de perfil y revisión
 
-Marcá el inicio y después el fin para acotar la serie. Al volver al inicio, marcá ambos bordes del disco, comprobá la ampliación y usá **Previsualizar 1 s**. Confirmá el diámetro real en cm al analizar. Si el seguimiento se pierde, usá **Remarcar centro y continuar** y tocá el centro en el cuadro indicado.
+Marcá el inicio y después el fin para acotar la serie. Al volver al inicio, marcá ambos bordes del disco, comprobá la ampliación y usá **Previsualizar 1 s**. Comprobá el diámetro real en cm en el botón de análisis. Al tocarlo confirmás esa escala. Si el seguimiento se pierde, usá **Remarcar centro y continuar** y tocá el centro en el cuadro indicado.
 
-La detección busca un descenso, una pausa opcional y una subida de al menos 8 cm hasta el primer bloqueo. Una subida sin descenso visible, una reversión, una pérdida de seguimiento o un final sin bloqueo requieren revisión. Los tramos naranjas quedan fuera de las métricas y del CSV de la serie hasta confirmarlos.
+La detección busca un descenso, una pausa opcional y una subida de al menos 8 cm hasta el primer bloqueo. Una subida sin descenso visible, una reversión, una pérdida de seguimiento o un final sin bloqueo requieren revisión. Los tramos naranjas quedan fuera de las métricas, del historial y de ambos CSV hasta confirmarlos. Solo las repeticiones válidas que excluiste se pueden recuperar desde el historial.
+
+Para detectar el bloqueo se toleran hasta 2 mm de variación en 100 ms. Tras el descenso, una subida interrumpida de al menos 4 cm puede aparecer para revisión aunque no alcance el mínimo automático de 8 cm. Estos umbrales son heurísticos. Revisá en el video dónde terminó el empuje, sobre todo en movimientos lentos o con asistencia.
 
 Tocá una fila o la curva para reproducir el tramo. Ajustá los límites en pasos de 1/30 s del análisis. Para dividir, ubicá el deslizador entre los dos empujes y elegí **Dividir acá**. Ajustá el fin del primero y el inicio del segundo antes de confirmar. **Restaurar** recupera una exclusión individual. **Restaurar repeticiones** recupera la detección original durante la revisión. Corregí antes de guardar la serie.
 
