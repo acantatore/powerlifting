@@ -26,3 +26,8 @@
   #hevy dl div { text-align: center; padding: 10px 2px }
   #hevy dt, #hevy #hevy-pages small { font-size: clamp(12px, 3.4vw, 14px) }
 }
+
+#hevy-privacy { margin-top: 10px; font-size: 14px; color: #c5c9c8 }
+#hevy-privacy summary { font-weight: 500; text-decoration: underline; text-underline-offset: 3px }
+#linkedComparison { margin: 12px 0 6px; padding: 9px 12px; border-left: 3px solid var(--lime); background: #222528; color: #e0e4d9; font-size: 14px }
+#out:has(#linkedComparison:not([hidden])) #effort > :not(#saved) { display: none }

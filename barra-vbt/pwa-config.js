@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.11.2';
+  const APP_VERSION = '1.12.0';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
@@ -15,6 +15,9 @@
     './',
     './index.html',
     './app.js',
+    './hevy.js',
+    './hevy.css',
+    './bench-demo.mp4',
     './vbt.js',
     './sessions.js',
     './idb.js',

@@ -39,8 +39,7 @@ function workoutPage(data, page) {
     throw new Error('Página inválida');
   }
   // Solo estos campos cruzan al navegador, incluso si Hevy amplía su API.
-  const workouts = data.workouts.map(({ id, start_time, exercises }) => ({
-    id: string(id),
+  const workouts = data.workouts.map(({ start_time, exercises }) => ({
     start_time: string(start_time),
     exercises: exercises.map(({ title, exercise_template_id, sets }) => ({
       title: string(title),

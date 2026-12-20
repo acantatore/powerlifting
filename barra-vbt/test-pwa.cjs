@@ -189,7 +189,7 @@ function makeSWVer(appVersion, byName) {
   /* ===== política de caché (pwa-config.js) ===== */
   await test('shell precachea html, js, css, manifest, íconos y demo', () => {
     for (const f of ['index.html', 'app.js', 'vbt.js', 'pwa.js', 'vbt.css', 'manifest.webmanifest',
-      'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'demo.mp4']) {
+      'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'demo.mp4', 'bench-demo.mp4', 'hevy.js', 'hevy.css']) {
       assert.ok(P.SHELL.some(s => s.endsWith(f)), 'falta en SHELL: ' + f);
     }
   });
@@ -485,6 +485,20 @@ function makeSWVer(appVersion, byName) {
     assert.ok(!b.sandbox._skipped, 'una actualización activó sin aviso');
     b.handlers.message[0]({ data: { type: 'SKIP_WAITING' } });
     assert.ok(b.sandbox._skipped, 'SKIP_WAITING no activó');
+  });
+
+  await test('sw: Hevy y el retorno de OAuth quedan fuera de la caché y del fallback', async () => {
+    const sw = runSW();
+    await fire(sw, 'install');
+    for (const path of ['api/hevy/workouts?page=1','api/hevy/session','api/hevy/callback?code=test&state=test','?hevy=connected']) {
+      assert.equal(P.shouldCache(new URL('https://app.test/' + path), 'https://app.test/'), false);
+      for (const mode of ['navigate', 'cors']) {
+        const ev = fetchEvent('https://app.test/' + path, 'GET', mode);
+        sw.handlers.fetch[0](ev);
+        assert.equal(ev.responded, null);
+      }
+    }
+    assert.ok(!sw.added.some(url => url.includes('api/')));
   });
 
   await test('sw: la ruta embed pasa de largo (sin caché ni fallback)', async () => {

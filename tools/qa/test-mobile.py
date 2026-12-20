@@ -1,0 +1,164 @@
+"""Prueba móvil de BARRA en Chrome con HTTPS local y proveedor ficticio."""
+import base64
+import hashlib
+import os
+import subprocess
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse, urlencode
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@contextmanager
+def fixture():
+    with tempfile.TemporaryDirectory() as tmp:
+        key, cert = Path(tmp) / "fixture.key", Path(tmp) / "fixture.crt"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert],
+                       check=True, stderr=subprocess.DEVNULL)
+        # Confiar sólo en la clave efímera del fixture, incluido el service worker.
+        public = subprocess.check_output(["openssl", "x509", "-in", cert, "-pubkey", "-noout"])
+        der = subprocess.check_output(["openssl", "pkey", "-pubin", "-outform", "der"], input=public)
+        fingerprint = base64.b64encode(hashlib.sha256(der).digest()).decode()
+        with subprocess.Popen(["node", Path(__file__).with_name("hevy-fixture.mjs"), key, cert],
+                              stdout=subprocess.PIPE, text=True) as server:
+            try:
+                origin = server.stdout.readline().strip()
+                assert origin.startswith("https://127.0.0.1:")
+                yield origin, fingerprint
+            finally:
+                server.terminate()
+
+
+def choose(page, index="0"):
+    for menu, value in [("workout", "0"), ("exercise", "0"), ("set", index)]:
+        page.select_option("#hevy-" + menu, value)
+
+
+def check_reps(page):
+    expect(page.locator("#out")).to_be_visible(timeout=30000)
+    expect(page.locator("#hevy-confirmed")).to_have_text("2")
+    expect(page.locator("#hevy-doubtful")).to_have_text("0")
+    expect(page.locator("#saveSet")).to_be_disabled()
+    values = page.evaluate("reps.map(r=>r.mean)")
+    assert abs(values[0] - .5) < .04 and abs(values[1] - 1/3) < .04, values
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # Sin carga, potencia, volumen ni intensidad en el CSV de un vínculo.
+    for row in page.evaluate("exportData().slice(1)"):
+        assert all(row.split(';')[i] == '' for i in (2, 8, 17, 19)), row
+    page.locator("#rows tr").first.click()
+    page.click("#aNext")
+    expect(page.locator("#hevy-doubtful")).to_have_text("1")
+    expect(page.locator("#hevy-confirmed")).to_have_text("1")
+    page.click("#include")
+    expect(page.locator("#hevy-confirmed")).to_have_text("2")
+    page.click("#restore")
+
+
+def check_link(page, origin):
+    # Interceptar el salto al proveedor y volver al callback HTTP real de BARRA.
+    def authorize(route):
+        params = parse_qs(urlparse(route.request.url).query)
+        assert params["scope"] == ["read-workout"]
+        assert params["code_challenge_method"] == ["S256"]
+        callback = origin + "/api/hevy/callback"
+        assert params["redirect_uri"] == [callback]
+        result = urlencode({"state": params["state"][0], "code": "fixture-code"})
+        route.fulfill(status=302, headers={"Location": callback + "?" + result})
+
+    page.route("https://hevy.com/oauth/authorize**", authorize)
+    page.goto(origin)
+    page.wait_for_function("navigator.serviceWorker.controller !== null")
+    page.click("#hevy-panel > summary")
+    page.click("#hevy-connect")
+    page.click("#hevy-load")
+    assert page.url == origin + "/"
+    page.select_option("#hevy-workout", "0")
+    expect(page.locator("#hevy-exercise")).to_be_disabled()
+    page.click("#hevy-next")
+    expect(page.locator("#hevy-page")).to_contain_text("2 de 3")
+    choose(page, "1")
+    expect(page.locator("#hevy-recorded")).to_have_text("3")
+    expect(page.locator("#kg")).to_have_value("137.5")
+    # El clip simula un archivo del dispositivo. Se calibra con dos toques.
+    page.set_input_files("#file", ROOT / "barra-vbt/bench-demo.mp4")
+    screen = page.locator("#screen")
+    expect(screen).to_be_visible()
+    expect(page.locator("#kg")).to_have_value("137.5")
+    page.fill("#kg", "137.25")
+    size = screen.bounding_box()
+    for y in (68, 248):
+        screen.tap(position={"x": 240*size["width"]/640, "y": y*size["height"]/480})
+    page.click("#run")
+    check_reps(page)
+    expect(page.locator("#hevy-comparison")).to_contain_text("difiere")
+    page.evaluate("document.getElementById('saveSet').onclick()")
+    with page.expect_download() as download:
+        page.click("#pwa-backup")
+    state = download.value.path().read_text() + page.evaluate("JSON.stringify(localStorage)")
+    for marker in ("137.25", "137.5", "private-workout", "Bench Press", "fake-access", "discard-"):
+        assert marker not in state, marker
+    assert page.evaluate("""async () => (await (await caches.open(BARRA_PWA.CACHE_NAME)).keys())
+        .every(r => !r.url.includes('/api/') && !r.url.includes('?'))""")
+    page.click("#hevy-disconnect")
+    expect(page.locator("#hevy-status")).to_contain_text("desconectado")
+    expect(page.locator("#kg")).to_have_value("")
+    expect(page.locator("#linkedComparison")).to_be_hidden()
+    assert "137.5" not in page.locator("#hevy").text_content()
+    assert not page.context.cookies(origin)
+    page.fill("#kg", "97.5")
+    expect(page.locator("#saveSet")).to_be_enabled()
+    assert page.evaluate("exportData()[1].split(';')[2]") == "97,5"
+    print("OAuth simulado, paginación, clip local, revisión, respaldo y desconexión OK")
+
+
+def check_offline(page, origin, output):
+    page.context.set_offline(True)
+    page.goto(origin)
+    page.click("#hevy-panel > summary")
+    page.click("#hevy-try")
+    choose(page)
+    page.click("#hevy-video")
+    check_reps(page)
+    if output:
+        # Mostrar un cuadro con el recorrido completo del primer empuje.
+        page.evaluate("() => seek(4)")
+        output.mkdir(exist_ok=True, parents=True)
+        for target, name in [("#hevy-panel", "01-serie"), ("#work", "02-video"), ("#out", "03-velocidad")]:
+            page.eval_on_selector(target, "el => el.scrollIntoView({block:'start'})")
+            page.screenshot(path=output / (name + ".png"))
+    page.select_option("#hevy-set", "2")
+    expect(page.locator("#kg")).to_have_value("102.06")
+    page.click("#hevy-disconnect")
+    expect(page.locator("#kg")).to_have_value("")
+    page.click("#reset")
+    page.get_by_role("button", name="Sentadilla", exact=True).click()
+    page.click("#demo")
+    expect(page.locator("#out")).to_be_visible(timeout=30000)
+    expect(page.locator("#title")).to_contain_text("Sentadilla · 2 rep.")
+    print("PWA sin red, serie ficticia, kg/lb y flujo manual OK")
+
+
+if __name__ == "__main__":
+    with fixture() as (base, spki), sync_playwright() as pw:
+        binary = os.getenv("CHROME_BIN")
+        browser = pw.chromium.launch(executable_path=binary, channel=None if binary else "chrome",
+                                     args=["--ignore-certificate-errors-spki-list=" + spki])
+        context = browser.new_context(viewport={"width":390,"height":844}, is_mobile=True,
+                                      has_touch=True, locale="es-AR",
+                                      timezone_id="America/Argentina/Buenos_Aires")
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            check_link(page, base)
+            shots = os.getenv("BARRA_SHOTS")
+            check_offline(page, base, Path(shots) if shots else None)
+            assert not errors, errors
+        finally:
+            if errors:
+                print(errors)
+            browser.close()

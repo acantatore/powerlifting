@@ -177,7 +177,10 @@ function revertProfileContribution(revId){
   return d.entries.length!==n
  })
 }
+// El embed no monta el selector. Un vínculo permanece en memoria sólo en la app.
+function usingHevy(){return typeof linkedBench!=='undefined'&&linkedBench!=null}
 $('saveSet').onclick=async()=>{
+ if(usingHevy())return
  let m=metrics(reps,configValues())
  if(!m.kg||!m.n||example||warning)return
  if(!$('rpe').reportValidity())return
@@ -210,7 +213,7 @@ $('saveSet').onclick=async()=>{
   profileKey:key(), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
-  algorithmVersion:lift==='Banca'?'bench-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
+  algorithmVersion:lift==='Banca'?'bench-3':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
   targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
   sessionId:activeSession?activeSession.id:null,
   blockId:activeSession?(activeSession.blockId||null):null,
@@ -640,8 +643,8 @@ function extra(m,i){
 }
 function showMetrics(m){
  $('stats').replaceChildren();$('bars').replaceChildren()
- $('saveSet').disabled=!!(example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
- $('saved').textContent=example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':reviewSource===all&&lastSnap?(lastSnap.pending?'Serie pendiente. Usá Reintentar.':'Serie guardada en '+lastSnap.lift):''
+ $('saveSet').disabled=!!(usingHevy()||example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
+ $('saved').textContent=usingHevy()?'Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.':example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':reviewSource===all&&lastSnap?(lastSnap.pending?'Serie pendiente. Usá Reintentar.':'Serie guardada en '+lastSnap.lift):''
  if(!m.n){$('summary').textContent='Sin repeticiones';return}
  let list=[['Mejor media',fmt(m.best)+' m/s'],['Media de la serie',fmt(m.mean)+' m/s'],['Pico máximo',fmt(m.peak)+' m/s'],['Pérdida final',m.n>1?fmt(m.loss.at(-1))+' %':'—']]
  if(m.kg)list.push(['Volumen',+m.volume.toFixed(2)+' kg'],['Potencia media¹',Math.round(m.kg*9.81*m.mean)+' W'])
@@ -656,7 +659,10 @@ function showMetrics(m){
  $('summary').textContent=(m.goal?m.hit+' de '+m.n+' alcanzaron '+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?'Límite del '+m.limit+' % alcanzado en la repetición '+m.first+'.':'No alcanzaste el límite del '+m.limit+' %.'):'')
 }
 function exportData(){
- let m=metrics(reps,configValues())
+ // También se excluyen potencia, volumen e intensidad, que revelarían la carga.
+ const config=configValues()
+ if(usingHevy())config.kg=null
+ let m=metrics(reps,config)
  return ['Ejercicio;Angulo;Carga_kg;Diametro_cm;Rep;Media_m_s;Perdida_pct;Delta_objetivo_m_s;Potencia_gravedad_W;Pico_m_s;Recorrido_cm;Duracion_s;Inicio_s;Objetivo_m_s;Limite_pct;Primera_rep_limite;Media_serie_m_s;Volumen_kg;1RM_real_kg;Intensidad_pct;RPE;Estado',...reps.map((r,i)=>[lift,viewName(),m.kg,Number($('diam').value),i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t),m.goal,m.limit,m.first,fmt(m.mean),m.volume||null,m.rm,m.intensity?fmt(m.intensity):null,m.rpe,example?'Simulado':warning?'Parcial':'Completo'].map(x=>x==null||x==='—'?'':String(x).replace('.',',')).join(';'))]
 }
 loadProfile()

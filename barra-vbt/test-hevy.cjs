@@ -300,3 +300,17 @@ test('Sin servidor y con el análisis ocupado siguen disponibles el flujo manual
   assert.equal(h.nodes.set.value, '')
   assert.match(h.nodes.empty.textContent, /termine el análisis/)
 })
+
+test('Reconoce variantes de barra por plantilla incluso cuando cambia el idioma', async () => {
+  const workouts = [{ start_time:'2026-01-12T12:34:00Z', exercises:[
+    {...item('Bankdrücken'), exercise_template_id:'79D0BB3A'},
+    {...item('Enges Bankdrücken'), exercise_template_id:'35B51B87'},
+    item('Bench Press (Machine)')
+  ] }]
+  const h = harness({replies:[connected, { page:1, page_count:1, workouts }]})
+  await h.click('connect')
+  await h.click('load')
+  h.choose('workout', 0)
+  assert.equal(h.nodes.exercise.options.length, 3)
+  assert.match(h.nodes.exercise.options[2].text, /Enges Bankdrücken/)
+})

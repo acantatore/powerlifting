@@ -19,10 +19,13 @@
   const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null
   const list = value => Array.isArray(value) ? value : []
 
+  // Banca con barra, agarre cerrado, declinada, inclinada y pies arriba.
+  // Los identificadores también funcionan si cambia el idioma del catálogo.
+  const benchTemplates = new Set(['79D0BB3A','35B51B87','DA0F0470','50DFDFAB','867AC3B6'])
   function isBench(exercise) {
     const title = exercise.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     if (/\b(dumbbells?|mancuernas?|machine|maquina|cable|squat|deadlift|sentadilla|peso muerto|dips?|fondos?|rows?|remos?)\b/.test(title)) return false
-    return exercise.exercise_template_id === '79D0BB3A' ||
+    return benchTemplates.has(exercise.exercise_template_id) ||
       /\b(bench[ -]?press|press (?:de |en )?(?:banc[ao]|plano|inclinado|declinado)|spoto press|supino)\b/.test(title) ||
       /^(?:bench|banca)\b/.test(title)
   }
@@ -78,6 +81,11 @@
       <details class="box" id="hevy-panel">
         <summary>Banca con Hevy <span id="hevy-badge">Opcional</span></summary>
         <p id="hevy-intro">Compará una serie registrada con tu video de perfil. Al conectar, BARRA usa tu sesión vigente o te pide permiso para leer entrenamientos. El servidor descarta el usuario y la foto que recibe de Hevy.</p>
+        <details id="hevy-privacy">
+          <summary>Datos y desconexión</summary>
+          <p>Cuando pedís una página, el servidor de BARRA lee hasta cinco entrenamientos de Hevy. Tu navegador recibe la fecha, los ejercicios, las cargas y las repeticiones. Solo conserva la página actual en memoria. El servidor guarda las credenciales en memoria hasta dos horas. No hay sincronización automática.</p>
+          <p>Desconectar elimina la sesión de BARRA en este navegador. Para revocar el permiso también en Hevy, abrí Apps and AI plugins en tu perfil. BARRA detecta la revocación en la siguiente consulta.</p>
+        </details>
         <div class="row" id="hevy-actions">
           <button type="button" id="hevy-connect">Conectar Hevy</button>
           <button type="button" id="hevy-try">Probar sin cuenta</button>

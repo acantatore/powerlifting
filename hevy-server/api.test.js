@@ -22,9 +22,9 @@ function token(account, extra = {}) {
 
 function pageData(id, page = 1) {
   return { page, page_count: 3, workouts: [{
-    id, start_time: '2026-04-01T19:05:02Z',
+    start_time: id === 'b' ? '2026-04-02T19:05:02Z' : '2026-04-01T19:05:02Z',
     exercises: [{
-      title: 'Bench Press (Barbell)', exercise_template_id: '05293BCA',
+      title: 'Bench Press (Barbell)', exercise_template_id: '79D0BB3A',
       sets: [{ index: 0, weight_kg: 105.5, reps: 3 }, { index: 1, weight_kg: null, reps: null }]
     }]
   }] };
@@ -33,7 +33,7 @@ function pageData(id, page = 1) {
 function fakePage(account, page) {
   const data = pageData(account, page);
   const workout = data.workouts[0];
-  Object.assign(workout, { title: 'private', description: 'private', media: ['private'] });
+  Object.assign(workout, { id: account, title: 'private', description: 'private', media: ['private'] });
   Object.assign(workout.exercises[0], { notes: 'private', pinned_notes: ['private'] });
   workout.exercises[0].sets[0].rpe = 8;
   return Response.json(data);
@@ -296,7 +296,7 @@ test('límites y fallos transitorios no se confunden con revocaciones ni filtran
     [502, () => new Response('private-error', { status: 503 })],
     [502, () => { throw new Error('private-error'); }],
     [502, () => Response.json({ ...pageData('a'), page: 2 })],
-    [502, () => Response.json(pageData({ notes: 'private-error' }))]
+    [502, () => Response.json({ ...pageData('a'), workouts: [{start_time:{ notes:'private-error' }}] })]
   ]) {
     fake.read = read;
     const res = await send('workouts', cookie);
