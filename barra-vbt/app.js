@@ -345,7 +345,7 @@ function detectBench(P,s,min,H,A){
  const result=[]
  // Una subida corta puede revertirse antes de alcanzar los 8 cm.
  // Se sigue desde los 4 cm, pero sólo un empuje completo puede contar.
- const candidateMin=.04
+ const candidateMin=.04,lockoutTolerance=.005
  let high=0,low=0,top=0,press=false,reversed=false,setup=null,phaseStart=0
  for(let i=1;i<A.length;i++){
   if(!press){
@@ -359,18 +359,15 @@ function detectBench(P,s,min,H,A){
   }
   if(A[i]>A[top])top=i
   const descent=A[high]-A[low]>=min-.005
-  const nearTop=!descent||A[top]>=A[high]-.035
   const falling=A[top]-A[i]>.035
-  if(falling&&!nearTop)reversed=true
   // Esperar 100 ms de estabilidad, salvo si ya empezó otra bajada.
   // La estabilidad depende del rango de alturas en 100 ms. Una deriva
   // leve puede crear un máximo nuevo en cada muestra hasta el rack.
   const windowStart=i-3
   const heights=H.slice(Math.max(0,windowStart),i+1)
   const stable=windowStart>low&&Math.max(...heights)-Math.min(...heights)<=.002
-   &&Math.abs(A[top]-H[windowStart])<.005
-  const complete=nearTop&&(stable||falling)
-  if(!complete&&i<A.length-1)continue
+   &&Math.abs(A[top]-H[windowStart])<lockoutTolerance
+  if(!stable&&!falling&&i<A.length-1)continue
 
   // La media móvil desplaza los extremos. Medir en la señal original,
   // desde el último cuadro en el pecho hasta el primero en el bloqueo.
@@ -378,6 +375,13 @@ function detectBench(P,s,min,H,A){
   for(let k=Math.max(0,low-1);k<=low+1;k++)if(H[k]<=H[a])a=k
   if(!stable)for(let k=Math.max(a+1,top-1);k<=Math.min(i,top+1);k++)if(H[k]>H[b])b=k
   const chest=H[a],lockout=H[b]
+  // Una pausa por debajo de la altura previa al descenso no es bloqueo.
+  // Comparar en la señal original también si la próxima bajada es inmediata.
+  const reached=!descent||lockout>=H[high]-lockoutTolerance
+  if(falling&&!reached)reversed=true
+  const complete=reached&&(stable||falling)
+  if(!complete&&i<A.length-1)continue
+
   while(a+1<b&&H[a+1]-chest<.0015)a++
   while(b>a+1&&lockout-H[b-1]<.0015)b--
   const r=measure(P,s,a,b)
@@ -395,7 +399,7 @@ function detectBench(P,s,min,H,A){
    setup=!descent&&!result.length?r:null
    result.push(r)
   }
-  high=top
+  high=b
   phaseStart=i+1
   low=i
   press=reversed=false
