@@ -112,12 +112,38 @@ def check_link(page, origin):
     page.fill("#kg", "97.5")
     expect(page.locator("#saveSet")).to_be_enabled()
     assert page.evaluate("exportData()[1].split(';')[2]") == "97,5"
+    # El mismo video vuelve al flujo manual con otra carga. El reloj y la
+    # asociación de la serie tienen que sobrevivir a dos arranques sin red.
+    page.click("#startFromResults")
+    page.fill("#sessionTitle", "Banca A")
+    page.click("#btnNewSession")
+    expect(page.locator("#sessionName")).to_contain_text("Banca A")
+    page.click("#saveSet")
+    expect(page.locator("#sessionClock")).to_contain_text("1 serie")
     print("OAuth simulado, paginación, clip local, revisión, respaldo y desconexión OK")
 
 
 def check_offline(page, origin, output):
     page.context.set_offline(True)
     page.goto(origin)
+    expect(page.locator("#sessionClock")).to_contain_text("1 serie")
+    expect(page.locator("#sessionName")).to_contain_text("Banca A")
+    page.click("#finishSession")
+    expect(page.locator("#activeWorkout")).to_be_hidden()
+    page.click("#newSession")
+    page.fill("#sessionTitle", "Banca B")
+    page.click("#btnNewSession")
+    expect(page.locator("#sessionName")).to_contain_text("Banca B")
+    page.goto(origin)
+    expect(page.locator("#sessionName")).to_contain_text("Banca B")
+    page.click("#histSessions")
+    expect(page.locator("#sessionHistory")).to_contain_text("Banca A")
+    expect(page.locator("#sessionHistory")).to_contain_text("195,00 kg")
+    expect(page.locator("#sessionHistory")).to_contain_text("Banca B")
+    page.click("#histSessions")
+    page.click("#finishSession")
+    expect(page.locator("#activeWorkout")).to_be_hidden()
+    print("Dos sesiones independientes en el mismo día y recuperación sin red OK")
     page.click("#hevy-panel > summary")
     page.click("#hevy-try")
     choose(page)

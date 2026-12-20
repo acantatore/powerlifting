@@ -208,7 +208,7 @@
   if (restoreInput) restoreInput.addEventListener('change', async () => {
     const file = restoreInput.files && restoreInput.files[0];
     if (!file || !self.VBT || !VBT.importBackup) return;
-    const text = await file.text();
+    let text = await file.text();
     /* Restauración atómica/coherente de AMBOS stores:
        1. validar el documento COMPLETO (perfiles + sesiones) y recolectar
           TODOS los conflictos antes de escribir nada;
@@ -222,11 +222,17 @@
     }
     let schk = null;
     let adapter = null;
-    let hasSessions = false;
-    try { hasSessions = !!JSON.parse(text).sessions; } catch (e) { hasSessions = false; }
-    if (hasSessions && self.BARRA_IDB && self.VBT.checkSessions) {
+    const doc = JSON.parse(text);
+    const legacy = doc.version === 1 && !doc.sessions && self.BARRA_SESSIONS?.upgradeLegacyBackup;
+    const hasSessions = !!(doc.sessions || legacy);
+    if (hasSessions && (!self.BARRA_IDB || !self.VBT.checkSessions || !self.VBT.restoreSessions)) {
+      setStatus('No se puede restaurar sin el almacenamiento de sesiones', 'bad');
+      restoreInput.value = ''; return;
+    }
+    if (hasSessions) {
       try {
         adapter = await BARRA_IDB.open();
+        if (legacy) text = JSON.stringify(await BARRA_SESSIONS.upgradeLegacyBackup(adapter, doc));
         schk = await VBT.checkSessions(text, adapter);
         if (!schk.ok && !schk.conflict) {
           setStatus('Respaldo inválido: ' + schk.error, 'bad');
@@ -318,6 +324,10 @@
     }
     setStatus('Respaldo restaurado', 'ok');
     if (typeof loadProfile === 'function') loadProfile();
+    if (adapter && typeof refreshSessionUI === 'function') {
+      try { await refreshSessionUI(adapter); }
+      catch { setStatus('Respaldo restaurado. Recargá para ver el historial actualizado.', 'bad'); }
+    }
     restoreInput.value = '';
   });
 

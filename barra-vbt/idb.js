@@ -22,6 +22,7 @@
       };
       req.onsuccess = () => {
         const db = req.result;
+        db.onversionchange = () => db.close();
         const tx = (mode, names) => db.transaction(names, mode);
         const adapter = {
           /* put resuelve al completarse la TRANSACCIÓN (no al éxito del request),
@@ -37,13 +38,9 @@
           },
           /* varios objetos en una sola transacción: atómico entre ellos. */
           putMany(store, objs) {
-            return new Promise((res, rej) => {
-              const t = tx('readwrite', [store]);
-              const os = t.objectStore(store);
-              objs.forEach(o => os.put(o));
-              t.oncomplete = () => res(objs);
-              t.onerror = () => rej(t.error);
-              t.onabort = () => rej(t.error || new Error('abort'));
+            return adapter.runTx([store], api => {
+              for (const o of objs) api.put(store, o);
+              return objs;
             });
           },
           get(store, id) {
@@ -76,16 +73,14 @@
           /* ops: [{store,obj}] o [{del:store,id}] en UNA transacción multi-store;
              resuelve sólo al completarse toda la transacción (atómico). */
           tx(ops) {
-            return new Promise((res, rej) => {
-              const names = [...new Set(ops.map(o => o.store || o.del))];
-              const t = tx('readwrite', names);
+            const names = [...new Set(ops.map(o => o.store || o.del))];
+            if (!names.length) return Promise.resolve(true);
+            return adapter.runTx(names, api => {
               for (const o of ops) {
-                const os = t.objectStore(o.store || o.del);
-                if (o.obj != null) os.put(o.obj); else os.delete(o.id);
+                if (o.obj != null) api.put(o.store, o.obj);
+                else api.remove(o.del, o.id);
               }
-              t.oncomplete = () => res(true);
-              t.onerror = () => rej(t.error);
-              t.onabort = () => rej(t.error || new Error('abort'));
+              return true;
             });
           },
           /* Serialización POR DATOS (no por adaptador): corre fn(api) dentro de
@@ -96,9 +91,9 @@
              lecturas dependientes y sus escrituras ven el mismo snapshot y nada
              intermedio (p.ej. un borrado concurrente) puede colarse entre ambas.
              fn puede ser async; se resuelve con su valor al completarse la tx. */
-          runTx(names, fn) {
+          runTx(names, fn, mode = 'readwrite') {
             return new Promise((res, rej) => {
-              const t = tx('readwrite', names);
+              const t = tx(mode, names);
               const bind = store => t.objectStore(store);
               const api = {
                 get: (store, id) => new Promise((r2, j2) => {
@@ -117,12 +112,13 @@
                 remove: (store, id) => bind(store).delete(id)
               };
               let outcome; /* {value} si fn terminó bien, {error} si lanzó */
-              Promise.resolve(fn(api)).then(
+              // Un error síncrono al encolar una operación (p. ej. DataCloneError)
+              // también debe abortar las escrituras ya encoladas.
+              Promise.resolve().then(() => fn(api)).then(
                 value => { outcome = { value }; },
                 error => { outcome = { error }; try { t.abort(); } catch (_) {} }
               );
               t.oncomplete = () => res(outcome && outcome.value);
-              t.onerror = () => rej(t.error);
               t.onabort = () => rej((outcome && outcome.error) || t.error || new Error('abort'));
             });
           }

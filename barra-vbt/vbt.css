@@ -23,3 +23,49 @@
 #views button[aria-pressed=true]{background:#253018;color:var(--lime);border-color:#94ba49}
 #rearHelp{display:flex;align-items:center;gap:14px;margin:12px 0}#rearHelp svg{width:58px;height:76px;flex:none;color:var(--lime)}
 #pwa-bar{width:min(1060px,92%);margin:10px auto 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}#pwa-bar button,#pwa-bar .pick{padding:8px 13px;font-size:13px}.pwa-status{font-size:13px;color:#adb1b6;margin-right:auto}.pwa-status.ok{color:var(--lime)}.pwa-status.bad{color:#ffb599}
+
+/* Sesiones y resultados */
+#sessionBar{margin:20px 0;overflow-wrap:anywhere}
+#sessionBar .row.wrap{align-items:end}
+#sessionBar button{font-size:14px;padding:10px 13px}
+#sessionBar button.plain{padding-inline:3px}
+#sessionBar label{display:grid;gap:6px;font-size:14px;color:#c5c9c8}
+#sessionBar label,#effort label{min-width:0;max-width:100%}
+#sessionBar input,#sessionBar textarea,#sessionBar select,#effort select,#effort #setNotes{
+ font:inherit;color:white;background:#202225;border:1px solid var(--edge);border-radius:9px;
+ min-width:0;max-width:100%;padding:10px;cursor:auto}
+#sessionBar select,#effort select{cursor:pointer}
+#sessionBar select,#effort select,#sessionBar input{min-height:40px}
+#sessionBar dialog{width:min(94%,460px)}
+#sessionBar dialog label{margin-top:14px}
+#sessionBar dialog textarea{resize:vertical}
+#sessionBar dialog .row{margin-bottom:0}
+#sessionBar dialog .row label{margin:0}
+#activeWorkout{margin-right:auto}
+#sessionName{color:var(--lime);display:block}
+#sessionClock{font-variant-numeric:tabular-nums}
+#sessionStatus,#sessionCompare{margin-block:10px}
+#sessionHistory{padding:0;list-style:none}
+#sessionHistory li{margin:10px 0}
+#sessionHistory .sessionTotals{color:var(--lime);display:block;font-weight:500}
+#sessionHistory .sessionNotes{white-space:pre-wrap;margin-block:8px;color:#e3e7df}
+#sessionHistory h3{font-size:16px;margin:20px 0 8px}
+#sessionHistory details details{padding:11px 0;border-top:1px solid var(--edge)}
+#sessionHistory ol{padding:0;list-style:none}
+#sessionHistory .repRow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+#sessionHistory .repRow small{flex:1 1 240px}
+#sessionHistory [data-act^=delete]{color:#ffb599}
+#sessionHistory .repRow button{padding:7px 12px}
+#sessionHistory .row.wrap,#sessionHistory p,#sessionCompare p{margin:8px 0;font-size:14px}
+#effort #setNoteLabel{flex:1 1 160px}
+#effort #setNotes{width:100%}
+@media(max-width:580px){
+ #activeWorkout{flex-basis:100%}
+ #sessionFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #sessionFilters input,#sessionFilters select{width:100%}
+ #sessionHistory details details summary{font-size:14px}
+ #effort #setVariation{flex:1 1 90px}
+ #effort #setBlock{flex:1 0 100%}
+ #sessionBar select,#effort select,#sessionBar input,#sessionBar textarea,#effort input{font-size:16px}
+ #sessionBar button{padding:10px}
+}

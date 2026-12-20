@@ -31,7 +31,6 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <label>Objetivo (m/s)<input id=goal type=number min=.01 max=3 step=.01></label>
 <label>Pérdida límite (%)<input id=limit type=number min=1 max=100 step=1></label>
 <label>1RM real (kg)<input id=rm type=number min=1 max=1500 step=any placeholder="Opcional"></label>
-<label>Variación<select id=variation><option value="">—</option><option value=pausa>Pausa</option><option value=spoto>Spoto</option><option value=box>Box</option></select></label>
 </div>
 <small>Elegí la velocidad media de subida que buscás. El límite marca la primera repetición que alcanza esa pérdida respecto de la más rápida hasta ese momento. Podés dejar ambos campos vacíos.</small>
 <details><summary>Perfil carga-velocidad e historial</summary>
@@ -62,15 +61,61 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <div class="row wrap"><label>Diámetro <input id=diam type=number value=45 min=5 max=100 step=any> cm</label><label>Carga <input type=number id=kg autocomplete=off min=1 max=1500 step=any placeholder="—"> kg</label></div>
 <div class="row wrap"><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button><button id=stop hidden>Detener</button></div>
 <small>El análisis empieza en el inicio marcado o en el cuadro seleccionado y abarca hasta 90 segundos. Usá un video a velocidad normal.</small></div>
-<div class="row wrap" id=sessionBar><button id=newSession>Nueva sesión</button><button id=finishSession>Terminar sesión</button><button id=histSessions>Historial</button><small id=sessionStatus role=status></small></div>
+<section id=sessionBar aria-label="Entrenamiento">
+<div class="row wrap">
+<div id=activeWorkout hidden><b id=sessionName></b><small id=sessionClock role=timer></small></div>
+<button id=newSession>Nueva sesión</button><button id=finishSession hidden>Terminar sesión</button>
+<button id=histSessions aria-controls=sessionPanel aria-expanded=false>Historial</button>
+<button id=expSessions class=plain>Exportar sesiones CSV</button>
+</div>
+<p id=sessionStatus role=status></p>
 <div id=pendingReviews hidden aria-label="Guardados pendientes"></div>
+<section id=sessionPanel hidden aria-label="Historial de sesiones">
+<form id=sessionFilters class="row wrap">
+<label>Desde<input id=filterFrom type=date></label><label>Hasta<input id=filterTo type=date></label>
+<label>Ejercicio<select id=filterLift><option value="">Todos</option></select></label>
+<label>Variación<select id=filterVariation><option value="">Todas</option></select></label>
+<button>Filtrar</button><button type=button id=clearFilters class=plain>Limpiar</button>
+</form>
+<div id=sessionCompare class=box hidden></div>
 <ol id=sessionHistory hidden></ol>
-<div id=sessionDialog hidden role=dialog aria-label="Sesión activa"><p>Hay una sesión activa. ¿Reanudarla o empezar una nueva?</p><button id=btnResume>Reanudar</button><button id=btnNewSession>Nueva</button></div>
-<div id=sessionCompare hidden></div>
+</section>
+<dialog id=sessionDialog aria-labelledby=sessionHeading>
+<form method=dialog>
+<h2 id=sessionHeading>Nueva sesión</h2>
+<p id=activePrompt hidden></p>
+<label>Título<input id=sessionTitle placeholder="Opcional"></label>
+<label id=sessionStartLabel>Inicio (hora local)<input id=sessionStart type=datetime-local step=1 required></label>
+<label>Notas<textarea id=sessionNotes rows=3 placeholder="Opcional"></textarea></label>
+<div class="row wrap"><button class=primary id=btnNewSession value=save>Empezar</button><button id=btnResume value=resume formnovalidate>Reanudar</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
+</form></dialog>
+<dialog id=setDialog aria-labelledby=setHeading>
+<form method=dialog>
+<h2 id=setHeading>Editar serie</h2>
+<div class="row wrap"><label>Carga (kg)<input id=editLoad type=number min=1 max=1500 step=any required></label>
+<label>RPE<input id=editRpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label></div>
+<label>Notas<textarea id=editNotes rows=3 placeholder="Opcional"></textarea></label>
+<div class="row wrap"><button class=primary value=save>Guardar cambios</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
+</form></dialog>
+<dialog id=compareDialog aria-labelledby=compareHeading>
+<form method=dialog>
+<h2 id=compareHeading>Comparar sesiones</h2>
+<p id=compareBase></p>
+<label>Comparar con<select id=compareOther required></select></label>
+<div class="row wrap"><button class=primary value=save>Comparar</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
+</form></dialog>
+</section>
 <div id=out class=box hidden><div class=spread><h2 id=title></h2><button id=csv>Descargar CSV</button></div><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Editar objetivos</button></div>
 <p id=linkedComparison hidden role=status></p>
 <small>Media en m/s y pérdida en % · La línea blanca marca el objetivo.</small><div id=bars></div><div id=summary></div>
-<div class="row wrap" id=effort><label>RPE de la serie<input id=rpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label><button id=saveSet>Guardar serie en el perfil</button><button id=expSessions>Exportar sesiones CSV</button><small id=saved role=status></small></div>
+<div class="row wrap" id=effort>
+<label>RPE de la serie<input id=rpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label>
+<label>Guardar en<select id=setDestination><option value=profile>Solo perfil</option></select></label>
+<label id=setVariation hidden>Variación<select id=variation><option value="">—</option><option value=pausa>Pausa</option><option value=spoto>Spoto</option><option value=box>Box</option></select></label>
+<label id=setBlock hidden>Serie<select id=blockChoice></select></label>
+<label id=setNoteLabel hidden>Notas de la serie<input id=setNotes placeholder="Opcional"></label>
+<button id=saveSet>Guardar serie</button><button id=startFromResults class=plain>Nueva sesión</button><small id=saved role=status></small>
+</div>
 <small>Altura relativa en cm · Verde = confirmada · Naranja = revisar · Tocá un tramo o una fila</small><canvas id=chart></canvas><div class=scroll><table><thead><tr><th>Rep.</th><th>Media<br>m/s</th><th>Pérdida<br>%</th><th>Δ objetivo<br>m/s</th><th>Potencia¹<br>W</th><th>Pico<br>m/s</th><th>Subida<br>cm</th><th>Tiempo<br>s</th><th>Inicio<br>s</th><th></th></tr></thead><tbody id=rows></tbody></table></div><p id=note></p><button id=restore class=plain>Restaurar repeticiones</button><small>¹ Potencia media contra gravedad de la barra cargada = kg × 9,81 × velocidad media. No incluye el cuerpo ni la aceleración. La media es el desplazamiento vertical dividido por el tiempo de subida. El pico se estima en una ventana de 0,1 s. La pérdida compara la última repetición con la más rápida. Revisá el seguimiento antes de usar los datos.</small></div>
 <div class="row info"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Tu video se procesa en este dispositivo y queda fuera del servidor.</div>
 <div class=tip id=tips></div></main>

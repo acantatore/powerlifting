@@ -16,11 +16,18 @@
   let seq = 0;
   const newId = p => (p || 'id') + '-' + Date.now().toString(36) + '-' + (seq++).toString(36) + '-' + Math.random().toString(36).slice(2, 6);
   const now = () => new Date().toISOString();
+  const optionalText = value => typeof value === 'string' && value.trim() || null;
+  function localDate(d) {
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  }
+  const sessionOp = (s, patch = {}) => ({ store: 'sessions', obj: { ...s, ...patch, updatedAt: now() } });
+  const closeOp = s => sessionOp(s, { status: 'finished', finishedAt: now() });
 
   /* --- volumen y resúmenes --- */
   const includedReps = reps => (reps || []).filter(r => r.included !== false);
   function volumeOfSet(set, reps) {
     const kg = typeof set.loadKg === 'number' ? set.loadKg : 0;
+    if (set.analysisStatus === 'legacy' && set.sessionId && !reps?.length && Number.isInteger(set.n)) return kg * set.n;
     return kg * includedReps(reps).length;
   }
   function sessionVolume(blocks, sets, reps) {
@@ -162,10 +169,10 @@
       if (reps.length) return;
       const bl = blockOf[s.blockId] || {};
       const sum = summarizeSet(s, []);
-      rows.push([sessionOf(s), s.blockId, s.id, '', bl.lift || '', bl.variation || '',
+      rows.push([sessionOf(s), s.blockId, s.id, '', bl.lift || s.lift || '', bl.variation || '',
         s.view || '', s.loadKg, s.rpe, '', '', '', '',
         sum.bestMeanMs, sum.peakMs, s.algorithmVersion || '', 'summary',
-        sum.includedReps, sum.finalLossPct].map(csvField).join(','));
+        s.n ?? null, sum.finalLossPct].map(csvField).join(','));
     });
     return rows.join('\r\n');
   }
@@ -175,10 +182,55 @@
      determinista (legacy-<clave>-<índice>) para que reintentar tras un fallo
      no duplique; conserva las métricas originales (best/n/loss). Marca el
      perfil sólo tras guardar todos los sets. */
+  function legacySource(k) {
+    const lift = k.slice('barra.2.'.length).replace(/\.rear$/, '');
+    const view = k.endsWith('.rear') ? '¾ trasero' : 'Perfil';
+    return {lift, view};
+  }
+  async function legacyRows(api, k, profile, previous) {
+    const {lift, view} = legacySource(k);
+    const rows = [];
+    for (const [i, e] of profile.entries.entries()) {
+      // Las revisiones modernas, incluso las de perfil sin sesión, ya tienen identidad.
+      if (!e || e.revId || !Number.isFinite(e.kg) || !Number.isFinite(e.best)) continue;
+      const base = 'legacy-' + k + '-' + i;
+      let id = base, old = await api.get('sets', id);
+      // El mismo índice en otro respaldo puede representar una serie distinta.
+      for (let n = 1; old && (old.legacyKey !== k || old.loadKg !== e.kg || old.bestMeanMs !== e.best ||
+           old.n !== (e.n ?? null) || old.lossPct !== (e.loss ?? null) || old.note !== (e.date || null)); n++) {
+        id = base + '-' + n;
+        old = await api.get('sets', id);
+      }
+      // Al actualizar una instalación previa no recrear lo que ya se borró.
+      if (previous && !old) continue;
+      const set = old || {
+        id, sessionId: null, blockId: null, position: null, loadKg: e.kg, rpe: e.rpe ?? null, notes: null,
+        calibDiameterCm: null, analysisStatus: 'legacy', algorithmVersion: null,
+        includeInProfile: true, targetVelocityMs: null, lossLimitPct: null, ref1RM: null,
+        legacyKey: k, note: e.date || null, bestMeanMs: e.best, n: e.n ?? null, lossPct: e.loss ?? null
+      };
+      rows.push({ ...set, lift, view });
+      e.revId = id;
+    }
+    return rows;
+  }
+
+  /* La importación v1 pasa por la misma validación, confirmación y transacción
+     del respaldo v2. No requiere reiniciar ni altera una asignación previa. */
+  async function upgradeLegacyBackup(adapter, doc) {
+    const entries = {}, sets = [];
+    for (const [k, value] of Object.entries(doc.entries)) {
+      const profile = JSON.parse(value);
+      const rows = await legacyRows(adapter, k, profile);
+      for (const row of rows) if (!row.sessionId && !row.blockId) sets.push(row);
+      entries[k] = JSON.stringify(profile);
+    }
+    return { ...doc, version: 2, entries, sessions: { sessions: [], blocks: [], sets, reps: [] } };
+  }
+
   async function migrateLegacy(ls, store) {
-    if (!ls) return { migrated: 0 };
+    if (!ls || !store) return { migrated: 0 };
     let migrated = 0;
-    const st = store ? createStore(store) : null;
     const keys = [];
     for (let i = 0; i < ls.length; i++) {
       const k = ls.key(i);
@@ -186,23 +238,23 @@
     }
     for (const k of keys) {
       const mark = 'barra.session.legacy.' + k;
-      if (ls.getItem(mark)) continue; /* ya migrado */
-      let entries = [];
-      try { entries = (JSON.parse(ls.getItem(k)) || {}).entries || []; } catch (e) { entries = []; }
-      if (st) {
-        for (let i = 0; i < entries.length; i++) {
-          const e = entries[i];
-          await st.putSet({
-            id: 'legacy-' + k + '-' + i, /* determinista: el reintento no duplica */
-            blockId: null, position: null, loadKg: e.kg, rpe: e.rpe ?? null,
-            view: null, calibDiameterCm: null, analysisStatus: 'legacy', algorithmVersion: null,
-            includeInProfile: true, targetVelocityMs: null, lossLimitPct: null, ref1RM: null,
-            legacyKey: k, note: e.date || null,
-            bestMeanMs: e.best ?? null, n: e.n ?? null, lossPct: e.loss ?? null /* métricas originales */
-          });
-        }
+      const previous = ls.getItem(mark);
+      if (previous === '2') continue;
+      const original = ls.getItem(k);
+      let profile;
+      try { profile = JSON.parse(original); } catch { continue; }
+      if (!Array.isArray(profile?.entries)) continue;
+      const linked = await withDataTx(store, async (api, inTx) => {
+        const rows = await legacyRows(api, k, profile, previous);
+        if (rows.length) await commitOps(store, api, rows.map(obj => ({ store: 'sets', obj })), inTx);
+        return rows.length;
+      });
+      if (linked) {
+        const current = ls.getItem(k), updated = JSON.stringify(profile);
+        if (current === original) ls.setItem(k, updated);
+        else if (current !== updated) throw new Error('El perfil cambió durante la migración');
       }
-      ls.setItem(mark, '1');
+      ls.setItem(mark, '2');
       migrated++;
     }
     return { migrated };
@@ -235,25 +287,23 @@
          sessionId: sólo esa sesión y sus dependientes (bloques por sessionId;
          sets por blockId o por su propio sessionId; reps por setId). */
       exportAll: async sessionId => {
-        const sessions = await adapter.all('sessions');
-        const blocks = await adapter.all('blocks');
-        const sets = await adapter.all('sets');
-        const reps = await adapter.all('reps');
+        // Un respaldo no debe mezclar estados de antes y después de una edición.
+        const names = ['sessions', 'blocks', 'sets', 'reps'];
+        const read = api => Promise.all(names.map(name => api.all(name)));
+        const [sessions, blocks, sets, reps] = await (adapter.runTx
+          ? adapter.runTx(names, read, 'readonly') : read(adapter));
         const sel = sessionId ? sessions.filter(s => s.id === sessionId) : sessions;
         const sessIds = new Set(sel.map(s => s.id));
-        const blks = blocks.filter(b => sessIds.has(b.sessionId));
-        const blkIds = new Set(blks.map(b => b.id));
-        const sts = sets.filter(s => blkIds.has(s.blockId) || sessIds.has(s.sessionId));
-        /* Exportación completa (sin sessionId): también los registros sin
-           asignar (sin bloque ni sesión), p. ej. la migración legacy, para que
-           no se pierdan del CSV/respaldo. */
-        if (!sessionId) {
-          for (const s of sets) {
-            if (s.blockId == null && s.sessionId == null && !sts.some(x => x.id === s.id)) sts.push(s);
-          }
-        }
-        const setIds = new Set(sts.map(s => s.id));
-        const rps = reps.filter(r => setIds.has(r.setId));
+        // IndexedDB devuelve por clave, no por posición ni secuencia (10 antes de 2).
+        const order = rows => new Map(rows.map((x, i) => [x.id, i]));
+        const byParent = (parent, ids, field) => (a,b) =>
+          (ids.get(a[parent]) ?? Infinity) - (ids.get(b[parent]) ?? Infinity) || a[field] - b[field];
+        const blks = blocks.filter(b => sessIds.has(b.sessionId)).sort(byParent('sessionId', order(sel), 'position'));
+        const blkOrder = order(blks);
+        const sts = sets.filter(s => blkOrder.has(s.blockId) || sessIds.has(s.sessionId) ||
+          (!sessionId && s.blockId == null && s.sessionId == null)).sort(byParent('blockId', blkOrder, 'position'));
+        const setOrder = order(sts);
+        const rps = reps.filter(r => setOrder.has(r.setId)).sort(byParent('setId', setOrder, 'seq'));
         return { sessions: sel, session: sel[0] || null, blocks: blks, sets: sts, reps: rps };
       }
     };
@@ -289,20 +339,53 @@
     for (const o of ops) { if (o.obj != null) await api.put(o.store, o.obj); else await api.remove(o.del, o.id); }
   }
 
-  /* Guardado atómico e idempotente de una serie revisada: la validación del
-     padre (sesión + bloque) Y las escrituras ocurren dentro de UNA tx
-     readwrite sobre los cuatro stores, serializada contra el borrado por
-     datos. La sesión debe existir y estar en un estado de ciclo de vida
-     permisible (active o reabierta), y el bloque (si lo hay) debe existir Y
-     pertenecer a ESTA sesión. Una pestaña vieja, un reintento tras borrar la
-     sesión o un block de otra sesión no deben dejar huérfanos ni editar una
-     sesión cerrada; se devuelve un fallo explícito. El id es estable por
-     revisión (idemKey), así un reintento sobrescribe en vez de duplicar. */
+  const maxPosition = list => list.reduce((m, x) => Math.max(m, Number(x.position) || 0), 0);
+
+  /* Los bloques nacen junto con su primera serie. Al repetir un ejercicio,
+     las siguientes series van al último bloque usado, no al primero por ID. */
+  async function placeSet(api, sessionId, set, ops) {
+    const blocks = (await api.all('blocks')).filter(b => b.sessionId === sessionId);
+    if (!set.newBlock) {
+      const matching = blocks.filter(b => b.lift === set.lift && (b.variation || null) === (set.variation || null));
+      matching.sort((a, b) => b.position - a.position);
+      for (const b of matching) {
+        const sets = await api.where('sets', 'blockId', b.id);
+        if (sets.length || b === matching.at(-1)) return { blockId: b.id, position: maxPosition(sets) + 1 };
+      }
+    }
+    const block = { id: newId('blk'), sessionId, lift: set.lift, variation: set.variation || null, position: maxPosition(blocks) + 1 };
+    ops.push({ store: 'blocks', obj: block });
+    return { blockId: block.id, position: 1 };
+  }
+
+  async function assignLegacy(adapter, setId, sessionId, { variation } = {}) {
+    return withDataTx(adapter, async (api, inTx) => {
+      const session = await api.get('sessions', sessionId);
+      if (session?.status !== 'active') return { ok: false, error: 'Se necesita una sesión activa' };
+      const row = await api.get('sets', setId);
+      if (!row || row.analysisStatus !== 'legacy' || row.blockId || row.sessionId) {
+        return { ok: false, error: 'El registro histórico no está disponible para asignar' };
+      }
+      const source = row.legacyKey?.startsWith('barra.2.') ? legacySource(row.legacyKey) : {};
+      if (!row.lift && !source.lift) return { ok: false, error: 'Falta el ejercicio original' };
+      const ops = [sessionOp(session)];
+      const set = { ...row, sessionId, lift: row.lift || source.lift, view: row.view || source.view || null, variation: optionalText(variation) };
+      Object.assign(set, await placeSet(api, sessionId, set, ops));
+      ops.push({ store: 'sets', obj: set });
+      await commitOps(adapter, api, ops, inTx);
+      return { ok: true, set };
+    });
+  }
+
+  /* La identidad de cada revisión es estable al reintentarla. Sólo un reemplazo
+     explícito modifica las mediciones de otra revisión ya confirmada. */
   async function saveReviewedSet(store, sessionId, set, reps, idemKey) {
     return withIO(() => _saveReviewedSet(store, sessionId, set, reps, idemKey));
   }
   async function _saveReviewedSet(store, sessionId, set, reps, idemKey) {
-    const id = idemKey || set.id;
+    const { resolveBlock, newBlock, replaceSetId, ...fields } = set;
+    const reviewId = idemKey || set.id;
+    const id = replaceSetId || reviewId;
     return withDataTx(store, async (api, inTx) => {
       const sess = await api.get('sessions', sessionId);
       if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
@@ -310,53 +393,54 @@
       if (existing && existing.sessionId !== sessionId) {
         return { ok: false, error: 'ID de set de otra sesión: ' + id, recoverable: false };
       }
-      // A committed UI retry must not replace subsequent edits or move the set.
-      if (existing && set.resolveBlock) return { ok: true, set: existing };
+      if (existing && (!replaceSetId || existing.lastReviewId === reviewId)) return { ok: true, set: existing };
       if (sess.status !== 'active' && sess.status !== 'reopened') {
         return { ok: false, error: 'sesión no editable (estado: ' + sess.status + ')', recoverable: false };
       }
-      const blockOps = [];
-      if (set.resolveBlock) {
-        const blocks = (await api.all('blocks')).filter(b => b.sessionId === sessionId);
-        const maxPos = list => list.reduce((m, x) => Math.max(m, Number(x.position) || 0), 0);
-        let block = blocks.find(b => b.lift === set.lift && (b.variation || null) === (set.variation || null));
-        if (!block) {
-          block = { id: newId('blk'), sessionId, lift: set.lift, variation: set.variation || null, position: maxPos(blocks) + 1 };
-          blockOps.push({ store: 'blocks', obj: block });
-        }
-        set = Object.assign({}, set, { blockId: block.id, position: maxPos(await api.where('sets', 'blockId', block.id)) + 1 });
-        delete set.resolveBlock;
+      if (!reviewId || (set.analysisStatus && set.analysisStatus !== 'complete') || !includedReps(reps).length) {
+        return { ok: false, error: 'Falta una revisión completa con repeticiones incluidas' };
       }
-      if (set.blockId != null && !blockOps.length) {
-        const blk = await api.get('blocks', set.blockId);
-        if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
+      if (!existing && await api.get('tomb', 'set-' + id)) return { ok: false, error: 'La serie fue borrada' };
+      const ops = [sessionOp(sess)];
+      const s = { ...fields, id, sessionId, lastReviewId: reviewId, notes: optionalText(set.notes) };
+      if (replaceSetId) {
+        if (!existing || existing.analysisStatus === 'legacy' || existing.lift !== set.lift ||
+            (existing.variation || null) !== (set.variation || null) || existing.view !== set.view) {
+          return { ok: false, error: 'El reemplazo requiere la misma serie, ejercicio, variación y vista' };
+        }
+        s.blockId = existing.blockId;
+        s.position = existing.position;
+        s.includeInProfile = existing.includeInProfile;
+        s.rpe ??= existing.rpe ?? null;
+        s.notes ??= existing.notes ?? null;
+      } else if (resolveBlock) {
+        Object.assign(s, await placeSet(api, sessionId, set, ops));
+      }
+      if (s.blockId != null && (replaceSetId || !resolveBlock)) {
+        const blk = await api.get('blocks', s.blockId);
+        if (!blk) return { ok: false, error: 'bloque inexistente: ' + s.blockId, recoverable: true };
         if (blk.sessionId !== sessionId) {
-          return { ok: false, error: 'bloque de otra sesión: ' + set.blockId, recoverable: false };
+          return { ok: false, error: 'bloque de otra sesión: ' + s.blockId, recoverable: false };
         }
       }
-      const s = Object.assign({}, set, { id, sessionId });
-      const rs = (reps || []).map((r, i) => Object.assign({}, r, { id: id + '-rep-' + (r.seq != null ? r.seq : i), setId: id }));
-      const old = await api.where('reps', 'setId', id);
+      const rs = reps.map((r, i) => ({ ...r, id: id + '-rep-' + (r.seq ?? i + 1), setId: id }));
       const keep = new Set(rs.map(r => r.id));
-      const ops = blockOps.concat([{ store: 'sets', obj: s }]).concat(rs.map(r => ({ store: 'reps', obj: r })))
-        .concat(old.filter(o => !keep.has(o.id)).map(o => ({ del: 'reps', id: o.id })));
+      if (keep.size !== rs.length) return { ok: false, error: 'Secuencia de repeticiones duplicada' };
+      const sum = summarizeSet(s, rs);
+      Object.assign(s, { bestMeanMs: sum.bestMeanMs, n: sum.includedReps, lossPct: sum.finalLossPct });
+      ops.push({ store: 'sets', obj: s });
+      for (const r of rs) ops.push({ store: 'reps', obj: r });
+      if (existing) {
+        const old = await api.where('reps', 'setId', id);
+        for (const r of old) if (!keep.has(r.id)) ops.push({ del: 'reps', id: r.id });
+      }
       await commitOps(store, api, ops, inTx);
       return { ok: true, set: s };
     });
   }
 
   /* --- ciclo de vida de sesión --- */
-  /* Crea sesión activa + primer bloque inicial; devuelve ambos para enlazar sets.
-     Aplica "una sesión activa por workspace": en modo 'new' (default) cierra
-     cualquier sesión activa previa Y crea la nueva EN UNA sola transacción
-     multi-store (lectura previa + escrituras atómicas), de modo que nunca
-     quedan dos activas a la vez. En modo 'resume' no cierra la previa: reusá
-     la activa existente si hay (y su bloque inicial, creándolo si falta). */
-  /* Lock serializado POR ADAPTADOR: reemplaza al viejo _createChain global
-     (que además bloqueaba adaptadores distintos). La unicidad de sesión activa
-     se resuelve leyendo y escribiendo bajo un mismo lock por adaptador; el
-     lock local no se comparte entre pestañas, pero cada contexto serializa sus
-     propias ops y la tx readwrite de cierre+alta hace el resto. */
+  /* Los adaptadores sin runTx usan un lock local. */
   const _adapterLocks = new WeakMap();
   async function withAdapterLock(adapter, fn) {
     let l = _adapterLocks.get(adapter);
@@ -380,55 +464,57 @@
       (a.startedAt || '').localeCompare(b.startedAt || '') || a.id.localeCompare(b.id));
     const winner = byAge[byAge.length - 1].id;
     const ops = actives.filter(s => s.id !== winner)
-      .map(s => ({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) }));
+      .map(closeOp);
     if (ops.length && adapter.tx) await adapter.tx(ops);
   }
 
-  async function createSession(adapter, opts) {
-    /* Serializa creaciones concurrentes (p. ej. Promise.all o doble click) por
-       adaptador: la lectura de activas + el alta ocurren bajo un mismo lock. */
-    return withAdapterLock(adapter, () => _createSession(adapter, opts));
-  }
-  async function _createSession(adapter, opts) {
-    const mode = (opts && opts.mode) || 'new';
-    const lift = (opts && opts.lift) || null;
-    const prev = await adapter.all('sessions');
-    const active = prev.filter(s => s.status === 'active');
-    if (mode === 'resume' && active.length) {
-      /* Reusá la activa: tomá su primer bloque o creá uno si no tiene. */
-      const session = active[0];
-      const blocks = (await adapter.all('blocks')).filter(b => b.sessionId === session.id);
-      /* Sin bloque ansioso: el bloque se crea de forma perezosa en el primer
-         guardado por sesión+lift+variación (issue #3: nada de bloque vacío). */
-      return { session, block: blocks[0] || null };
-    }
-    const session = { id: newId('ses'), lift, status: 'active', startedAt: now(), finishedAt: null };
-    /* Cierre de la previa + alta de sesión en UNA tx: atómico. El bloque se
-         crea perezosamente en el primer guardado (sin bloque vacío unvaried). */
-    const ops = [];
-    if (mode !== 'resume') {
-      for (const s of active) {
-        ops.push({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) });
+  /* La lectura de la activa y su reemplazo comparten transacción entre pestañas. */
+  async function createSession(adapter, opts = {}) {
+    return withDataTx(adapter, async (api, inTx) => {
+      const active = (await api.all('sessions')).filter(s => s.status === 'active');
+      if (opts.mode === 'resume' && active.length) {
+        const session = active[0];
+        const block = (await api.all('blocks')).find(b => b.sessionId === session.id);
+        return { session, block: block || null };
       }
-    }
-    ops.push({ store: 'sessions', obj: session });
-    if (adapter.tx) await adapter.tx(ops);
-    else for (const o of ops) await adapter.put(o.store, o.obj);
-    /* Convergencia por si otra pestaña dejó también una activa. */
-    await convergeActive(adapter);
-    return { session, block: null };
+      const createdAt = now();
+      const start = new Date(opts.startedAt || createdAt);
+      if (!Number.isFinite(start.getTime())) throw new Error('Fecha de inicio inválida');
+      const session = {
+        id: newId('ses'), lift: opts.lift || null, status: 'active', finishedAt: null,
+        startedAt: start.toISOString(), localDate: localDate(start),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+        title: optionalText(opts.title), notes: optionalText(opts.notes),
+        createdAt, updatedAt: createdAt
+      };
+      const ops = active.map(closeOp);
+      ops.push({ store: 'sessions', obj: session });
+      await commitOps(adapter, api, ops, inTx);
+      if (!inTx) await convergeActive(adapter);
+      return { session, block: null };
+    });
   }
 
-  /* Cierra una sesión activa marcando finishedAt; idempotente en cuanto a que
-     si ya no existe devuelve error en vez de lanzar. */
   async function finishSession(adapter, sessionId) {
-    const st = createStore(adapter);
-    const session = await st.getSession(sessionId);
-    if (!session) return { ok: false, error: 'sesión no encontrada' };
-    session.status = 'finished';
-    session.finishedAt = now();
-    await st.putSession(session);
-    return { ok: true, session };
+    return withDataTx(adapter, async (api, inTx) => {
+      const session = await api.get('sessions', sessionId);
+      if (!session) return { ok: false, error: 'sesión no encontrada' };
+      if (session.status === 'finished') return { ok: true, session };
+      const op = closeOp(session);
+      await commitOps(adapter, api, [op], inTx);
+      return { ok: true, session: op.obj };
+    });
+  }
+
+  async function editSession(adapter, sessionId, patch) {
+    return withDataTx(adapter, async (api, inTx) => {
+      const session = await api.get('sessions', sessionId);
+      if (!session) return { ok: false, error: 'sesión no encontrada' };
+      const op = sessionOp(session);
+      for (const field of ['title', 'notes']) if (field in patch) op.obj[field] = optionalText(patch[field]);
+      await commitOps(adapter, api, [op], inTx);
+      return { ok: true, session: op.obj };
+    });
   }
 
   /* Reabrir una sesión cerrada: la reabre Y cierra cualquier otra activa EN LA
@@ -445,18 +531,18 @@
       const session = await api.get('sessions', sessionId);
       if (!session) return { ok: false, error: 'sesión no encontrada: ' + sessionId };
       const actives = (await api.all('sessions')).filter(s => s.status === 'active' && s.id !== sessionId);
-      const reopened = Object.assign({}, session, { status: 'active', finishedAt: null });
+      const reopened = sessionOp(session, { status: 'active', finishedAt: null });
       /* Cierre de las otras + reapertura en UNA sola tx: atómico y serializado. */
-      const ops = actives.map(s => ({ store: 'sessions', obj: Object.assign({}, s, { status: 'finished', finishedAt: now() }) }));
-      ops.push({ store: 'sessions', obj: reopened });
+      const ops = actives.map(closeOp);
+      ops.push(reopened);
       await commitOps(adapter, api, ops, inTx);
       /* Convergencia por si otra pestaña creó también una activa entremedio. */
       if (!inTx) await convergeActive(adapter);
-      return { ok: true, session: reopened, closed: actives.map(s => s.id) };
+      return { ok: true, session: reopened.obj, closed: actives.map(s => s.id) };
     });
   }
 
-  /* Edición puntual de un set (carga, vista, etc.) sobre el registro existente.
+  /* Edición de metadatos sin modificar mediciones ni la configuración original.
      La lectura dependiente, la validación del padre y la escritura corren en UNA
      tx de datos (withDataTx), igual que saveReviewedSet y deleteSession: un
      deleteSession concurrente entre la lectura y el putSet ya no puede dejar un
@@ -469,8 +555,24 @@
         const blk = await api.get('blocks', set.blockId);
         if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
       }
-      const next = Object.assign({}, set, patch);
-      await commitOps(adapter, api, [{ store: 'sets', obj: next }], inTx);
+      const next = { ...set };
+      if ('loadKg' in patch) {
+        if (!Number.isFinite(patch.loadKg) || patch.loadKg < 1 || patch.loadKg > 1500) return { ok: false, error: 'Carga inválida' };
+        next.loadKg = patch.loadKg;
+      }
+      if ('rpe' in patch) {
+        const rpe = patch.rpe;
+        if (rpe !== null && (!Number.isFinite(rpe) || rpe < 1 || rpe > 10 || !Number.isInteger(rpe * 2))) {
+          return { ok: false, error: 'RPE inválido' };
+        }
+        next.rpe = rpe;
+      }
+      if ('notes' in patch) next.notes = optionalText(patch.notes);
+      if (typeof patch.includeInProfile === 'boolean') next.includeInProfile = patch.includeInProfile;
+      const ops = [{ store: 'sets', obj: next }];
+      const session = set.sessionId && await api.get('sessions', set.sessionId);
+      if (session) ops.push(sessionOp(session));
+      await commitOps(adapter, api, ops, inTx);
       return { ok: true, set: next };
     });
   }
@@ -514,12 +616,12 @@
     return withIO(async () => {
       const result = await withDataTx(adapter, async (api, inTx) => {
         const sets = await api.all('sets');
-        const mine = sets.filter(s => s.sessionId === sessionId && (!setId || s.id === setId));
+        const mine = sets.filter(s => s.sessionId === sessionId && s.analysisStatus !== 'legacy' && (!setId || s.id === setId));
         if (setId && !mine.length) return { ok: false, error: 'set no encontrado en la sesión' };
         const ops = [], touched = [];
         let n = 0;
         for (const s of mine) {
-          const reps = await api.where('reps', 'setId', s.id);
+          const reps = (await api.where('reps', 'setId', s.id)).map(r => ({ ...r }));
           if (repId && !reps.some(r => r.id === repId)) return { ok: false, error: 'rep no encontrada en el set' };
           for (const r of reps) if ((!repId || r.id === repId) && (r.included !== false) !== included) {
             r.included = included; ops.push({ store: 'reps', obj: r }); n++;
@@ -531,7 +633,11 @@
           }) });
           touched.push({ id: s.id, sum });
         }
-        await commitOps(adapter, api, ops, inTx);
+        if (n) {
+          const session = await api.get('sessions', sessionId);
+          if (session) ops.push(sessionOp(session));
+        }
+        if (ops.length) await commitOps(adapter, api, ops, inTx);
         return { ok: true, restored: n, touched };
       });
       if (!result.ok) return result;
@@ -543,19 +649,22 @@
 
   /* Borra un set y sus reps en cascada: DEPENDIENTES PRIMERO (reps vía índice
      reps.setId), luego el set, todo en UNA tx. Devuelve cuántas reps se quitaron. */
-  async function deleteSet(adapter, setId) {
-    return withIO(() => _deleteSet(adapter, setId));
-  }
-  async function _deleteSet(adapter, setId) {
-    const reps = await adapter.where('reps', 'setId', setId);
-    const ops = reps.map(r => ({ del: 'reps', id: r.id }));
-    ops.push({ del: 'sets', id: setId });
-    if (adapter.tx) await adapter.tx(ops);
-    else {
-      for (const r of reps) await adapter.remove('reps', r.id);
-      await adapter.remove('sets', setId);
-    }
-    return { ok: true, removedReps: reps.length };
+  async function deleteSet(adapter, setId, sessionId) {
+    return withDataTx(adapter, async (api, inTx) => {
+      const set = await api.get('sets', setId);
+      if (!set || (sessionId && set.sessionId !== sessionId)) return { ok: false, error: 'Serie no encontrada en la sesión' };
+      const reps = await api.where('reps', 'setId', setId);
+      const ops = reps.map(r => ({ del: 'reps', id: r.id }));
+      ops.push({ del: 'sets', id: setId });
+      if (set.blockId && (await api.where('sets', 'blockId', set.blockId)).length === 1) {
+        ops.push({ del: 'blocks', id: set.blockId });
+      }
+      const session = set.sessionId && await api.get('sessions', set.sessionId);
+      if (session) ops.push(sessionOp(session));
+      ops.push({ store: 'tomb', obj: { id: 'set-' + setId, setIds: [setId], at: Date.now() } });
+      await commitOps(adapter, api, ops, inTx);
+      return { ok: true, setIds: [setId], removedReps: reps.length };
+    });
   }
 
   /* Borra una sesión completa en cascada: reps de sus sets, sus sets, sus
@@ -568,6 +677,7 @@
      No se borra el padre antes de consultar. */
   async function deleteSession(adapter, sessionId) {
     return withDataTx(adapter, async (api, inTx) => {
+      if (!(await api.get('sessions', sessionId))) return { ok: false, error: 'Sesión no encontrada' };
       const blocks = (await api.all('blocks')).filter(b => b.sessionId === sessionId);
       const blockIds = new Set(blocks.map(b => b.id));
       const sets = [];
@@ -606,7 +716,7 @@
      y registra la marca global (barra.session.migrated.v<SCHEMA_VERSION>) para
      no reintentarla en cada carga. La migración por clave sigue siendo
      idempotente, así un arranque repetido es inocuo. */
-  const MIGRATION_MARK = 'barra.session.migrated.v' + SCHEMA_VERSION;
+  const MIGRATION_MARK = 'barra.session.migrated.v' + SCHEMA_VERSION + '.linked';
   async function initSessions(adapter, ls) {
     const storage = ls || (typeof localStorage !== 'undefined' ? localStorage : null);
     if (storage && storage.getItem(MIGRATION_MARK)) return { migrated: 0, skipped: true };
@@ -616,9 +726,18 @@
   }
 
   /* Historial de sesiones del workspace, más recientes primero. */
-  async function listHistory(adapter) {
+  async function listHistory(adapter, {from, to, lift, variation} = {}) {
     const sessions = await adapter.all('sessions');
-    return sessions.slice().sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+    let matches;
+    if (lift || variation) {
+      const blocks = await adapter.all('blocks');
+      matches = new Set(blocks.filter(b => (!lift || b.lift === lift) &&
+        (!variation || (variation === '__base__' ? !b.variation : b.variation === variation))).map(b => b.sessionId));
+    }
+    return sessions.filter(s => {
+      const day = s.localDate || (s.startedAt && localDate(new Date(s.startedAt)));
+      return (!from || day >= from) && (!to || day <= to) && (!matches || matches.has(s.id));
+    }).sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
   }
 
   /* --- regresión: contrato del adaptador + ambos destinos (QA 4955898921) --
@@ -636,6 +755,7 @@
         const a = data[store]; const i = a.findIndex(x => x.id === obj.id);
         if (i >= 0) a[i] = obj; else a.push(obj); return obj;
       },
+      async get(store, id) { return data[store].find(x => x.id === id); },
       async all(store) { return data[store].slice(); },
       async where(store, idx, val) { return data[store].filter(x => x[idx] === val); },
       async tx(ops) {
@@ -687,8 +807,8 @@
 
   g.BARRA_SESSIONS = {
     SCHEMA_VERSION, newId, now, includedReps, volumeOfSet, sessionVolume,
-    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, initSessions, createStore, saveReviewedSet,
-    createSession, finishSession, reopenSession, editSet, deleteSet, deleteSession, listHistory, restoreExcluded, setRepIncluded,
+    summarizeSet, compareSessions, groupKey, toCSV, csvField, migrateLegacy, upgradeLegacyBackup, initSessions, createStore, saveReviewedSet,
+    createSession, finishSession, reopenSession, editSession, assignLegacy, editSet, deleteSet, deleteSession, listHistory, restoreExcluded, setRepIncluded,
     regressionRestoreContract
   };
 })(typeof self !== 'undefined' ? self : this);
