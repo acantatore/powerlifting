@@ -2,6 +2,14 @@
 
 Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, una aplicación web que mide la velocidad de la barra en sentadilla, press de banca y peso muerto a partir de un video. No requiere dependencias externas: se puede usar en el navegador o instalar como una PWA en Android e iOS. El video se procesa por completo en el dispositivo.
 
+## Probar la banca con Hevy
+
+Abrí **Banca con Hevy → Probar sin cuenta**. Elegí el entrenamiento, el ejercicio y una serie de 100 kg × 2. Tocá **Cargar video de prueba**. Los dos empujes deberían dar 0,50 y 0,33 m/s. La demo y el análisis manual funcionan sin servidor de cuentas.
+
+- [Demo para Hevy Labs, capturas y validación](docs/hevy-labs/README.md)
+- [Conexión opcional de solo lectura y configuración HTTPS](hevy-server/README.md)
+- [Sesiones, historial y respaldos locales](barra-vbt/README.md#sesiones-y-perfil-local)
+
 ## BARRA VBT
 
 Analiza cada serie desde un video de perfil y, en sentadilla, también desde ¾ trasero. Sigue el centro del disco por comparación de plantillas y usa el diámetro real del disco como escala para pasar de píxeles a metros. Por repetición calcula:
