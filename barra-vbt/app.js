@@ -222,8 +222,8 @@ $('resume').onclick=async()=>{
  remark=true
  msg('Tocá el centro del disco en este cuadro para retomar el seguimiento.')
 }
-function tracker(data,x,y,r,deadlift=false){
- const adaptive=rearView||deadlift
+function tracker(data,x,y,r,useDisc=false){
+ const adaptive=rearView||useDisc
  let rx=rearView?Math.abs(marks[2][0]-x):r
  let w=canvas.width,h=canvas.height,size=Math.max(6,Math.round(r*.36)),step=Math.ceil(size/11),offset=[],ref=[],mean=0
  let halfWidth=size,halfHeight=size
@@ -292,7 +292,7 @@ async function run(preview=false,resumeAt=null){
  lock(true);halt=false;warning='';remark=false;recovery=null
  $('resume').hidden=$('out').hidden=true
  try{
-  const track=tracker(frame(),x,y,r,lift==='Peso muerto')
+  const track=tracker(frame(),x,y,r,lift==='Peso muerto'||lift==='Banca')
   points.push({t:start+points.length/30,x,y,lost:!!resumeAt})
   for(let n=points.length;start+n/30<=end&&!halt;n++){
    const t=start+n/30
@@ -473,7 +473,11 @@ function detectBench(P,s,min,H,A){
   const reached=!descent||lockout>=H[high]-lockoutTolerance
   if(falling&&!reached)reversed=true
   const complete=reached&&(stable||falling)
-  if(!complete&&i<A.length-1)continue
+  // Cuando vuelve hacia el pecho tras un empuje casi completo,
+  // revisar el bloqueo dudoso por separado de la siguiente repetición.
+  const returnToChest=falling&&descent&&!reached&&lockout-chest>=min
+   &&lockout-chest>=.85*(H[high]-chest)&&A[i]-chest<=.25*(lockout-chest)
+  if(!complete&&!returnToChest&&i<A.length-1)continue
 
   while(a+1<b&&H[a+1]-chest<.0015)a++
   while(b>a+1&&lockout-H[b-1]<.0015)b--
@@ -492,7 +496,8 @@ function detectBench(P,s,min,H,A){
    setup=!descent&&!result.length?r:null
    result.push(r)
   }
-  high=b
+  // Una subida dudosa no debe bajar la referencia para el próximo bloqueo.
+  if(!returnToChest)high=b
   phaseStart=i+1
   low=i
   press=reversed=false
