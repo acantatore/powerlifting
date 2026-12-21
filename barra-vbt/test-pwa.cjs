@@ -189,7 +189,7 @@ function makeSWVer(appVersion, byName) {
   /* ===== política de caché (pwa-config.js) ===== */
   await test('shell precachea html, js, css, manifest, íconos y demo', () => {
     for (const f of ['index.html', 'app.js', 'i18n.js', 'manifest-en.webmanifest', 'vbt.js', 'pwa.js', 'vbt.css', 'manifest.webmanifest',
-      'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'demo.mp4', 'bench-demo.mp4', 'hevy.js', 'hevy.css']) {
+      'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'demo.mp4', 'bench-demo.mp4', 'deadlift-demo.mp4', 'hevy.js', 'hevy.css']) {
       assert.ok(P.SHELL.some(s => s.endsWith(f)), 'falta en SHELL: ' + f);
     }
   });

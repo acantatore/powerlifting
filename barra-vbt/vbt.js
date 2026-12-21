@@ -212,7 +212,7 @@ function revertProfileContribution(revId){
  })
 }
 // El embed no monta el selector. Un vínculo permanece en memoria sólo en la app.
-function usingHevy(){return typeof linkedBench!=='undefined'&&linkedBench!=null}
+function usingHevy(){return typeof linkedSet!=='undefined'&&linkedSet!=null}
 $('saveSet').onclick=async()=>{
  if(usingHevy())return
  let m=metrics(reps,configValues())

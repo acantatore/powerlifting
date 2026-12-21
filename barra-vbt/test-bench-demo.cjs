@@ -11,10 +11,9 @@ const {center,tracker,detect}=new Function('canvas','rearView','marks',
  src.slice(src.indexOf('function tracker('),src.indexOf('async function run('))+
  src.slice(src.indexOf('function detect('),src.indexOf('function calculate('))+
  ';return {center,tracker,detect}')(canvas,false,marks)
-const [x,y,radius]=center()
 
 // Procesar de a un cuadro para evitar reservar 332 MB de RGBA.
-async function trackFrames(stream){
+async function trackFrames(stream,x,y,radius){
  const frame=Buffer.alloc(canvas.width*canvas.height*4)
  const points=[]
  let used=0,track
@@ -32,11 +31,16 @@ async function trackFrames(stream){
  return points
 }
 
-async function analyze(){
- const video=spawn('ffmpeg',['-v','error','-i',__dirname+'/bench-demo.mp4','-vf','fps=30',
+async function decode(file,...disc){
+ const video=spawn('ffmpeg',['-v','error','-i',__dirname+'/'+file,'-vf','fps=30',
   '-pix_fmt','rgba','-f','rawvideo','-'],{stdio:['ignore','pipe','inherit']})
- const [[status],points]=await Promise.all([once(video,'close'),trackFrames(video.stdout)])
+ const [[status],points]=await Promise.all([once(video,'close'),trackFrames(video.stdout,...disc)])
  assert.equal(status,0)
+ return points
+}
+async function analyze(){
+ const [x,y,radius]=center()
+ const points=await decode('bench-demo.mp4',x,y,radius)
  assert.equal(points.length,270)
  assert.deepEqual([0,42,72,102,120,165,177,204,234,269].map(i=>[points[i].x,points[i].y]),
   [[240,158],[320,118],[362,238],[362,238],[320,118],[362,238],[362,238],[320,118],[320,110],[240,158]])
@@ -53,5 +57,17 @@ async function analyze(){
   }
  }
  console.log('Demo de banca OK · 2 × 30 cm · 0,500 y 0,333 m/s')
+ const deadlift=await decode('deadlift-demo.mp4',320,360,90)
+ assert.equal(deadlift.length,240)
+ const pulls=detect(deadlift,45/200/90,.14,false,false,true)
+ assert.equal(pulls.length,2)
+ for(const [i,r] of pulls.entries()){
+  assert.ok(!r.reason,r.reason)
+  assert.equal(r.t,[.8,4][i])
+  assert.equal(r.dist,.55)
+  assert.ok(Math.abs(r.duration-[1.1,1.5][i])<1e-6)
+  assert.ok(Math.abs(r.mean-[.50,11/30][i])<1e-6)
+ }
+ console.log('Demo de peso muerto OK · 2 × 55 cm · 0,500 y 0,367 m/s')
 }
 analyze().catch(error=>{console.error(error);process.exitCode=1})

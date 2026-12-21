@@ -21,12 +21,18 @@ async function provider(url, init) {
   return Response.json({
     page, page_count:3, workouts:[{
       id:'private-workout', start_time:'2026-04-12T15:00:00Z', notes:'discard-notes',
-      exercises:[{
-        title: page === 1 ? 'Squat (Barbell)' : 'Bench Press (Barbell)',
-        exercise_template_id: page === 1 ? 'SQUAT' : '79D0BB3A',
+      exercises:page === 1 ? [
+        {title:'Sentadilla con pausa', exercise_template_id:'CE1054CE',
+         sets:[{index:0, weight_kg:162.5, reps:2}]},
+        {title:'Romanian Deadlift (Barbell)', exercise_template_id:'2B4B7310', sets:[]},
+        {title:'Peso muerto sumo', exercise_template_id:'D20D7BBE',
+         sets:[{index:0, weight_kg:205, reps:1}]}
+      ] : [{
+        title:'Bench Press (Barbell)',
+        exercise_template_id:'79D0BB3A',
         sets:[0,1].map(index => ({index, weight_kg:137.5, reps:index+2}))
       }]
-    }]
+    },{start_time:'2026-04-10T15:00:00Z',exercises:[{title:'Press militar',exercise_template_id:'press',sets:[]}]}]
   })
 }
 

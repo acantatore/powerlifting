@@ -2,12 +2,19 @@
 
 Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, una aplicación web que mide la velocidad de la barra en sentadilla, press de banca y peso muerto a partir de un video. No requiere dependencias externas: se puede usar en el navegador o instalar como una PWA en Android e iOS. El video se procesa por completo en el dispositivo.
 
-## Probar la banca con Hevy
+## Series de Hevy
 
-[Demo en español](https://barra-vbt-production.up.railway.app/?demo=bench&lang=es) · [English demo](https://barra-vbt-production.up.railway.app/?demo=bench&lang=en) · [Privacidad](https://barra-vbt-production.up.railway.app/privacy.html)
+En [BARRA](https://barra-vbt-production.up.railway.app/?lang=es) abrí **Series de Hevy**. Conectá tu cuenta antes de abrir el video o elegí **Probar sin cuenta**. Seleccioná el entrenamiento, el ejercicio y la serie. BARRA activa el movimiento correspondiente y sugiere la carga. La comparación es de solo lectura.
 
-Abrí **Banca con Hevy → Probar sin cuenta**. Elegí el entrenamiento, el ejercicio y una serie de 100 kg × 2. Tocá **Cargar video de prueba**. Los dos empujes deberían dar 0,50 y 0,33 m/s. La demo y el análisis manual funcionan sin servidor de cuentas.
+Para probar sin cuenta, abrí una de las demos, elegí la primera serie y tocá **Cargar video de prueba**. Los tres ejemplos son sintéticos y tienen dos repeticiones con un disco de 45 cm.
 
+| Movimiento | Demo en español | English demo | Velocidades de referencia |
+| --- | --- | --- | --- |
+| Sentadilla | [150 kg × 2](https://barra-vbt-production.up.railway.app/?demo=squat&lang=es) | [Squat](https://barra-vbt-production.up.railway.app/?demo=squat&lang=en) | 0,50 y 0,36 m/s |
+| Banca | [100 kg × 2](https://barra-vbt-production.up.railway.app/?demo=bench&lang=es) | [Bench press](https://barra-vbt-production.up.railway.app/?demo=bench&lang=en) | 0,50 y 0,33 m/s |
+| Peso muerto | [180 kg × 2](https://barra-vbt-production.up.railway.app/?demo=deadlift&lang=es) | [Deadlift](https://barra-vbt-production.up.railway.app/?demo=deadlift&lang=en) | 0,50 y 0,37 m/s |
+
+- [Aviso de privacidad](https://barra-vbt-production.up.railway.app/privacy.html)
 - [Demo para Hevy Labs, capturas y validación](docs/hevy-labs/README.md)
 - [Conexión opcional de solo lectura y configuración HTTPS](hevy-server/README.md)
 - [Sesiones, historial y respaldos locales](barra-vbt/README.md#sesiones-y-perfil-local)

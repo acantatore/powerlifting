@@ -11,7 +11,7 @@ const fixture = {
   page: 1, page_count: 2,
   workouts: [
     { id: 'a', start_time: '2026-01-12T12:34:00Z', exercises: [
-      item('Sentadilla'), item('Bench Press (Dumbbell)'), item('Peso muerto')
+      item('Goblet Squat'), item('Bench Press (Dumbbell)'), item('Peso muerto rumano')
     ] },
     { id: 'b', start_time: '2026-01-12T12:34:00Z', exercises: [
       item('Press militar'), item('Bench Press (Barbell)'),
@@ -110,7 +110,7 @@ test('Uso manual y demo sin tráfico. Selección explícita incluso para dos ser
   h.choose('set', 1)
   assert.equal(h.ui.isLinked(), true)
   assert.match(h.nodes.description.textContent, /Serie 2/)
-  assert.deepEqual({ ...h.selected[0] }, { kg: 100, reps: 2 })
+  assert.deepEqual({ ...h.selected[0] }, { lift: 'Banca', kg: 100, reps: 2 })
   assert.equal(h.nodes.confirmed.textContent, '—')
   h.click('video')
   assert.equal(h.demos, 1)
@@ -135,7 +135,7 @@ test('Uso manual y demo sin tráfico. Selección explícita incluso para dos ser
   assert.equal(h.requests.length, 0)
 })
 
-test('Sesión existente, sin banca, variantes, fechas coincidentes, kg y campos faltantes', async () => {
+test('Sesión existente, sin ejercicios compatibles, variantes, fechas coincidentes, kg y campos faltantes', async () => {
   const h = harness({ replies: [connected, fixture] })
   await h.click('connect')
   assert.equal(h.requests.length, 1)
@@ -143,14 +143,14 @@ test('Sesión existente, sin banca, variantes, fechas coincidentes, kg y campos 
   assert.notEqual(h.nodes.workout.options[1].text, h.nodes.workout.options[2].text)
   h.choose('workout', 0)
   assert.equal(h.nodes.exercise.disabled, true)
-  assert.match(h.nodes.empty.textContent, /No encontramos banca/)
+  assert.match(h.nodes.empty.textContent, /No encontramos series compatibles/)
   h.choose('workout', 1)
   h.choose('exercise', 0)
   assert.equal(h.nodes.set.disabled, true)
   assert.match(h.nodes.empty.textContent, /no tiene series/)
   h.choose('exercise', 1)
   h.choose('set', 1)
-  assert.deepEqual({ ...h.selected[0] }, { kg: 95.25, reps: 4 })
+  assert.deepEqual({ ...h.selected[0] }, { lift: 'Banca', kg: 95.25, reps: 4 })
   assert.match(h.nodes.description.textContent, /2026.*<b>pausa<\/b>.*95,25 kg/)
   h.choose('set', 2)
   assert.equal(h.selected[1].kg, null)
@@ -353,4 +353,55 @@ test('El tipo de serie diferencia las aproximaciones sin cambiar la carga',async
   h.choose('set',0)
   assert.match(h.nodes.description.textContent,/Calentamiento/)
   assert.equal(h.selected[0].kg,75)
+})
+
+test('Una sesión mixta reconoce los tres básicos, variantes y plantillas localizadas', async () => {
+  const cases = [
+    ['Sentadilla con pausa (Barra)', 'Sentadilla'], ['Front Squat','Sentadilla'],
+    ['Kniebeuge','Sentadilla','D04AC939'], ['Low-bar back squat', 'Sentadilla'],
+    ['Sentadilla de arranque','Sentadilla','2CFED196'], ['Squat (Barbell)','Sentadilla'],
+    ['Press de banca (barra)', 'Banca'], ['Spoto Press','Banca'],
+    ['Peso Muerto (Barra)', 'Peso muerto'], ['Sumo Deadlift','Peso muerto'],
+    ['Kreuzheben', 'Peso muerto', 'C6272009'], ['Paused deadlift', 'Peso muerto'],
+    ['Peso muerto con déficit', 'Peso muerto'], ['DL con pausa','Peso muerto']
+  ]
+  const ignored = ['Goblet Squat','Sentadilla búlgara','Squat (Smith Machine)','Belt Squat',
+    'Peso muerto rumano','Romanian Deadlift (Barbell)','Stiff-legged deadlift','Deadlift High Pull',
+    'Sentadilla sin peso','Peso muerto a una pierna','Sentadilla en máquina','Sumo Deadlift (Dumbbell)',
+    'Peso muerto (mancuerna)','Split Squat','Squat (Bodyweight)','Hack Squat','Jump Squat',
+    'Banco de remo','Squat to press','Deadlift (Band)','Bench Press (Machine)']
+  const sets = [{index:0, weight_kg:120, reps:2}]
+  const exercises = [...cases.map(([title,,id])=>({...item(title,sets),exercise_template_id:id})),
+    ...ignored.map(title=>item(title,sets)),{...item('Sentadilla',sets),exercise_template_id:'9694DA61'}]
+  const h=harness({replies:[connected,{page:1,page_count:1,workouts:[{exercises}]}]})
+  await h.click('connect')
+  await h.click('load')
+  h.choose('workout',0)
+  assert.deepEqual(Array.from(h.nodes.exercise.options).slice(1).map(o=>o.text),
+    cases.map(([title],i)=>(i+1)+' · '+title))
+  for(const [i,[,lift]] of cases.entries()){
+    h.choose('exercise',i)
+    assert.equal(h.ui.isLinked(),false)
+    h.choose('set',0)
+    assert.deepEqual({...h.selected.at(-1)},{lift,kg:120,reps:2})
+    assert.equal(h.nodes.confirmed.textContent,'—')
+    h.ui.update({confirmed:2,doubtful:0})
+  }
+  assert.equal(h.requests.length,2)
+})
+
+test('Los enlaces de sentadilla y peso muerto eligen el ejercicio sin conectar ni elegir la serie', () => {
+  for(const [slug,lift] of [['squat','Sentadilla'],['deadlift','Peso muerto']]){
+    const h=harness({query:'?demo='+slug})
+    assert.equal(h.nodes.panel.open,true)
+    assert.equal(h.ui.isDemo(),true)
+    assert.equal(h.nodes.set.value,'')
+    assert.equal(h.selected.length,0)
+    h.choose('set',0)
+    assert.equal(h.selected[0].lift,lift)
+    assert.equal(h.selected[0].reps,2)
+    h.click('video')
+    assert.equal(h.demos,1)
+    assert.equal(h.requests.length,0)
+  }
 })
