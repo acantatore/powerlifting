@@ -294,14 +294,14 @@ function buildDoc(spec) {
     vm.createContext(sb);
     vm.runInContext(read('sessions.js'), sb);
     vm.runInContext(read('backup.js'), sb);
-    const doc = { format: 'barra-backup', version: 2, sessions: { sessions: [{ id: 's1' }], blocks: [{ id: 'b1' }], sets: [{ id: 'set1', blockId: 'b9' }], reps: [] } };
+    const doc = { format: 'barra-backup', version: 2, sessions: { sessions: [{ id: 's1' }], blocks: [{ id: 'b1', sessionId: 's1' }], sets: [{ id: 'set1', blockId: 'b9' }], reps: [] } };
     const text = JSON.stringify(doc);
     const adapter = memAdapter();
     const r1 = await sb.VBT.restoreSessions(text, adapter);
     assert.equal(r1.ok, false);
     assert.ok(/bloque inexistente/.test(r1.error), 'no rechazó el bloque colgante: ' + r1.error);
     /* documento válido + sesión ya existente -> conflicto sin force */
-    const good = { format: 'barra-backup', version: 2, sessions: { sessions: [{ id: 's2' }], blocks: [{ id: 'b1' }], sets: [{ id: 'set1', blockId: 'b1' }], reps: [] } };
+    const good = { format: 'barra-backup', version: 2, sessions: { sessions: [{ id: 's2' }], blocks: [{ id: 'b1', sessionId: 's2' }], sets: [{ id: 'set1', blockId: 'b1' }], reps: [] } };
     const gtext = JSON.stringify(good);
     await adapter.put('sessions', { id: 's2' });
     const r2 = await sb.VBT.restoreSessions(gtext, adapter);
@@ -975,6 +975,221 @@ function buildDoc(spec) {
     const tomb = await adapter.all('tomb');
     assert.equal(tomb.length, 1, 'no quedó tombstone');
     assert.ok(tomb[0].setIds.includes('set1'), 'tombstone sin el id borrado');
+  });
+
+  await test('sesiones locales retroactivas: dos en el mismo día, filtros por bloque y edición de metadatos', async () => {
+    const a = memAdapter();
+    const opts = { startedAt: '2024-04-30T23:45', title: 'Doble', notes: 'Descanso' };
+    const {session:s} = await S.createSession(a, opts);
+    assert.equal(s.localDate, '2024-04-30');
+    assert.equal(s.startedAt, new Date(opts.startedAt).toISOString());
+    assert.equal(s.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    assert.ok(s.createdAt && s.updatedAt && s.title === opts.title && s.notes === opts.notes);
+    const reps = [{seq:1, meanMs:0.5234567}];
+    for (const [lift,variation] of [['Sentadilla','pausa'],['Banca','spoto']]) {
+      await S.saveReviewedSet(a,s.id,{resolveBlock:true,loadKg:100,lift,variation},reps,lift);
+    }
+    await S.editSession(a,s.id,{title:'Corregida',notes:'Día 1'});
+    await S.finishSession(a,s.id);
+    const {session:t} = await S.createSession(a,{...opts,startedAt:'2024-04-30T23:55'});
+    const restarted = load();
+    assert.deepEqual((await restarted.listHistory(a,{from:s.localDate,to:s.localDate})).map(x=>x.id),[t.id,s.id]);
+    assert.equal((await restarted.listHistory(a,{from:'2024-05-01'})).length,0);
+    const [found] = await restarted.listHistory(a,{lift:'Banca',variation:'spoto'});
+    assert.equal(found.title,'Corregida');
+    assert.equal(found.notes,'Día 1');
+    assert.equal(found.status,'finished');
+    assert.equal((await restarted.listHistory(a,{lift:'Banca',variation:'pausa'})).length,0);
+    assert.equal((await restarted.listHistory(a,{variation:'__base__'})).length,0);
+    await assert.rejects(S.createSession(a,{startedAt:'sin fecha'}));
+    assert.equal((await a.get('sessions',t.id)).status,'active');
+  });
+
+  await test('bloques repetidos, reanálisis explícito y borrado individual mantienen identidad y orden', async () => {
+    const a = memAdapter(), {session:s} = await S.createSession(a);
+    const base = {resolveBlock:true, lift:'Banca', variation:'spoto', view:'Perfil', loadKg:100,
+      notes:'Técnica', rpe:7, targetVelocityMs:.42, analysisStatus:'complete', includeInProfile:true};
+    const reps = [{seq:1, meanMs:.51123}, {seq:2, meanMs:.41}];
+    const save = (id,patch={},rs=reps) => S.saveReviewedSet(a,s.id,{...base,...patch},rs,id);
+    for (const analysisStatus of ['partial','simulated']) assert.equal((await save('bad',{analysisStatus})).ok,false);
+    assert.equal((await a.all('blocks')).length,0);
+    const first = (await save('z')).set;
+    const second = (await save('b',{newBlock:true})).set;
+    const third = (await save('a')).set;
+    assert.notEqual(first.blockId,second.blockId);
+    assert.equal(second.blockId,third.blockId);
+    assert.equal(third.position,2);
+    const replace = {replaceSetId:'b', rpe:null, notes:null};
+    assert.equal((await save('r',{...replace,view:'¾ trasero'})).ok,false);
+    const result = await save('r',replace,[{seq:1,meanMs:.612345}]);
+    assert.ok(result.ok);
+    assert.equal(result.set.id,'b');
+    assert.equal(result.set.lastReviewId,'r');
+    assert.equal(result.set.position,second.position);
+    assert.equal(result.set.blockId,second.blockId);
+    assert.equal(result.set.notes,'Técnica');
+    assert.equal(result.set.rpe,7);
+    assert.equal((await a.where('reps','setId','b')).length,1);
+    assert.equal((await S.editSet(a,'b',{rpe:11})).ok,false);
+    await S.editSet(a,'b',{loadKg:110,rpe:8.5,notes:'OK'});
+    const retry = await save('r',replace);
+    assert.equal(retry.set.loadKg,110);
+    assert.equal(retry.set.rpe,8.5);
+    assert.equal(retry.set.notes,'OK');
+    assert.equal(retry.set.targetVelocityMs,.42);
+    assert.equal((await a.where('reps','setId','b'))[0].meanMs,.612345);
+    assert.equal((await a.all('sets')).length,3);
+    assert.equal((await S.deleteSet(a,'b','otra')).ok,false);
+    await S.deleteSet(a,'b',s.id);
+    assert.equal((await a.where('reps','setId','b')).length,0);
+    assert.equal((await a.all('tomb'))[0].setIds[0],'b');
+    assert.equal((await save('b')).ok,false,'un reintento obsoleto resucitó la serie borrada');
+    assert.equal((await a.all('sets')).length,2);
+  });
+
+  await test('migración y asignación explícita conservan la vista, el perfil y el resumen sin inventar reps', async () => {
+    const a = memAdapter(), ls = mkLS(), k = 'barra.2.Sentadilla.rear';
+    ls.setItem(k,JSON.stringify({goal:.43,entries:[
+      {kg:190,best:.51,n:2,loss:6,date:'1/2/2020'}, {kg:180,best:.54,revId:'standalone'}
+    ]}));
+    await S.initSessions(a,ls);
+    await S.initSessions(a,ls);
+    const [row] = await a.all('sets');
+    assert.equal((await a.all('sets')).length,1);
+    assert.equal(row.lift,'Sentadilla');
+    assert.equal(row.view,'¾ trasero');
+    const profile = JSON.parse(ls.getItem(k));
+    assert.equal(profile.entries[0].revId,row.id);
+    assert.equal(profile.entries[1].revId,'standalone');
+    assert.equal(profile.goal,.43);
+    const store = S.createStore(a);
+    const csv = S.toCSV(await store.exportAll());
+    assert.ok(csv.includes(',Sentadilla,,¾ trasero,190,'));
+    const {session:s} = await S.createSession(a);
+    assert.ok((await S.assignLegacy(a,row.id,s.id,{variation:'pausa'})).ok);
+    assert.equal((await S.assignLegacy(a,row.id,s.id,{})).ok,false);
+    const doc = await store.exportAll(s.id);
+    assert.equal(doc.blocks[0].variation,'pausa');
+    assert.equal(doc.reps.length,0);
+    assert.equal(doc.sets[0].bestMeanMs,.51);
+    assert.equal(S.sessionVolume(doc.blocks,doc.sets,doc.reps),380);
+  });
+
+  await test('respaldo: rechaza bloques sin padre, sets cruzados y referencias inválidas antes de force', async () => {
+    const {V} = loadBoth(), a = memAdapter();
+    const doc = buildDoc({blocks:[{lift:'Banca',sets:[{kg:95,reps:1,mean:.4}]}]});
+    doc.sessions = [doc.session,{id:'s2',status:'finished'}];
+    await a.put('sessions',{id:'s1',status:'finished'});
+    for (const mutate of [
+      d=>delete d.blocks[0].sessionId, d=>{d.sets[0].sessionId='s2'}, d=>{d.sets[0].sessionId='otra'},
+      d=>{d.reps={}}, d=>{d.reps[0].id=''}, d=>{d.sessions[1].status='active'}
+    ]) {
+      const d = structuredClone(doc);
+      mutate(d);
+      const text = JSON.stringify({format:'barra-backup',version:2,sessions:d});
+      assert.equal((await V.checkSessions(text,a)).conflict,undefined);
+      assert.equal((await V.restoreSessions(text,a,{force:true})).ok,false);
+      assert.equal((await a.get('sessions','s1')).status,'finished');
+      assert.equal((await a.all('sets')).length,0);
+    }
+  });
+
+  await test('respaldo: la exportación conserva orden, objetivos y exclusiones aunque el índice devuelva por ID', async () => {
+    const {V} = loadBoth(), a = memAdapter(), b = memAdapter();
+    const {session} = await S.createSession(a);
+    const set = {resolveBlock:true,lift:'Sentadilla',variation:'pausa',view:'Perfil',loadKg:190,targetVelocityMs:.42,ref1RM:230};
+    const reps = [{seq:2,meanMs:.5123456},{seq:10,meanMs:.3,included:false}];
+    for (const id of ['z','a']) await S.saveReviewedSet(a,session.id,set,reps,id);
+    const doc = await S.createStore(a).exportAll();
+    const text = JSON.stringify({format:'barra-backup',version:2,sessions:doc});
+    assert.ok((await V.restoreSessions(text,b)).ok);
+    const all = b.all;
+    b.all = async store => (await all(store)).sort((x,y)=>x.id.localeCompare(y.id));
+    const restored = await S.createStore(b).exportAll();
+    assert.deepEqual(restored,JSON.parse(JSON.stringify(doc)));
+    assert.deepEqual(restored.reps.map(r=>r.seq),[2,10,2,10]);
+    const cmp = S.compareSessions(doc,restored);
+    assert.equal(cmp.matched[0].deltaBestMeanMs,0);
+    restored.sets[0].view='¾ trasero';
+    assert.equal(S.compareSessions(doc,restored).unmatched.length,1);
+    restored.blocks[0].variation=null;
+    assert.equal(S.compareSessions(doc,restored).matched.length,0);
+  });
+
+  await test('PWA: importar v1 dos veces conserva el vínculo, cancelar o fallar no modifica perfiles ni sesiones', async () => {
+    const adapter = memAdapter(), ls = mkLS();
+    const k = 'barra.2.Sentadilla';
+    await S.initSessions(adapter, ls);
+    const text = JSON.stringify({format:'barra-backup',version:1,entries:{
+      [k]:JSON.stringify({goal:.49,entries:[{kg:190,best:.51,n:2,loss:10},{kg:190,best:.51,n:2,loss:10}]})
+    }});
+    const input = {files:[{text:async()=>text}],addEventListener(type,fn){this[type]=fn;}};
+    const status = {};
+    let refreshes = 0;
+    const sb = {localStorage:ls, navigator:{}, addEventListener(){}, confirm:()=>false,
+      BARRA_IDB:{open:async()=>adapter}, refreshSessionUI:async()=>{refreshes++;},
+      document:{getElementById:id=>({'pwa-restore':input,'pwa-status':status})[id]}};
+    sb.self = sb; sb.window = sb;
+    vm.createContext(sb);
+    for (const f of ['sessions.js','backup.js','pwa.js']) vm.runInContext(read(f),sb);
+    const tx = adapter.tx;
+    adapter.tx = async()=>{throw Error('abort');};
+    await input.change();
+    assert.equal(ls.getItem(k),null);
+    assert.equal((await adapter.all('sets')).length,0);
+    adapter.tx = tx;
+    await input.change();
+    assert.equal(refreshes,1);
+    const rows = await adapter.all('sets');
+    assert.equal(rows.length,2);
+    const {session} = await S.createSession(adapter);
+    await S.assignLegacy(adapter,rows[0].id,session.id);
+    const prev = ls.getItem(k);
+    await input.change();
+    assert.equal(refreshes,1);
+    assert.equal(ls.getItem(k),prev);
+    sb.confirm = ()=>true;
+    await input.change();
+    assert.equal(refreshes,2);
+    assert.equal((await adapter.all('sets')).length,2);
+    assert.equal((await adapter.get('sets',rows[0].id)).sessionId,session.id);
+    assert.equal((await adapter.all('reps')).length,0);
+    assert.deepEqual(JSON.parse(ls.getItem(k)).entries.map(e=>e.revId),rows.map(x=>x.id));
+  });
+
+  await test('IndexedDB: si falla el encolado síncrono se abortan las escrituras previas', async () => {
+    const committed = [];
+    const db = { transaction(){
+      const pending = [];
+      let aborted = false;
+      const t = {
+        objectStore:()=>({put:row=>pending.push(structuredClone(row))}),
+        abort(){aborted=true;}
+      };
+      setImmediate(()=>{
+        if (aborted) return t.onabort();
+        committed.push(...pending);
+        t.oncomplete?.();
+      });
+      return t;
+    }};
+    const sb = {BARRA_SESSIONS:S, indexedDB:{open(){
+      const req = {result:db};
+      setImmediate(()=>req.onsuccess());
+      return req;
+    }}};
+    sb.self = sb;
+    vm.createContext(sb);
+    vm.runInContext(read('idb.js'),sb);
+    const a = await sb.BARRA_IDB.open();
+    const good = {id:'ok'}, bad = {id:'bad',value:()=>1};
+    await assert.rejects(a.putMany('sets',[good,bad]),{name:'DataCloneError'});
+    await assert.rejects(a.tx([{store:'sets',obj:good},{store:'reps',obj:bad}]),{name:'DataCloneError'});
+    await assert.rejects(a.runTx(['sets'],api=>{api.put('sets',good);throw Error('abort');}),/abort/);
+    await new Promise(r=>setImmediate(r));
+    assert.equal(committed.length,0);
+    await a.putMany('sets',[good]);
+    assert.deepEqual(committed,[good]);
   });
 
   console.log('\n' + passed + ' ok, ' + failed + ' fail');

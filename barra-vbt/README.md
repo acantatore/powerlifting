@@ -19,6 +19,22 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 3. Cargá el video y buscá el cuadro previo a la primera repetición. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
 4. Analizá la serie y comprobá que la cruz siga el centro del disco. Excluí las detecciones incorrectas antes de guardar la serie o exportar el CSV.
 
+## Sesiones y perfil local
+
+1. Tocá **Nueva sesión** antes de entrenar o desde el resultado del primer video. Podés cargar una fecha anterior, título y notas. El reloj muestra la sesión activa y la cantidad de series. La app ofrece reanudarla o terminarla antes de crear otra.
+2. Tras revisar la detección, ingresá la carga, el RPE opcional y el destino. **Sesión y perfil** guarda una única serie vinculada. **Solo sesión** deja la medición fuera del perfil de velocidad. **Solo perfil** mantiene el flujo individual. Una serie de ejemplo o parcial no se puede guardar.
+3. Con una sesión activa, elegí la variación y si agregás una serie o iniciás otro bloque. Para volver a medir una serie elegí **Reemplazar**. La app pide confirmación y conserva la posición y el vínculo con el perfil. Deben coincidir ejercicio, variación y ángulo.
+4. En **Historial**, filtrá por fechas, ejercicio o variación. Podés reabrir sesiones, corregir carga, RPE o notas, excluir y recuperar repeticiones y borrar una serie o sesión previa confirmación. Los resúmenes viejos se pueden asignar a la sesión activa sin inventar repeticiones. Solo suman volumen si tienen un conteo.
+5. **Comparar** calcula diferencias de volumen y mejor media entre grupos con igual ejercicio, variación, vista y carga. Los grupos sin pareja se muestran aparte. **Exportar sesiones CSV** conserva los identificadores y las repeticiones individuales.
+
+Si falla la escritura, revisá los guardados pendientes antes de volver a analizar el video. Al reintentar se conserva el identificador de la revisión. El historial y las repeticiones se guardan en IndexedDB. El perfil local y las operaciones pendientes se recuperan en el mismo navegador y origen. La vista integrada para terceros no accede al historial de sesiones.
+
+## Banca con Hevy
+
+En el panel **Banca con Hevy**, usá **Probar sin cuenta** para [hacer la prueba sin datos reales](../docs/hevy-labs/README.md). Para usar una cuenta hace falta el [servidor opcional](../hevy-server/README.md). Elegí **Conectar Hevy** antes de abrir un video. El retorno desde Hevy recarga la página. Después pedí los entrenamientos y elegí una serie de banca con barra. La fecha, el ejercicio y la posición ayudan a distinguir dos series de la misma carga. Si el nombre de un ejercicio personalizado no se reconoce, usá la entrada manual.
+
+La carga sugerida en kg se puede editar. Se muestran por separado las repeticiones registradas, las confirmadas y las dudosas. El vínculo es temporal. El video se procesa localmente. La app no modifica Hevy ni guarda la serie vinculada en el historial. El CSV de la revisión omite carga, potencia, volumen e intensidad mientras haya vínculo. **Quitar vínculo** recupera la carga manual anterior del mismo clip. **Desconectar** descarta los datos de la cuenta y cierra la sesión del servidor cuando hay conexión.
+
 ## Sentadilla a ¾ trasero
 
 Elegí **Sentadilla → ¾ trasero**. Filmá en diagonal desde atrás, de cualquiera de los dos lados, con la cámara fija y nivelada a media altura del recorrido. Evitá la vista totalmente posterior. Calibrá cuando ya saliste del rack, justo antes de bajar. Usá un disco grande de diámetro conocido, incluso si tiene otro más chico delante.
@@ -49,13 +65,9 @@ BARRA funciona como PWA: no hay que descargar un APK ni usar Play Store. Se nece
 
 Si BARRA ya está alojada, usá su URL HTTPS. Si todavía no está publicada, podés servir la carpeta `barra-vbt/` desde un hosting estático HTTPS autorizado.
 
-Una opción es GitHub Pages. Si decidís publicar el repositorio (el sitio podría quedar accesible públicamente):
+Para la versión estática publicá únicamente el contenido de `barra-vbt/` desde un hosting HTTPS o como artefacto de GitHub Pages. No expongas la raíz del repositorio, las variables de entorno ni el servidor de cuentas. La integración con cuentas reales requiere [configurar el servidor de Hevy](../hevy-server/README.md) y un proxy HTTPS en el mismo origen.
 
-1. En GitHub, entrá en **Settings → Pages** del repositorio `acantatore/powerlifting`.
-2. Seleccioná **Deploy from a branch**, rama `main`, carpeta `/(root)` y guardá.
-3. Esperá a que GitHub informe que el sitio está publicado. La ruta esperada con el dominio estándar es `https://acantatore.github.io/powerlifting/barra-vbt/`. Si usás otro dominio o ruta, abrí la URL que corresponda.
-
-Este es un ejemplo de despliegue, no una indicación de que Pages esté configurado. Verificá la URL antes de instalar. No abras el HTML desde la vista de código de GitHub, ni desde `file://`, ni desde una dirección HTTP de la PC en la red local: no permiten preparar la PWA de forma equivalente a HTTPS. `localhost` sólo funciona en el mismo dispositivo que ejecuta el servidor.
+Verificá la URL antes de instalar. Abrí la aplicación servida por HTTPS. La vista de código, `file://` y el acceso por HTTP a la IP de otra computadora no permiten preparar la PWA. Para hacer pruebas en el mismo dispositivo podés usar `localhost` o `127.0.0.1`.
 
 **2. Instalar desde el teléfono**
 
@@ -82,11 +94,11 @@ Tocá **Compartir → Agregar a pantalla de inicio**. iOS no muestra botón de i
 
 ### Qué se guarda y qué no
 
-El service worker precachea la versión del *shell* (HTML, JS, CSS, manifest, íconos y el video de ejemplo). Los videos que elegís, los cuadros decodificados, las URLs `blob:` y las exportaciones CSV quedan fuera de la caché y nunca se persisten por defecto. La ruta de embed (`/embed/`) no se cachea ni recibe el fallback de navegación.
+El service worker precachea la versión del *shell* (HTML, JS, CSS, manifest, íconos y los dos videos sintéticos). Los videos que elegís, los cuadros decodificados, las URLs `blob:` y las exportaciones CSV quedan fuera de la caché y nunca se persisten por defecto. La ruta de embed (`/embed/`) no se cachea ni recibe el fallback de navegación.
 
 ### Respaldo y restauración
 
-Los botones **Respaldo** y **Restaurar respaldo** de la barra superior exportan e importan todos los perfiles (`barra.2.*`) como un JSON versionado. La restauración valida el formato antes de escribir y, si hay claves existentes, pide confirmación antes de reemplazarlas. Sirve para pasar el historial entre dispositivos o contextos de almacenamiento.
+Los botones **Respaldo** y **Restaurar respaldo** de la barra superior exportan e importan los perfiles, sesiones, bloques, series y repeticiones como un JSON versionado. La importación también admite perfiles de la versión 1. La restauración valida el formato antes de escribir y, si hay claves existentes, pide confirmación antes de reemplazarlas. Sirve para pasar el historial entre dispositivos o contextos de almacenamiento.
 
 ### Actualizaciones
 
@@ -101,6 +113,13 @@ Una actualización se descarga en segundo plano y queda en espera; la app la apl
 
 ## Pruebas
 
+Desde `barra-vbt/` usá Node.js 22 o más reciente. Las pruebas de video requieren FFmpeg.
+
+- `node test-sessions.cjs` cubre operaciones, migraciones y respaldos. Para probar la interfaz con IndexedDB real, ejecutá `node test-session-ui.cjs` con Playwright disponible para Node y Chromium instalado. La variable `CHROME_PATH` permite indicar el ejecutable.
+- `node test-bench.cjs` y `node test-bench-demo.cjs` cubren la segmentación y el seguimiento sobre píxeles.
+- `node test-hevy.cjs` verifica el selector sin servidor ni cuenta. La [prueba móvil](../docs/hevy-labs/README.md#prueba-automatizada-en-chrome) incluye el servidor y un proveedor simulado.
+- `node test-embed.cjs` y `node test-release.cjs` verifican el flujo integrado y la versión de la PWA.
+
 - `node test.cjs` (con Node.js y FFmpeg): comprueba ambas vistas con el video simulado y el filtro de salida del rack.
 - `node test-pwa.cjs`: verifica la política de caché, el manifest, el respaldo/restauración y el service worker, sin navegador.
 
@@ -110,7 +129,7 @@ Marcá el inicio y después el fin para acotar la serie. Al volver al inicio, ma
 
 La detección busca un descenso, una pausa opcional y una subida de al menos 8 cm hasta el primer bloqueo. Una subida sin descenso visible, una reversión, una pérdida de seguimiento o un final sin bloqueo requieren revisión. Los tramos naranjas quedan fuera de las métricas, del historial y de ambos CSV hasta confirmarlos. Solo las repeticiones válidas que excluiste se pueden recuperar desde el historial.
 
-Para detectar el bloqueo se toleran hasta 2 mm de variación en 100 ms. Tras el descenso, una subida interrumpida de al menos 4 cm puede aparecer para revisión aunque no alcance el mínimo automático de 8 cm. Estos umbrales son heurísticos. Revisá en el video dónde terminó el empuje, sobre todo en movimientos lentos o con asistencia.
+Para detectar el bloqueo se toleran hasta 2 mm de variación en 100 ms. La barra debe volver a la altura previa al descenso, con 5 mm de tolerancia. Si se frena más abajo y sigue subiendo, se mide hasta que termine el empuje. Tras el descenso, una subida interrumpida de al menos 4 cm puede aparecer para revisión aunque no alcance el mínimo automático de 8 cm. Estos umbrales son heurísticos. Revisá en el video dónde terminó el empuje, sobre todo en movimientos lentos o con asistencia.
 
 Tocá una fila o la curva para reproducir el tramo. Ajustá los límites en pasos de 1/30 s del análisis. Para dividir, ubicá el deslizador entre los dos empujes y elegí **Dividir acá**. Ajustá el fin del primero y el inicio del segundo antes de confirmar. **Restaurar** recupera una exclusión individual. **Restaurar repeticiones** recupera la detección original durante la revisión. Corregí antes de guardar la serie.
 

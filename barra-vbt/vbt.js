@@ -44,6 +44,7 @@ function loadProfile(){
  for(let id of ['goal','limit','rm','mvt'])$(id).value=d[id]??''
  $('saved').textContent=''
  profile()
+ if($('blockChoice'))renderBlockChoices()
 }
 function profile(){
  let {goal,limit,mvt}=configValues()
@@ -57,9 +58,30 @@ function profile(){
  $('history').replaceChildren()
  entries.forEach((e,i)=>{
  let div=document.createElement('div');div.className='row wrap'
- div.textContent=e.date+' · '+e.kg+' kg · '+fmt(e.best)+' m/s'+(e.n?' · '+e.n+' rep. · pérdida '+fmt(e.loss)+' %':'')+(e.rpe?' · RPE '+e.rpe:'')
+ div.textContent=(e.date?e.date+' · ':'')+e.kg+' kg · '+fmt(e.best)+' m/s'+(e.n?' · '+e.n+' rep. · pérdida '+fmt(e.loss)+' %':'')+(e.rpe?' · RPE '+e.rpe:'')
  let b=document.createElement('button');b.textContent='Quitar'
- b.onclick=()=>{entries.splice(i,1);persist();profile();$('saved').textContent=''}
+ b.onclick=async()=>{
+  const pk=key()
+  b.disabled=true
+  try{
+   // Las series de sesión se conservan aunque salgan del perfil.
+   if(e.revId&&self.BARRA_IDB&&self.BARRA_SESSIONS){
+    const adapter=await BARRA_IDB.open()
+    if(await adapter.get('sets',e.revId)){
+     checked(await BARRA_SESSIONS.editSet(adapter,e.revId,{includeInProfile:false}))
+     reconcileProfileDelete([e.revId])
+     if(pk===key())loadProfile()
+     await refreshSessionUI(adapter)
+     return
+    }
+   }
+   if(pk!==key()||entries[i]!==e)return
+   entries.splice(i,1)
+   if(!persist())entries.splice(i,0,e)
+   profile();$('saved').textContent=''
+  }catch(err){$('notice').textContent='No se pudo quitar la serie. '+err.message}
+  finally{b.disabled=false}
+ }
  div.append(b);$('history').prepend(div)
  })
 }
@@ -153,17 +175,20 @@ function clearPendingOp(id){
  /* Limpiá también el legado si coincide con este id. */
  try{const s=JSON.parse(localStorage.getItem(PENDING_LEGACY));if(s&&s.id===id)localStorage.removeItem(PENDING_LEGACY)}catch{}
 }
-/* Contribución de perfil vinculada durablemente a la revisión por revId: se
-   agrega exactamente UNA vez y EN EL PERFIL CAPTURADO (snap.profileKey), no
-   en el seleccionada actualmente: un reintento no puede contaminar el perfil
-   de otro lift. Un revId ya presente se saltea (idempotente entre reintentos). */
+/* Un reanálisis conserva la identidad de la serie. Su operación de guardado
+   tiene otro id, que se usa sólo para reintentos y recuperación. */
 function ensureProfileContribution(snap){
+ if(snap.includeInProfile===false)return true
  const pk=snap.profileKey||key()
+ const revId=snap.replaceSetId||snap.id
  let d
- try{d=JSON.parse(localStorage.getItem(pk))||{}}catch{d={}}
+ try{d=JSON.parse(localStorage.getItem(pk))||{}}catch{return false}
  if(!Array.isArray(d.entries))d.entries=[]
- if(d.entries.some(x=>x.revId===snap.id))return true
- d.entries.push({kg:snap.loadKg,best:snap.bestMeanMs,n:snap.n,loss:snap.lossPct,rpe:snap.rpe,revId:snap.id,date:new Date().toLocaleDateString('es-AR')})
+ const existing=d.entries.find(x=>x.revId===revId)
+ if(existing&&!snap.replaceSetId)return true
+ const values={kg:snap.loadKg,best:snap.bestMeanMs,n:snap.n,loss:snap.lossPct,rpe:snap.rpe,revId}
+ if(existing)Object.assign(existing,values)
+ else d.entries.push({...values,date:snap.trainingDate||new Date().toLocaleDateString('es-AR')})
  try{localStorage.setItem(pk,JSON.stringify(d))}catch{return false}
  if(pk===key()){entries=d.entries;profile()}
  return true
@@ -177,10 +202,14 @@ function revertProfileContribution(revId){
   return d.entries.length!==n
  })
 }
+// El embed no monta el selector. Un vínculo permanece en memoria sólo en la app.
+function usingHevy(){return typeof linkedBench!=='undefined'&&linkedBench!=null}
 $('saveSet').onclick=async()=>{
+ if(usingHevy())return
  let m=metrics(reps,configValues())
  if(!m.kg||!m.n||example||warning)return
  if(!$('rpe').reportValidity())return
+ if(_ns&&!sessionsReady){$('saved').textContent='Esperá a que se carguen las sesiones.';return}
  if(saveBusy)return /* lock in-flight: una única llamada por revisión */
  /* Snapshot inmutable ANTES de cualquier await: view serializable, reps y
     métricas congeladas; id estable por revisión (se reusa sólo en reintentos).
@@ -200,6 +229,10 @@ $('saveSet').onclick=async()=>{
   }
   return
  }
+ const session=$('setDestination')?.value==='profile'?null:activeSession
+ const choice=session&&$('blockChoice')?.value
+ const replaceSetId=choice&&choice.startsWith('replace:')?choice.slice(8):null
+ if(replaceSetId&&!confirm('¿Reemplazar las mediciones de la serie elegida? Se conservará su lugar en el bloque y su vínculo con el perfil.'))return
  reviewSource=all
  const snap={
   id:newReviewId(),
@@ -210,10 +243,13 @@ $('saveSet').onclick=async()=>{
   profileKey:key(), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
-  algorithmVersion:lift==='Banca'?'bench-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
+  algorithmVersion:lift==='Banca'?'bench-3':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
   targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
-  sessionId:activeSession?activeSession.id:null,
-  blockId:activeSession?(activeSession.blockId||null):null,
+  sessionId:session?.id||null,blockId:session?.blockId||null,
+  trainingDate:session?.localDate?new Date(session.localDate+'T12:00').toLocaleDateString('es-AR'):null,
+  newBlock:choice==='new',replaceSetId,
+  includeInProfile:!session||$('setDestination')?.value!=='session',
+  notes:session?$('setNotes')?.value.trim()||null:null,
   all:marked,
   excluded:marked.filter(x=>!x.included),
   reps:marked.filter(x=>x.included),
@@ -230,11 +266,12 @@ $('saveSet').onclick=async()=>{
   if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
   /* Primero confirma IndexedDB; después publica la contribución. Si el
      perfil falla, el journal conserva el mismo ID para reintentar. */
-  await persistReviewedSet(snap)
+  const adapter=await persistReviewedSet(snap)
   if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x.id!==snap.id)
-  clearPendingOp(snap.id) /* se limpia SÓLO el id commiteado */
+  clearPendingOp(snap.id)
+  await refreshAfterSave(adapter,snap)
   /* saved se marca SOLO tras el commit de la transacción de sesión. */
   if(reviewSource===all&&lastSnap.id===snap.id){
    if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
@@ -259,11 +296,12 @@ async function retryLastSet(snap){
      operaciones pendientes. */
   if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
   /* Reintenta el destino de sesión y publica el perfil sólo tras el commit. */
-  await persistReviewedSet(snap)
+  const adapter=await persistReviewedSet(snap)
   if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x.id!==snap.id)
-  clearPendingOp(snap.id) /* se limpia SÓLO el id commiteado */
+  clearPendingOp(snap.id)
+  await refreshAfterSave(adapter,snap)
   if(lastSnap&&lastSnap.id===snap.id&&reviewSource===all){
    lastSnap.pending=false
    if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
@@ -291,10 +329,10 @@ window.BARRA_RETRY_LAST_SET=id=>{
    dejar huérfanos; el BLOQUE se resuelve por sesión+lift+variación en CADA
    guardado (ver abajo). Sin sesión el guardado es sólo de perfil. */
 async function persistReviewedSet(snap){
- if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return true
- const adapter=await BARRA_IDB.open()
  const sessionId=snap.sessionId
- if(!sessionId)return true /* standalone captured at save time */
+ if(!sessionId)return null
+ if(!self.BARRA_SESSIONS||!self.BARRA_IDB)throw new Error('No se pudo abrir el historial')
+ const adapter=await BARRA_IDB.open()
  let err
  for(let i=0;i<3;i++){
   try{
@@ -302,129 +340,333 @@ async function persistReviewedSet(snap){
     blockId:null,resolveBlock:true,loadKg:snap.loadKg,view:snap.view,lift:snap.lift,variation:snap.variation,
     calibDiameterCm:snap.calibDiameterCm,analysisStatus:snap.analysisStatus,
     algorithmVersion:snap.algorithmVersion,targetVelocityMs:snap.targetVelocityMs,
-    lossLimitPct:snap.lossLimitPct,ref1RM:snap.ref1RM,includeInProfile:true,
+    lossLimitPct:snap.lossLimitPct,ref1RM:snap.ref1RM,includeInProfile:snap.includeInProfile!==false,
+    newBlock:snap.newBlock,replaceSetId:snap.replaceSetId,notes:snap.notes,
     rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
    },snap.all,snap.id)
    if(!res||res.ok===false)throw Object.assign(new Error((res&&res.error)||'grabación rechazada'),{recoverable:true})
-   for(const k of ['blockId','loadKg','bestMeanMs','n','lossPct','rpe'])if(k in res.set)snap[k]=res.set[k]
-   return true
+   for(const k of ['blockId','loadKg','bestMeanMs','n','lossPct','rpe','includeInProfile'])if(k in res.set)snap[k]=res.set[k]
+   return adapter
   }catch(e){err=e}
  }
  throw err
 }
 
-let activeSession=null
-let sessionBusy=false
-/* Elección explícita resume/new cuando hay sesión activa: usa el diálogo
-   #sessionDialog (#btnResume/#btnNewSession) si existe; si no, cae a confirm. */
-function askSessionMode(){
- const dlg=$('sessionDialog'),bR=$('btnResume'),bN=$('btnNewSession')
- if(dlg&&bR&&bN)return new Promise(res=>{
-  dlg.hidden=false
-  bR.onclick=()=>{dlg.hidden=true;res('resume')}
-  bN.onclick=()=>{dlg.hidden=true;res('new')}
+let activeSession=null,activeSets=[],sessionsReady=false,sessionBusy=false
+let historyVisible=false,historyVersion=0,activeVersion=0
+const _ns=$('newSession'),_fs=$('finishSession'),_hs=$('histSessions'),_sh=$('sessionHistory')
+function checked(result){
+ if(!result||result.ok===false)throw new Error(result?.error||'No se pudo guardar el cambio.')
+ return result
+}
+function sessionError(e){
+ if($('sessionStatus'))$('sessionStatus').textContent='No se pudo completar la acción. '+(e?.message||'Revisá el almacenamiento del navegador.')
+}
+function node(tag,text,cls){
+ const el=document.createElement(tag)
+ if(text!=null)el.textContent=text
+ if(cls)el.className=cls
+ return el
+}
+function choices(el,options,value){
+ el.replaceChildren()
+ for(const [v,label] of options){
+  const o=node('option',label)
+  o.value=v
+  el.append(o)
+ }
+ el.value=options.some(([v])=>v===value)?value:options[0][0]
+}
+function dialogResult(dialog){
+ dialog.returnValue='cancel'
+ return new Promise(resolve=>{
+  dialog.onclose=()=>resolve(dialog.returnValue)
+  dialog.showModal()
  })
- return Promise.resolve(confirm('Hay una sesión activa. ¿Reanudarla o empezar una nueva?')).then(ok=>ok?'resume':'new')
 }
-const _ns=$('newSession');
-if(_ns)_ns.onclick=async()=>{
- if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
- if(sessionBusy)return /* lock in-flight: una sola creación a la vez */
- sessionBusy=true;$('newSession').disabled=true
- try{
-  const adapter=await BARRA_IDB.open()
-  let mode='new'
-  if(activeSession)mode=await askSessionMode()
-  if(mode==='resume'&&activeSession){
-   $('sessionStatus').textContent='Sesión activa '+activeSession.id+' (reanudada)'
-   return
-  }
-  const {session,block}=await BARRA_SESSIONS.createSession(adapter,{lift})
-  activeSession=session
-  activeSession.blockId=block?block.id:null /* el bloque inicial (si lo hay) queda ligado */
-  $('sessionStatus').textContent='Sesión activa '+session.id
- }catch(e){
-  $('sessionStatus').textContent='No se pudo crear la sesión: '+(e&&e.message||'error')
- }finally{
-  sessionBusy=false;$('newSession').disabled=false /* el lock se suelta acá, no en un render */
+function sessionTitle(s){
+ return s.title||'Entrenamiento'
+}
+function sessionLabel(s){
+ const start=new Date(s.startedAt)
+ if(!Number.isFinite(+start))return sessionTitle(s)
+ const format={dateStyle:'short',timeStyle:'short',hourCycle:'h23'}
+ let date
+ try{date=start.toLocaleString('es-AR',{...format,timeZone:s.timeZone||undefined})}
+ catch{date=start.toLocaleString('es-AR',format)}
+ return sessionTitle(s)+' · '+date
+}
+function elapsed(s){
+ const end=s.finishedAt?Date.parse(s.finishedAt):Date.now()
+ const seconds=Math.max(0,Math.floor((end-Date.parse(s.startedAt))/1000))
+ if(!Number.isFinite(seconds))return '—'
+ const days=Math.floor(seconds/86400)
+ return (days?days+' d · ':'')+[Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60].map(x=>String(x).padStart(2,'0')).join(':')
+}
+function tickSession(){
+ if(activeSession)$('sessionClock').textContent=elapsed(activeSession)+' · '+activeSets.length+(activeSets.length===1?' serie':' series')
+}
+if(_ns&&typeof setInterval==='function')setInterval(tickSession,1000)
+
+/* El destino se decide antes de guardar. Reemplazar es una acción explícita,
+   acotada a series de la misma sesión, técnica y vista. */
+function renderBlockChoices(){
+ const select=$('blockChoice')
+ if(!select)return
+ const inSession=!!activeSession&&$('setDestination').value!=='profile'
+ for(const id of ['setVariation','setNoteLabel','setBlock'])$(id).hidden=!inSession
+ const options=[['','Agregar serie'],['new','Iniciar otro bloque']]
+ const variation=$('variation').value||null
+ for(const set of activeSets){
+  if(set.analysisStatus==='legacy'||set.lift!==lift||(set.variation||null)!==variation||set.view!==viewName())continue
+  options.push(['replace:'+set.id,'Reemplazar · bloque '+set.blockPosition+', serie '+set.position+' · '+set.loadKg+' kg'])
  }
+ choices(select,options,select.value)
 }
-const _fs=$('finishSession');
-if(_fs)_fs.onclick=async()=>{
+function displayActive(s,sets){
+ const changed=activeSession?.id!==s?.id
+ activeSession=s||null
+ activeSets=sets
+ if(!_ns)return
+ $('activeWorkout').hidden=_fs.hidden=!s
+ if(s){
+  $('sessionName').textContent=sessionLabel(s)
+  tickSession()
+ }
+ const dest=$('setDestination')
+ const options=s?[['both','Sesión y perfil'],['session','Solo sesión']]:[]
+ options.push(['profile','Solo perfil'])
+ choices(dest,options,changed?null:dest.value)
+ if(changed)$('blockChoice').value=''
+ $('startFromResults').hidden=!!s
+ renderBlockChoices()
+}
+if(_ns){
+ $('setDestination').onchange=renderBlockChoices
+ $('variation').onchange=renderBlockChoices
+ $('v')?.addEventListener?.('loadstart',()=>{
+  $('setNotes').value=''
+  $('blockChoice').value=''
+ })
+}
+const byPosition=(a,b)=>(a.position||0)-(b.position||0)
+function orderedSets(blocks,sets,s){
+ const byId=new Map(blocks.filter(b=>b.sessionId===s.id).map(b=>[b.id,b]))
+ return sets.filter(x=>byId.has(x.blockId)||x.sessionId===s.id).map(x=>{
+  const b=byId.get(x.blockId)
+  return {...x,lift:b?.lift||x.lift||s.lift,variation:b?.variation||x.variation||null,blockPosition:b?.position||0}
+ }).sort((a,b)=>a.blockPosition-b.blockPosition||byPosition(a,b))
+}
+async function refreshSessionUI(adapter){
+ const version=++activeVersion
+ const sessions=await BARRA_SESSIONS.listHistory(adapter)
+ const s=sessions.find(x=>x.status==='active')
+ const [blocks,sets]=s?await Promise.all([adapter.all('blocks'),adapter.all('sets')]):[[],[]]
+ if(version!==activeVersion)return
+ displayActive(s,s?orderedSets(blocks,sets,s):[])
+ if(historyVisible)await renderHistory(adapter)
+}
+async function refreshAfterSave(adapter,snap){
+ if(!adapter)return
+ // Un error al actualizar la vista no vuelve a encolar un guardado confirmado.
+ try{
+  if(lastSnap?.id===snap.id&&reviewSource===all){
+   $('setNotes').value=''
+   $('blockChoice').value=''
+  }
+  await refreshSessionUI(adapter)
+ }catch(e){sessionError(e)}
+}
+async function sessionFields(editing){
+ const dialog=$('sessionDialog')
+ if(!dialog?.showModal){
+  if(activeSession&&!editing&&confirm('¿Reanudar la sesión activa?'))return {resume:true}
+  return {}
+ }
+ const current=activeSession&&!editing
+ $('sessionHeading').textContent=editing?'Editar sesión':'Nueva sesión'
+ $('sessionTitle').value=editing?.title||''
+ $('sessionNotes').value=editing?.notes||''
+ const now=new Date()
+ $('sessionStartLabel').hidden=$('sessionStart').disabled=!!editing
+ $('sessionStart').value=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,19)
+ $('activePrompt').hidden=$('btnResume').hidden=!current
+ if(current)$('activePrompt').textContent='En curso · '+sessionLabel(activeSession)+'. Si empezás otra sesión, esta termina ahora.'
+ $('btnNewSession').textContent=editing?'Guardar cambios':current?'Terminar y empezar otra':'Empezar'
+ const result=await dialogResult(dialog)
+ if(result==='resume')return {resume:true}
+ if(result!=='save')return null
+ const fields={title:$('sessionTitle').value.trim()||null,notes:$('sessionNotes').value.trim()||null}
+ if(!editing)fields.startedAt=$('sessionStart').value
+ return fields
+}
+async function setFields(set){
+ const dialog=$('setDialog')
+ if(!dialog?.showModal){
+  const value=prompt('Nueva carga (kg)',set.loadKg)
+  if(value===null)return null
+  const kg=Number(value)
+  if(!Number.isFinite(kg)||kg<1||kg>1500)throw new Error('Carga inválida. Ingresá entre 1 y 1500 kg.')
+  return {loadKg:kg}
+ }
+ $('editLoad').value=set.loadKg
+ $('editRpe').value=set.rpe??''
+ $('editNotes').value=set.notes||''
+ if(await dialogResult(dialog)!=='save')return null
+ return {loadKg:num('editLoad'),rpe:num('editRpe'),notes:$('editNotes').value.trim()||null}
+}
+async function sessionAction(action){
+ if(sessionBusy||!sessionsReady||!self.BARRA_SESSIONS||!self.BARRA_IDB)return
+ sessionBusy=_ns.disabled=_fs.disabled=true
+ $('sessionStatus').textContent=''
+ try{await action(await BARRA_IDB.open())}
+ catch(e){sessionError(e)}
+ finally{sessionBusy=_ns.disabled=_fs.disabled=false}
+}
+if(_ns)_ns.onclick=$('startFromResults').onclick=()=>sessionAction(async adapter=>{
+ await refreshSessionUI(adapter)
+ const fields=await sessionFields()
+ if(!fields)return
+ if(fields.resume){$('sessionStatus').textContent='Sesión reanudada.';return}
+ const {session}=checked(await BARRA_SESSIONS.createSession(adapter,{lift,...fields}))
+ displayActive(session,[])
+ if(historyVisible)await renderHistory(adapter)
+})
+if(_fs)_fs.onclick=()=>sessionAction(async adapter=>{
  if(!activeSession)return
- try{
-  const adapter=await BARRA_IDB.open()
-  await BARRA_SESSIONS.finishSession(adapter,activeSession.id)
-  $('sessionStatus').textContent='Sesión '+activeSession.id+' terminada'
-  activeSession=null
- }catch(e){}
-}
-/* Métricas de una sesión: volumen, reps incluidas y cantidad de sets, más las
-   relaciones (bloques/sets/reps) para edición, borrado y comparación. */
-async function sessionMetrics(adapter,s){
- const st=BARRA_SESSIONS.createStore(adapter)
- /* El índice blocks.sessionId no existe en el schema real (sólo sets.blockId y
-    reps.setId): se recorre con all() y se filtra por relación, sin índice. */
- const blocks=(await adapter.all('blocks')).filter(b=>b.sessionId===s.id)
- let sets=[]
- for(const b of blocks)sets=sets.concat(await st.setsOf(b.id))
- for(const set of await adapter.all('sets'))if(set.sessionId===s.id&&!sets.some(x=>x.id===set.id))sets.push(set)
- let reps=[]
- for(const x of sets)reps=reps.concat(await st.repsOf(x.id))
- return {blocks,sets,reps,volume:BARRA_SESSIONS.sessionVolume(blocks,sets,reps),n:BARRA_SESSIONS.includedReps(reps).length}
-}
-/* Renderiza el historial en #sessionHistory con métricas y acciones; los
-   botones usan delegación de eventos sobre data-act (ver _sh.onclick). */
-async function renderHistory(adapter){
- const ol=$('sessionHistory')
- if(!ol)return
- const hist=await BARRA_SESSIONS.listHistory(adapter)
- ol.replaceChildren()
- for(const s of hist){
-  const m=await sessionMetrics(adapter,s)
-  let li=document.createElement('li')
-  li.textContent=s.id+' · '+(s.lift||'—')+' · '+(s.status||'')+' · '+(s.startedAt||'')+
-   ' · Volumen '+fmt(m.volume)+' kg · '+m.n+' reps · '+m.sets.length+' sets'
-  /* Resume sólo para un registro active; uno finished exige la acción
-     explícita Reopen (transaccional), nunca se anuncia como reanudado. */
-  const acts=s.status==='active'
-   ?[['resume','Reanudar'],['restoreExcluded','Recuperar excluidas'],['delete','Borrar'],['compare','Comparar']]
-   :[['reopen','Reabrir'],['restoreExcluded','Recuperar excluidas'],['delete','Borrar'],['compare','Comparar']]
-  for(const [act,label] of acts){
-   let b=document.createElement('button');b.textContent=label;b.dataset.act=act;b.dataset.id=s.id
-   li.append(b)
-  }
-  for(const set of m.sets.slice().sort((a,b)=>(a.position||0)-(b.position||0))){
-   const block=m.blocks.find(b=>b.id===set.blockId)||{}
-   const detail=document.createElement('details');detail.open=true
-   const heading=document.createElement('summary')
-   heading.textContent=(block.lift||set.lift||s.lift||'—')+' '+(block.variation||set.variation||'')+' · '+set.loadKg+' kg · '+set.n+' reps'
-   const targets=document.createElement('p')
-   targets.textContent='Objetivo '+fmt(set.targetVelocityMs)+' m/s · Límite '+fmt(set.lossLimitPct)+' % · 1RM '+fmt(set.ref1RM)+' kg · RPE '+fmt(set.rpe)+' · Mejor '+fmt(set.bestMeanMs)+' m/s · Pérdida '+fmt(set.lossPct)+' %'
-   detail.append(heading,targets)
-   const edit=document.createElement('button');edit.textContent='Editar carga';edit.dataset.act='edit';edit.dataset.id=s.id;edit.dataset.setId=set.id
-   detail.append(edit)
-   const rows=document.createElement('ol')
-   for(const rep of m.reps.filter(r=>r.setId===set.id).sort((a,b)=>a.seq-b.seq)){
-    const row=document.createElement('li')
-    row.textContent='Rep '+rep.seq+' · Media '+fmt(rep.meanMs)+' m/s · Pico '+fmt(rep.peakMs)+' m/s · '+fmt(rep.travelCm)+' cm · '+fmt(rep.durationS)+' s'+(rep.included===false?' · Excluida':' · Incluida')
-    const b=document.createElement('button');b.textContent=rep.included===false?'Incluir':'Excluir';b.dataset.act='toggleRep';b.dataset.id=s.id;b.dataset.setId=set.id;b.dataset.repId=rep.id;b.dataset.include=String(rep.included===false)
-    row.append(b);rows.append(row)
-   }
-   detail.append(rows);li.append(detail)
-  }
-  ol.append(li)
+ checked(await BARRA_SESSIONS.finishSession(adapter,activeSession.id))
+ displayActive(null,[])
+ $('sessionStatus').textContent='Sesión terminada.'
+ if(historyVisible)await renderHistory(adapter)
+})
+
+function sessionMetrics(doc,s){
+ const blocks=doc.blocks.filter(b=>b.sessionId===s.id).sort(byPosition)
+ const sets=orderedSets(blocks,doc.sets,s)
+ const byId=new Map(sets.map(x=>[x.id,[]]))
+ for(const r of doc.reps)byId.get(r.setId)?.push(r)
+ const reps=Array.from(byId.values()).flat()
+ let n=0
+ for(const set of sets){
+  set.reps=byId.get(set.id).sort((a,b)=>a.seq-b.seq)
+  set.summary=BARRA_SESSIONS.summarizeSet(set,set.reps)
+  n+=set.summary.includedReps
  }
+ return {blocks,sets,reps,n,volume:BARRA_SESSIONS.sessionVolume(blocks,sets,reps)}
 }
-const _hs=$('histSessions');
-if(_hs)_hs.onclick=async()=>{
- if(!self.BARRA_SESSIONS||!self.BARRA_IDB)return
- const ol=$('sessionHistory')
- try{
-  const adapter=await BARRA_IDB.open()
-  await renderHistory(adapter)
-  ol.hidden=!ol.hidden
- }catch(e){}
+function actionButton(act,label,id,setId){
+ const b=node('button',label)
+ b.dataset.act=act;b.dataset.id=id
+ if(setId)b.dataset.setId=setId
+ return b
+}
+function setDetail(s,set,open){
+ const detail=node('details')
+ detail.dataset.key='set:'+set.id
+ detail.open=open.has(detail.dataset.key)
+ const sum=set.summary
+ const legacy=set.analysisStatus==='legacy'
+ const count=legacy&&set.n==null?'':(' × '+sum.includedReps)
+ detail.append(node('summary','Serie '+(set.position??'—')+' · '+set.loadKg+' kg'+count+' · '+(set.view||'Sin vista')+' · '+fmt(sum.bestMeanMs)+' m/s'))
+ const hit=set.reps.filter(r=>r.included!==false&&r.meanMs>=set.targetVelocityMs).length
+ const target=set.targetVelocityMs?fmt(set.targetVelocityMs)+' m/s ('+hit+' de '+sum.includedReps+')':'—'
+ detail.append(node('p','Objetivo '+target+' · Límite '+fmt(set.lossLimitPct)+' % · 1RM '+fmt(set.ref1RM)+' kg · RPE '+(set.rpe??'—')+' · Mejor '+fmt(sum.bestMeanMs)+' m/s · Pérdida '+fmt(sum.finalLossPct)+' %'))
+ detail.append(node('small',legacy?'Solo resumen · '+(set.note||'Sin fecha original'):'Disco '+(set.calibDiameterCm??'—')+' cm · Algoritmo '+(set.algorithmVersion||'desconocido')+(set.includeInProfile===false?' · Fuera del perfil':'')))
+ if(set.notes)detail.append(node('p',set.notes,'sessionNotes'))
+ const actions=node('div',null,'row wrap')
+ actions.append(actionButton('edit','Editar serie',s.id,set.id),actionButton('deleteSet','Borrar serie',s.id,set.id))
+ detail.append(actions)
+ const rows=node('ol')
+ for(const rep of set.reps){
+  const row=node('li',null,'repRow')
+  const excluded=rep.included===false
+  const label=node('small','Rep '+rep.seq+(excluded?' · Excluida':'')+' · Media '+fmt(rep.meanMs)+' m/s · Pico '+fmt(rep.peakMs)+' m/s · '+fmt(rep.travelCm)+' cm · '+fmt(rep.durationS)+' s · Inicio '+fmt(rep.startS)+' s',excluded?'hot':'')
+  const b=actionButton('toggleRep',excluded?'Incluir':'Excluir',s.id,set.id)
+  b.dataset.repId=rep.id;b.dataset.include=String(excluded)
+  row.append(label,b);rows.append(row)
+ }
+ detail.append(rows)
+ return detail
+}
+function quantity(n,singular,plural=singular+'s'){
+ return n+' '+(n===1?singular:plural)
+}
+function historyItem(s,m,open,first){
+ const li=node('li',null,'box'),detail=node('details')
+ detail.dataset.key='session:'+s.id
+ detail.open=open?open.has(detail.dataset.key):first
+ const active=s.status==='active'
+ const summary=node('summary',sessionLabel(s)+(active?' · En curso':' · Finalizada'))
+ summary.append(node('small',quantity(m.blocks.length,'bloque')+' · '+quantity(m.sets.length,'serie')+' · '+quantity(m.n,'rep')+' · '+fmt(m.volume)+' kg','sessionTotals'))
+ detail.append(summary,node('small',[s.timeZone,!active?elapsed(s):null,'#'+s.id.slice(-4)].filter(Boolean).join(' · ')))
+ if(s.notes)detail.append(node('p',s.notes,'sessionNotes'))
+ const actions=node('div',null,'row wrap')
+ actions.append(active?actionButton('resume','Reanudar',s.id):actionButton('reopen','Reabrir',s.id),
+  actionButton('editSession','Editar sesión',s.id),actionButton('compare','Comparar',s.id))
+ if(m.reps.some(r=>r.included===false))actions.append(actionButton('restoreExcluded','Recuperar excluidas',s.id))
+ actions.append(actionButton('delete','Borrar sesión',s.id))
+ detail.append(actions)
+ let prev
+ for(const set of m.sets){
+  if(prev!==set.blockId||!prev){
+   detail.append(node('h3','Bloque '+(set.blockPosition||'—')+' · '+[set.lift,set.variation].filter(Boolean).join(' · ')))
+   prev=set.blockId
+  }
+  detail.append(setDetail(s,set,open||new Set()))
+ }
+ li.append(detail)
+ return li
+}
+function legacyItem(legacy){
+ const li=node('li',null,'box'),detail=node('details')
+ detail.append(node('summary','Sin asignar · '+quantity(legacy.length,'resumen','resúmenes')))
+ detail.append(node('p',activeSession?'Podés asignarlos a la sesión activa. Se mantienen los resúmenes originales sin crear repeticiones.':'Empezá o reabrí una sesión para asignarle estos resúmenes.'))
+ for(const set of legacy){
+  const row=node('div',null,'row wrap')
+  const label=set.lift||set.legacyKey?.slice(8).replace(/\.rear$/,'')||'Ejercicio'
+  row.append(node('small',[label,set.view,set.note,set.loadKg+' kg',fmt(set.bestMeanMs)+' m/s',set.n!=null?quantity(set.n,'rep'):null,set.lossPct!=null?fmt(set.lossPct)+' % de pérdida':null,set.rpe?'RPE '+set.rpe:null].filter(Boolean).join(' · ')))
+  if(activeSession){
+   const variation=$('variation').cloneNode(true)
+   variation.removeAttribute('id')
+   variation.value=''
+   variation.setAttribute('aria-label','Variación para este resumen')
+   row.append(variation,actionButton('assign','Asignar a la sesión activa',activeSession.id,set.id))
+  }
+  detail.append(row)
+ }
+ li.append(detail)
+ return li
+}
+async function renderHistory(adapter){
+ if(!_sh)return
+ const version=++historyVersion
+ const filter={from:$('filterFrom').value,to:$('filterTo').value,lift:$('filterLift').value,variation:$('filterVariation').value}
+ if(filter.from&&filter.to&&filter.from>filter.to)throw new Error('La fecha inicial debe ser anterior o igual a la final.')
+ const [hist,doc]=await Promise.all([BARRA_SESSIONS.listHistory(adapter,filter),BARRA_SESSIONS.createStore(adapter).exportAll()])
+ if(version!==historyVersion)return
+ const unique=items=>[...new Set(items.filter(Boolean))].sort().map(x=>[x,x])
+ choices($('filterLift'),[['','Todos'],...unique(doc.blocks.map(b=>b.lift))],filter.lift)
+ choices($('filterVariation'),[['','Todas'],['__base__','Sin variación'],...unique(doc.blocks.map(b=>b.variation))],filter.variation)
+ const open=_sh.children.length?new Set([...(_sh.querySelectorAll?.('details[open]')||[])].map(d=>d.dataset.key)):null
+ _sh.replaceChildren()
+ $('sessionCompare').hidden=true
+ if(!hist.length)_sh.append(node('li',doc.sessions.length?'No hay sesiones con esos filtros.':'Todavía no hay sesiones.'))
+ hist.forEach((s,i)=>_sh.append(historyItem(s,sessionMetrics(doc,s),open,i===0)))
+ const legacy=doc.sets.filter(x=>x.analysisStatus==='legacy'&&!x.sessionId&&!x.blockId)
+ if(legacy.length)_sh.append(legacyItem(legacy))
+}
+if(_hs)_hs.onclick=()=>sessionAction(async adapter=>{
+ historyVisible=!historyVisible
+ $('sessionPanel').hidden=_sh.hidden=!historyVisible
+ _hs.setAttribute('aria-expanded',String(historyVisible))
+ if(historyVisible)await refreshSessionUI(adapter)
+})
+if(_ns){
+ $('sessionFilters').onsubmit=e=>{e.preventDefault();return sessionAction(renderHistory)}
+ $('clearFilters').onclick=()=>{
+  $('sessionFilters').reset()
+  return sessionAction(renderHistory)
+ }
 }
 /* El perfil se indexa por lift y un set de sesión puede ser de cualquiera:
    la reconciliación barre todos los perfiles barra.2.*. Cada entrada lleva el
@@ -496,16 +738,17 @@ async function reconcileProfileFromStore(adapter){
   try{d=JSON.parse(localStorage.getItem(k))}catch(_){continue}
   if(!d||!Array.isArray(d.entries))continue
   const n=d.entries.length
-  d.entries=d.entries.filter(e=>!e.revId||!(deleted.has(e.revId)&&!byId.has(e.revId)))
+  d.entries=d.entries.filter(e=>!e.revId||(byId.has(e.revId)?byId.get(e.revId).includeInProfile!==false:!deleted.has(e.revId)))
   let docChanged=d.entries.length!==n
   for(const e of d.entries){
    if(!e.revId)continue
    const s=byId.get(e.revId)
    if(!s)continue /* standalone: se conserva intacta */
+   if(e.kg!==s.loadKg){e.kg=s.loadKg;docChanged=true}
+   if((e.rpe??null)!==(s.rpe??null)){e.rpe=s.rpe??null;docChanged=true}
+   if(s.analysisStatus==='legacy')continue // No inventar un conteo ni una pérdida.
    const reps=await adapter.where('reps','setId',s.id)
    const sum=S.summarizeSet(s,reps)
-   if(e.kg!==s.loadKg){e.kg=s.loadKg;docChanged=true}
-   if(e.rpe!=null&&s.rpe!=null&&e.rpe!==s.rpe){e.rpe=s.rpe;docChanged=true}
    if(e.best!==sum.bestMeanMs||e.n!==sum.includedReps||e.loss!==sum.finalLossPct){
     e.best=sum.bestMeanMs;e.n=sum.includedReps;e.loss=sum.finalLossPct;docChanged=true
    }
@@ -525,102 +768,78 @@ function reconAddDeleted(ids){
   if(hit)localStorage.setItem('barra.recon.deleted',JSON.stringify([...s]))
  }catch(_){}
 }
-/* Delegación de eventos del historial: resume/reopen/edit/delete/compare. */
-const _sh=$('sessionHistory');
-if(_sh)_sh.onclick=async e=>{
- const b=e.target&&e.target.closest?e.target.closest('button[data-act]'):null
- if(!b||!self.BARRA_SESSIONS||!self.BARRA_IDB)return
- const act=b.dataset.act,id=b.dataset.id
- try{
-  const adapter=await BARRA_IDB.open()
+async function compareHistory(adapter,s,hist){
+ const others=hist.filter(t=>t.id!==s.id)
+ if(!others.length)throw new Error('Necesitás dos sesiones para comparar.')
+ const label=t=>sessionLabel(t)+' · '+t.id.slice(-4)
+ $('compareBase').textContent='Base · '+label(s)
+ choices($('compareOther'),others.map(t=>[t.id,label(t)]))
+ if(await dialogResult($('compareDialog'))!=='save')return
+ const other=others.find(t=>t.id===$('compareOther').value)
+ const doc=await BARRA_SESSIONS.createStore(adapter).exportAll()
+ const result=BARRA_SESSIONS.compareSessions(sessionMetrics(doc,s),sessionMetrics(doc,other))
+ const box=$('sessionCompare')
+ box.replaceChildren()
+ box.append(node('b','Cambio de '+label(s)+' a '+label(other)))
+ if(result.algoMismatch)box.append(node('p','Se usaron versiones distintas del algoritmo.','hot'))
+ if(!result.matched.length)box.append(node('p','No hay grupos con el mismo ejercicio, variación, vista y carga.'))
+ const group=x=>x.key.split('|').filter(Boolean).join(' · ')+' kg'
+ for(const x of result.matched)box.append(node('p',group(x)+' · Δ mejor media '+fmt(x.deltaBestMeanMs)+' m/s · Δ volumen '+fmt(x.deltaVolumeKg)+' kg'))
+ for(const x of result.unmatched)box.append(node('p',group(x)+' · Solo en '+label(x.side==='a'?s:other)))
+ box.hidden=false
+ box.scrollIntoView({block:'nearest'})
+}
+if(_sh)_sh.onclick=e=>{
+ const b=e.target.closest?.('button[data-act]')
+ if(!b)return
+ const {act,id,setId}=b.dataset
+ return sessionAction(async adapter=>{
   const hist=await BARRA_SESSIONS.listHistory(adapter)
   const s=hist.find(x=>x.id===id)
-  if(!s)return
+  if(!s)throw new Error('La sesión ya no está disponible.')
+  if(act==='compare')return compareHistory(adapter,s,hist)
   if(act==='resume'){
-   /* Resume sólo para un registro active: verificar el estado de ciclo de
-      vida ANTES de commitear datos vinculados. Una sesión finished no se
-      anuncia reanudada; exige la acción explícita Reopen (transaccional). */
-   if(s.status!=='active'){
-    $('sessionStatus').textContent='La sesión '+s.id+' está '+s.status+': usá Reabrir para reabrirla'
-    return
-   }
-   activeSession=s
-   const m=await sessionMetrics(adapter,s)
-   activeSession.blockId=m.blocks.length?m.blocks[0].id:null
-   $('sessionStatus').textContent='Sesión activa '+s.id+' (reanudada)'
+   if(s.status!=='active')throw new Error('La sesión terminó. Usá Reabrir para continuar.')
+   $('sessionStatus').textContent='Sesión reanudada.'
   }else if(act==='reopen'){
-   /* Reabrir enruta por la ruta de ciclo de vida transaccional:
-      reopenSession cierra cualquier otra sesión activa y reabre ésta EN UNA
-      sola tx (no en terminaciones separadas), respetando la invariante. */
-   const res=await BARRA_SESSIONS.reopenSession(adapter,s.id)
-   if(!res||res.ok===false)throw new Error((res&&res.error)||'reapertura rechazada')
-   activeSession=res.session
-   const m=await sessionMetrics(adapter,s)
-   activeSession.blockId=m.blocks.length?m.blocks[0].id:null
-   $('sessionStatus').textContent='Sesión '+s.id+' reabierta'
+   const current=hist.find(x=>x.status==='active'&&x.id!==id)
+   if(current&&$('sessionDialog')&&!confirm('¿Terminar '+sessionLabel(current)+' y reabrir '+sessionLabel(s)+'?'))return
+   checked(await BARRA_SESSIONS.reopenSession(adapter,id))
+   $('sessionStatus').textContent='Sesión reabierta.'
+  }else if(act==='editSession'){
+   const fields=await sessionFields(s)
+   if(!fields)return
+   checked(await BARRA_SESSIONS.editSession(adapter,id,fields))
   }else if(act==='edit'){
-   const m=await sessionMetrics(adapter,s)
-   const last=b.dataset.setId?m.sets.find(x=>x.id===b.dataset.setId):m.sets[m.sets.length-1]
-   if(!last){$('sessionStatus').textContent='La sesión '+s.id+' no tiene sets para editar';return}
-   const v=prompt('Nueva carga (kg) para el set '+last.id,last.loadKg)
-   if(v===null)return
-   /* La carga debe ser un número finito positivo dentro del rango aceptado
-      por el analizador (1–1500 kg, los mismos límites que los inputs). Se
-      valida ANTES de tocar cualquier store: una entrada inválida preserva la
-      carga previa y el export propio sigue siendo restaurable. */
-   const kg=Number(v)
-   if(!Number.isFinite(kg)||kg<1||kg>1500){
-    $('sessionStatus').textContent='Carga inválida: ingresá un número entre 1 y 1500 kg. El set '+last.id+' quedó sin cambios'
-    return
-   }
-   const res=await BARRA_SESSIONS.editSet(adapter,last.id,{loadKg:kg})
-   if(!res||res.ok===false)throw new Error((res&&res.error)||'edición rechazada')
-   /* Reconcilia el perfil: la entrada vinculada a este set sigue la carga. */
-   if(reconcileProfileSet(last.id,{kg}))loadProfile()
-  }else if(act==='delete'){
-   if(!confirm('¿Borrar la sesión '+s.id+' con sus bloques, sets y reps?'))return
-   /* Captura los sets ANTES del borrado para reconciliar el perfil después. */
-   const m=await sessionMetrics(adapter,s)
-   const setIds=m.sets.map(x=>x.id)
-   const res=await BARRA_SESSIONS.deleteSession(adapter,s.id)
-   /* Registro durable de los ids borrados (los que devolvió la tx y los
-      capturados) para que la reconciliación los quite del perfil en cada arranque. */
-   reconAddDeleted((res&&res.setIds)||setIds)
-   /* Reconcilia el perfil: quita las contribuciones de los sets borrados. */
-   if(reconcileProfileDelete(setIds))loadProfile()
-   if(activeSession&&activeSession.id===s.id)activeSession=null
-   $('sessionStatus').textContent='Sesión '+s.id+' borrada'
+   const doc=await BARRA_SESSIONS.createStore(adapter).exportAll(id)
+   const sets=orderedSets(doc.blocks,doc.sets,s)
+   const set=setId?sets.find(x=>x.id===setId):sets.at(-1)
+   if(!set)throw new Error('No se encontró la serie.')
+   const patch=await setFields(set)
+   if(!patch)return
+   const result=checked(await BARRA_SESSIONS.editSet(adapter,set.id,patch))
+   if(reconcileProfileSet(set.id,{kg:result.set.loadKg,rpe:result.set.rpe??null}))loadProfile()
+  }else if(act==='delete'||act==='deleteSet'){
+   const item=act==='delete'?'la sesión '+sessionLabel(s)+' con todas sus series':'esta serie con todas sus repeticiones'
+   if(!confirm('¿Borrar '+item+'? También se quitarán los datos vinculados del perfil.'))return
+   const res=checked(act==='delete'?await BARRA_SESSIONS.deleteSession(adapter,id):await BARRA_SESSIONS.deleteSet(adapter,setId,id))
+   const ids=res.setIds||[setId]
+   reconAddDeleted(ids)
+   if(reconcileProfileDelete(ids))loadProfile()
+   $('sessionStatus').textContent=act==='delete'?'Sesión borrada.':'Serie borrada.'
+  }else if(act==='assign'){
+   checked(await BARRA_SESSIONS.assignLegacy(adapter,setId,id,{variation:b.previousElementSibling?.value||null}))
+   $('sessionStatus').textContent='Resumen asignado a '+sessionLabel(s)+'.'
   }else if(act==='toggleRep'){
-   const res=await BARRA_SESSIONS.setRepIncluded(adapter,s.id,b.dataset.setId,b.dataset.repId,b.dataset.include==='true')
-   if(!res||res.ok===false)throw new Error((res&&res.error)||'edición rechazada')
+   checked(await BARRA_SESSIONS.setRepIncluded(adapter,id,setId,b.dataset.repId,b.dataset.include==='true'))
    loadProfile()
   }else if(act==='restoreExcluded'){
-   /* Recupera las reps excluidas de todos los sets de la sesión (issue #3). */
-   const res=await BARRA_SESSIONS.restoreExcluded(adapter,s.id)
-   if(!res||res.ok===false)throw new Error((res&&res.error)||'recuperación rechazada')
-   /* Refrescá el perfil en memoria ANTES de aceptar ediciones: sin esto, el
-      próximo refresh() re-escribe la fila vieja y revierte la recuperación. */
+   const res=checked(await BARRA_SESSIONS.restoreExcluded(adapter,id))
    loadProfile()
-   $('sessionStatus').textContent='Sesión '+s.id+': '+res.restored+' reps excluidas reincorporadas'
-  }else if(act==='compare'){
-   const other=prompt('ID de la sesión con la que comparar '+s.id)
-   if(!other)return
-   const t=hist.find(x=>x.id===other)
-   if(!t){$('sessionStatus').textContent='No existe la sesión '+other;return}
-   const [A,B]=await Promise.all([sessionMetrics(adapter,s),sessionMetrics(adapter,t)])
-   const r=BARRA_SESSIONS.compareSessions({blocks:A.blocks,sets:A.sets,reps:A.reps},{blocks:B.blocks,sets:B.sets,reps:B.reps})
-   const box=$('sessionCompare')
-   if(box){
-    box.hidden=false
-    /* El aviso de mezcla NO descarta los deltas: se concatenan siempre, y los
-       delta null (reps excluidas) se muestran como '—' vía fmt. */
-    box.textContent=(r.algoMismatch?'Ojo: mezcla de versiones de algoritmo. ':'')+
-     r.matched.map(x=>x.key+': Δ mejor media '+fmt(x.deltaBestMeanMs)+' m/s · Δ volumen '+fmt(x.deltaVolumeKg)+' kg').join(' · ')+
-     (r.unmatched.length?' · '+r.unmatched.length+' grupo(s) sin par':'')
-   }
+   $('sessionStatus').textContent='Repeticiones recuperadas · '+res.restored
   }
-  await renderHistory(adapter)
- }catch(e){$('sessionStatus').textContent='Error en la acción: '+(e&&e.message||'error')}
+  await refreshSessionUI(adapter)
+ })
 }
 const _expSessions=$('expSessions');
 if(_expSessions)_expSessions.onclick=async()=>{
@@ -632,7 +851,7 @@ if(_expSessions)_expSessions.onclick=async()=>{
   const csv=BARRA_SESSIONS.toCSV(doc)
   const blob=new Blob([csv],{type:'text/csv'});const a=document.createElement('a')
   a.href=URL.createObjectURL(blob);a.download='sesiones.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
- }catch(e){}
+ }catch(e){sessionError(e)}
 }
 function extra(m,i){
  let v=reps[i].mean
@@ -640,8 +859,8 @@ function extra(m,i){
 }
 function showMetrics(m){
  $('stats').replaceChildren();$('bars').replaceChildren()
- $('saveSet').disabled=!!(example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
- $('saved').textContent=example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':reviewSource===all&&lastSnap?(lastSnap.pending?'Serie pendiente. Usá Reintentar.':'Serie guardada en '+lastSnap.lift):''
+ $('saveSet').disabled=!!(usingHevy()||example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
+ $('saved').textContent=usingHevy()?'Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.':example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':reviewSource===all&&lastSnap?(lastSnap.pending?'Serie pendiente. Usá Reintentar.':'Serie guardada en '+lastSnap.lift):''
  if(!m.n){$('summary').textContent='Sin repeticiones';return}
  let list=[['Mejor media',fmt(m.best)+' m/s'],['Media de la serie',fmt(m.mean)+' m/s'],['Pico máximo',fmt(m.peak)+' m/s'],['Pérdida final',m.n>1?fmt(m.loss.at(-1))+' %':'—']]
  if(m.kg)list.push(['Volumen',+m.volume.toFixed(2)+' kg'],['Potencia media¹',Math.round(m.kg*9.81*m.mean)+' W'])
@@ -656,7 +875,10 @@ function showMetrics(m){
  $('summary').textContent=(m.goal?m.hit+' de '+m.n+' alcanzaron '+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?'Límite del '+m.limit+' % alcanzado en la repetición '+m.first+'.':'No alcanzaste el límite del '+m.limit+' %.'):'')
 }
 function exportData(){
- let m=metrics(reps,configValues())
+ // También se excluyen potencia, volumen e intensidad, que revelarían la carga.
+ const config=configValues()
+ if(usingHevy())config.kg=null
+ let m=metrics(reps,config)
  return ['Ejercicio;Angulo;Carga_kg;Diametro_cm;Rep;Media_m_s;Perdida_pct;Delta_objetivo_m_s;Potencia_gravedad_W;Pico_m_s;Recorrido_cm;Duracion_s;Inicio_s;Objetivo_m_s;Limite_pct;Primera_rep_limite;Media_serie_m_s;Volumen_kg;1RM_real_kg;Intensidad_pct;RPE;Estado',...reps.map((r,i)=>[lift,viewName(),m.kg,Number($('diam').value),i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t),m.goal,m.limit,m.first,fmt(m.mean),m.volume||null,m.rm,m.intensity?fmt(m.intensity):null,m.rpe,example?'Simulado':warning?'Parcial':'Completo'].map(x=>x==null||x==='—'?'':String(x).replace('.',',')).join(';'))]
 }
 loadProfile()
@@ -669,25 +891,17 @@ loadProfile()
 async function bootSessions(){
  let tries=0
  while(!(self.BARRA_SESSIONS&&self.BARRA_IDB)){
-  if(tries++>100||typeof setTimeout!=='function')return /* los módulos nunca llegaron: inocuo */
+  if(tries++>100||typeof setTimeout!=='function')throw new Error('No se cargó el historial de sesiones.')
   await new Promise(r=>setTimeout(r,50))
  }
  const adapter=await BARRA_IDB.open()
- await BARRA_SESSIONS.initSessions(adapter,typeof localStorage!=='undefined'?localStorage:null)
+ const migration=await BARRA_SESSIONS.initSessions(adapter,typeof localStorage!=='undefined'?localStorage:null)
+ if(migration?.migrated)loadProfile() // Incluye los revId de los resúmenes vinculados.
  /* Reconciliación durable de perfiles vinculados: se repite en CADA arranque,
     así un borrado o una edición de inclusión cuyo perfil falló se corrige al
     reiniciar (quita contribuciones fantasma y re-sincroniza best/n/loss). */
- try{await reconcileProfileFromStore(adapter)}catch(_){}
- /* Restaurá la sesión activa: si existe, se relinkea (con su bloque) para que
-    el primer Guardar serie de la recarga no escriba contra un destino viejo. */
- const hist=await BARRA_SESSIONS.listHistory(adapter)
- const act=hist.find(s=>s.status==='active')
- if(act){
-  activeSession=act
-  const m=await sessionMetrics(adapter,act)
-  activeSession.blockId=m.blocks.length?m.blocks[0].id:null
-  if($('sessionStatus'))$('sessionStatus').textContent='Sesión activa '+act.id+' (restaurada)'
- }
+ try{await reconcileProfileFromStore(adapter)}catch(e){sessionError(e)}
+ await refreshSessionUI(adapter)
  /* Recuperá o revertí TODAS las operaciones pendientes durables (claveadas por
     revId, no sólo la última): si el set ya commiteó en la sesión, limpiá SÓLO
     ese registro y conservá la contribución; si la tx de sesión abortó, deshacé
@@ -697,9 +911,10 @@ async function bootSessions(){
     mismo set ni una fila de perfil fantasma que el próximo refresh re-escribe). */
  for(const pend of readPendingOps()){
   let committed=null
-  try{if(pend.sessionId)committed=await adapter.get('sets',pend.id)}catch{continue}
+  try{if(pend.sessionId)committed=await adapter.get('sets',pend.replaceSetId||pend.id)}catch{continue}
+  if(pend.replaceSetId&&committed?.lastReviewId!==pend.id)committed=null
   if(committed&&committed.sessionId===pend.sessionId){
-   for(const k of ['blockId','loadKg','bestMeanMs','n','lossPct','rpe'])if(k in committed)pend[k]=committed[k]
+   for(const k of ['blockId','loadKg','bestMeanMs','n','lossPct','rpe','includeInProfile'])if(k in committed)pend[k]=committed[k]
    if(ensureProfileContribution(pend)){clearPendingOp(pend.id);continue}
    /* Session committed, profile is still pending. Keep it retryable. */
    if(!pendingQueue.some(x=>x.id===pend.id))pendingQueue.push(pend)
@@ -717,4 +932,10 @@ async function bootSessions(){
  }
  renderPendingReviews()
 }
-bootSessions().catch(()=>{})
+if(_ns){
+ _ns.disabled=_hs.disabled=true
+ bootSessions().catch(sessionError).finally(()=>{
+  sessionsReady=true
+  _ns.disabled=_hs.disabled=false
+ })
+}

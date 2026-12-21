@@ -1,0 +1,13 @@
+{
+  "name": "barra-hevy",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "oauth4webapi": "3.8.9"
+  }
+}

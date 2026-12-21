@@ -1,10 +1,11 @@
 const $=id=>document.getElementById(id), canvas=$('screen'),ctx=canvas.getContext('2d',{willReadFrequently:true}),v=$('v'),lime='#c2fa51'
 const icon=d=>'<svg viewBox="0 0 28 28"><path d="'+d+'"/></svg>'
 let lift='Sentadilla'
+let hevyPanel=null,linkedBench=null,benchClip=false
 ;['Sentadilla','Banca','Peso muerto'].forEach((n,i)=>{
  let b=document.createElement('button')
  b.innerHTML=icon(['M3 8h22M6 5v6m16-6v6M14 5a2 2 0 1 0-.1 0M10 8l-2 5 5 4-6 2-2 6m8-8 7 2 2 6M18 8l2 5-7 4','M2 19h23M5 19v6m17-6v6M4 15a2 2 0 1 0 .1 0M8 16h11l6 7M11 16V6M5 6h13M7 3v6m9-6v6','M19 7a2.5 2.5 0 1 0-.1 0M16 9l-8 5 5 4-2 7m5-16 1 11M3 20h22M6 17v6m16-6v6'][i])+n
- b.onclick=()=>{if(busy||lift===n)return;if(rearView&&n!=="Sentadilla")setView(false);lift=n;$("views").hidden=i!==0;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length>=2)calculate()}
+ b.onclick=()=>{if(busy||lift===n)return;if(n!=='Banca')hevyPanel?.clear();if(rearView&&n!=="Sentadilla")setView(false);lift=n;$("views").hidden=i!==0;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length>=2)calculate()}
  if(!i)b.className='sel';$('tabs').append(b)
 })
 ;[['M3 7h15v14H3zM18 12l7-4v12l-7-4','Filmá de perfil','Cámara fija y disco completo a la vista.'],['M3 11V4h7m8 0h7v7M3 17v7h7m8 0h7v-7M14 8v12M8 14h12','Calibrá el disco','Marcá sus bordes y confirmá el diámetro.'],['M4 4v20h21M9 18v-5m6 5V7m6 11V10','Revisá la serie','Compará las subidas y exportá los datos.']].forEach(([d,a,b])=>$('tips').innerHTML+='<div class=row>'+icon(d)+'<div><b>'+a+'</b><small>'+b+'</small></div></div>')
@@ -48,17 +49,38 @@ function paint(){
  }else ctx.drawImage(v,0,0,w,h)
 }
 const msg=t=>$('msg').textContent=t
-function loadVideo(f){
+let videoRequest=0
+async function loadVideo(f,simulateBench=false){
  if(busy)return
+ const request=++videoRequest
  if(url)URL.revokeObjectURL(url)
+ url=null
+ benchClip=simulateBench
+ if(linkedBench)linkedBench.previousKg=''
+ hevyPanel?.update(null)
  example=!f;unsaved=true;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:'Ejemplo simulado · 2 repeticiones'
- $('kg').value='';$('diam').value=45
- v.src=f?(url=URL.createObjectURL(f)):(self.BARRA_DEMO_BASE||'')+'demo.mp4'
+ if(!linkedBench)$('kg').value=''
+ $('diam').value=45
+ // Algunos servidores estáticos y la caché devuelven el MP4 completo
+ // sin rangos. Un blob permite buscar cada cuadro aun sin conexión.
+ const path=(self.BARRA_DEMO_BASE||'')+(benchClip?'bench-demo.mp4':'demo.mp4')
+ if(!f&&location.protocol!=='file:'){
+  try{
+   const response=await fetch(path)
+   if(!response.ok)throw Error()
+   f=await response.blob()
+  }catch{
+   if(request===videoRequest)v.onerror()
+   return
+  }
+  if(request!==videoRequest)return
+ }
+ v.src=f?(url=URL.createObjectURL(f)):path
  /* El embed re-aplica su configuración autoritativa tras limpiar kg/diam. */
  if(window.BARRA_ONWORK)window.BARRA_ONWORK()
  if(window.BARRA_EMBED_REAPPLY)window.BARRA_EMBED_REAPPLY()
 }
-$('demo').onclick=()=>loadVideo()
+$('demo').onclick=()=>loadVideo(null,!!linkedBench)
 $('file').onchange=e=>{if(e.target.files.length)loadVideo(e.target.files[0]);e.target.value=''}
 $('drop').ondragover=e=>e.preventDefault()
 $('drop').ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)loadVideo(e.dataTransfer.files[0])}
@@ -70,10 +92,14 @@ v.onloadeddata=()=>{
  $('seek').max=Math.max(0,v.duration-.01);$('work').hidden=false;$('drop').hidden=true;$('tips').hidden=true
  trimStart=trimEnd=null
  resetMarks()
- if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
+ if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=benchClip?[[240,68],[240,248]]:[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
 function resetVideo(){
+ videoRequest++
  closeReview()
+ hevyPanel?.update(null)
+ if(linkedBench)linkedBench.previousKg=''
+ benchClip=false
  unsaved=false
  v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];reps=[];all=[];if(url)URL.revokeObjectURL(url);url=null
  if(window.BARRA_ONWORK)window.BARRA_ONWORK()
@@ -87,7 +113,7 @@ window.BARRA_RESET=()=>new Promise(ok=>{
  const wait=()=>{if(busy)return setTimeout(wait,40);resetVideo();ok()}
  wait()
 })
-function resetMarks(){closeReview();remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
@@ -345,7 +371,7 @@ function detectBench(P,s,min,H,A){
  const result=[]
  // Una subida corta puede revertirse antes de alcanzar los 8 cm.
  // Se sigue desde los 4 cm, pero sólo un empuje completo puede contar.
- const candidateMin=.04
+ const candidateMin=.04,lockoutTolerance=.005
  let high=0,low=0,top=0,press=false,reversed=false,setup=null,phaseStart=0
  for(let i=1;i<A.length;i++){
   if(!press){
@@ -359,18 +385,15 @@ function detectBench(P,s,min,H,A){
   }
   if(A[i]>A[top])top=i
   const descent=A[high]-A[low]>=min-.005
-  const nearTop=!descent||A[top]>=A[high]-.035
   const falling=A[top]-A[i]>.035
-  if(falling&&!nearTop)reversed=true
   // Esperar 100 ms de estabilidad, salvo si ya empezó otra bajada.
   // La estabilidad depende del rango de alturas en 100 ms. Una deriva
   // leve puede crear un máximo nuevo en cada muestra hasta el rack.
   const windowStart=i-3
   const heights=H.slice(Math.max(0,windowStart),i+1)
   const stable=windowStart>low&&Math.max(...heights)-Math.min(...heights)<=.002
-   &&Math.abs(A[top]-H[windowStart])<.005
-  const complete=nearTop&&(stable||falling)
-  if(!complete&&i<A.length-1)continue
+   &&Math.abs(A[top]-H[windowStart])<lockoutTolerance
+  if(!stable&&!falling&&i<A.length-1)continue
 
   // La media móvil desplaza los extremos. Medir en la señal original,
   // desde el último cuadro en el pecho hasta el primero en el bloqueo.
@@ -378,6 +401,13 @@ function detectBench(P,s,min,H,A){
   for(let k=Math.max(0,low-1);k<=low+1;k++)if(H[k]<=H[a])a=k
   if(!stable)for(let k=Math.max(a+1,top-1);k<=Math.min(i,top+1);k++)if(H[k]>H[b])b=k
   const chest=H[a],lockout=H[b]
+  // Una pausa por debajo de la altura previa al descenso no es bloqueo.
+  // Comparar en la señal original también si la próxima bajada es inmediata.
+  const reached=!descent||lockout>=H[high]-lockoutTolerance
+  if(falling&&!reached)reversed=true
+  const complete=reached&&(stable||falling)
+  if(!complete&&i<A.length-1)continue
+
   while(a+1<b&&H[a+1]-chest<.0015)a++
   while(b>a+1&&lockout-H[b-1]<.0015)b--
   const r=measure(P,s,a,b)
@@ -395,7 +425,7 @@ function detectBench(P,s,min,H,A){
    setup=!descent&&!result.length?r:null
    result.push(r)
   }
-  high=top
+  high=b
   phaseStart=i+1
   low=i
   press=reversed=false
@@ -510,6 +540,7 @@ function render(){
   row.insertCell().append(b)
  })
  showMetrics(m)
+ updateLinkedBench()
  const pending=all.some(r=>r.reason&&!r.excluded)
  const note=!all.length?'No se detectaron subidas suficientes. Revisá la escala y el encuadre.':
   pending?'Los tramos en naranja quedan fuera del guardado y del CSV. Revisalos antes de guardar.':''
@@ -550,3 +581,48 @@ window.BARRA_BUSY=()=>busy
 window.BARRA_UNSAVED_WORK=()=>unsaved||busy
 window.BARRA_MARK_SAVED=()=>{unsaved=false}
 window.BARRA_MARK_DIRTY=()=>{unsaved=true}
+
+// Entre el selector y el análisis sólo se comparten carga y conteos.
+// No se guarda el identificador del entrenamiento, ejercicio o serie.
+function updateLinkedBench(){
+ const line=$('linkedComparison')
+ if(!line)return
+ line.hidden=!linkedBench
+ if(!linkedBench){line.textContent='';return}
+ const confirmed=reps.length,doubtful=all.filter(r=>r.reason&&!r.excluded).length
+ const recorded=linkedBench.reps
+ line.textContent=(hevyPanel.isDemo()?'Prueba':'Hevy')+' · '+(recorded??'—')+' registradas · '+confirmed+' confirmadas · '+doubtful+' dudosas'
+ hevyPanel.update({confirmed,doubtful})
+}
+if(window.BarraHevy&&$('hevy')){
+ hevyPanel=window.BarraHevy.mount({
+  onSelect({kg,reps}){
+   if(busy)return false
+   if(lift!=='Banca'){
+    if(example&&!$('work').hidden)resetVideo()
+    $('tabs').children[1].click()
+   }
+   linkedBench={reps,previousKg:$('work').hidden?'':$('kg').value}
+   $('kg').value=kg??''
+   if(points.length>=2)render()
+   return true
+  },
+  onClear(){
+   if(!linkedBench)return
+   $('kg').value=linkedBench.previousKg
+   linkedBench=null
+   if(!busy&&points.length>=2)render()
+   else{
+    // El análisis puede estar oculto tras cambiar de clip o recalibrar.
+    updateLinkedBench()
+    for(const id of ['rows','stats'])$(id).replaceChildren()
+   }
+  },
+  onDemo(){
+   if(busy||!linkedBench||!hevyPanel.isDemo())return false
+   if(!$('work').hidden&&!example&&!confirm('¿Reemplazar el video actual por la prueba de banca?'))return false
+   loadVideo(null,true)
+   return true
+  }
+ })
+}

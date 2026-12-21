@@ -32,7 +32,7 @@
   function validateBackup(text) {
     let data;
     try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'JSON inválido' }; }
-    if (!data || data.format !== FORMAT || !data.entries || typeof data.entries !== 'object') {
+    if (!data || data.format !== FORMAT || !data.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) {
       return { ok: false, error: 'Formato no reconocido' };
     }
     if (data.version !== 1 && data.version !== VERSION) return { ok: false, error: 'Versión de respaldo no soportada' };
@@ -128,29 +128,36 @@
     if (!data || data.format !== FORMAT || data.version !== VERSION || !data.sessions) {
       return { ok: false, error: 'Sin sesiones en el respaldo' };
     }
-    const s = data.sessions;
-    const sessions = s.sessions || [], blocks = s.blocks || [], sets = s.sets || [], reps = s.reps || [];
-    const uniq = (arr, name) => { const seen = new Set(); for (const x of arr) { if (!x || x.id == null) return 'entidad sin id en ' + name; if (seen.has(x.id)) return 'id duplicado en ' + name + ': ' + x.id; seen.add(x.id); } return null; };
-    for (const [arr, name] of [[sessions, 'sessions'], [blocks, 'blocks'], [sets, 'sets'], [reps, 'reps']]) {
-      const err = uniq(arr, name); if (err) return { ok: false, error: err };
+    const {sessions, blocks, sets, reps} = data.sessions;
+    const collections = {sessions, blocks, sets, reps};
+    for (const [name, rows] of Object.entries(collections)) {
+      if (!Array.isArray(rows)) return {ok: false, error: 'Colección inválida: ' + name};
+      const seen = new Set();
+      for (const row of rows) {
+        if (typeof row?.id !== 'string' || !row.id.trim()) return {ok: false, error: 'Entidad sin id en ' + name};
+        if (seen.has(row.id)) return {ok: false, error: 'ID duplicado en ' + name + ': ' + row.id};
+        seen.add(row.id);
+      }
     }
-    const blockIds = new Set(blocks.map(b => b.id));
+    const blockSession = new Map(blocks.map(b => [b.id, b.sessionId]));
     const setIds = new Set(sets.map(x => x.id));
     const sessIds = new Set(sessions.map(x => x.id));
-    for (const b of blocks) if (b.sessionId != null && !sessIds.has(b.sessionId)) return { ok: false, error: 'Bloque con sesión inexistente: ' + b.id };
-    for (const x of sets) if (x.blockId != null && !blockIds.has(x.blockId)) return { ok: false, error: 'Set con bloque inexistente: ' + x.id };
-    for (const r of reps) if (!setIds.has(r.setId)) return { ok: false, error: 'Rep con set inexistente: ' + r.id };
-    /* Conflicto en cada entidad ya presente. */
-    const conflicts = [];
-    for (const [arr, name] of [[sessions, 'sessions'], [blocks, 'blocks'], [sets, 'sets'], [reps, 'reps']]) {
-      for (const x of arr) { const cur = await store.get(name, x.id); if (cur) conflicts.push(name + ':' + x.id); }
+    for (const b of blocks) if (!sessIds.has(b.sessionId)) return { ok: false, error: 'Bloque con sesión inexistente: ' + b.id };
+    for (const x of sets) {
+      if (x.blockId != null && !blockSession.has(x.blockId)) return { ok: false, error: 'Set con bloque inexistente: ' + x.id };
+      if (x.sessionId != null && (!sessIds.has(x.sessionId) || (x.blockId != null && blockSession.get(x.blockId) !== x.sessionId))) {
+        return { ok: false, error: 'Sesión incorrecta para la serie: ' + x.id };
+      }
     }
-    if (conflicts.length) return { ok: false, conflict: true, keys: conflicts };
-    /* Dos sesiones activas DISTINTAS dentro del documento: inválido por sí
-       solo (la app permite una activa por workspace); se rechaza sin mirar
-       el store. */
+    for (const r of reps) if (!setIds.has(r.setId)) return { ok: false, error: 'Rep con set inexistente: ' + r.id };
+    /* Un conflicto nunca debe ocultar un documento inválido, incluso con force. */
     const incomingActive = sessions.filter(x => x.status === 'active');
     if (incomingActive.length > 1) return { ok: false, error: 'El respaldo trae más de una sesión activa' };
+    const conflicts = [];
+    for (const [name, rows] of Object.entries(collections)) {
+      for (const x of rows) { const cur = await store.get(name, x.id); if (cur) conflicts.push(name + ':' + x.id); }
+    }
+    if (conflicts.length) return { ok: false, conflict: true, keys: conflicts };
     /* Conflicto de sesión activa: el documento entrante trae una activa y el
        workspace ya tiene otra distinta -> quedarían dos activas al importar. */
     if (incomingActive.length && store.all) {
@@ -176,7 +183,15 @@
     let release;
     _restoreChain = new Promise(res => { release = res; });
     await prev;
-    try { return await _restoreSessions(text, store, opts); } finally { release(); }
+    try {
+      if (store.runTx) {
+        // La validación final y la escritura comparten instantánea entre pestañas.
+        return await store.runTx(['sessions', 'blocks', 'sets', 'reps'], api => _restoreSessions(text, api, opts));
+      }
+      return await _restoreSessions(text, store, opts);
+    } catch (e) {
+      return { ok: false, error: 'No se pudo escribir el respaldo de sesiones: ' + (e && e.message || 'fallo') };
+    } finally { release(); }
   }
   /* Restaura la sección de sesiones (v2) sobre un adaptador. Valida IDs únicos,
      campos requeridos y todas las referencias; detecta conflicto en CADA entidad;
@@ -190,10 +205,11 @@
     const s = data.sessions;
     const sessions = s.sessions || [], blocks = s.blocks || [], sets = s.sets || [], reps = s.reps || [];
     /* Escritura atómica en una sola transacción multi-store. */
+    const blockSession = new Map(blocks.map(b => [b.id, b.sessionId]));
     const ops = []
       .concat(sessions.map(x => ({ store: 'sessions', obj: x })))
       .concat(blocks.map(x => ({ store: 'blocks', obj: x })))
-      .concat(sets.map(x => ({ store: 'sets', obj: x })))
+      .concat(sets.map(x => ({ store: 'sets', obj: x.blockId && !x.sessionId ? { ...x, sessionId: blockSession.get(x.blockId) } : x })))
       .concat(reps.map(x => ({ store: 'reps', obj: x })));
     /* Marcador de commit en LA MISMA tx que las entidades restauradas: si la
        tx commitea, el marcador quedó durable junto con los datos; si falla,
@@ -224,7 +240,7 @@
     const closes = opts.force && incomingActive.length
       ? existing
           .filter(es => es.status === 'active' && !incomingIds.has(es.id))
-          .map(es => Object.assign({}, es, { status: 'finished', finishedAt: new Date().toISOString() }))
+          .map(es => Object.assign({}, es, { status: 'finished', finishedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }))
       : [];
     for (const c of closes) ops.push({ store: 'sessions', obj: c });
     /* Reemplazo de un set: borrar sus reps obsoletas (las existentes que no
@@ -243,11 +259,10 @@
     for (const c of closes) result.set(c.id, c);
     const actives = [...result.values()].filter(x => x.status === 'active');
     if (actives.length > 1) return { ok: false, error: 'El workspace resultante tendría ' + actives.length + ' sesiones activas' };
-    try {
-      if (store.tx) await store.tx(ops);
-      else for (const o of ops) await store.put(o.store, o.obj);
-    } catch (e) {
-      return { ok: false, error: 'No se pudo escribir el respaldo de sesiones: ' + (e && e.message || 'fallo') };
+    if (store.tx) await store.tx(ops);
+    else for (const o of ops) {
+      if (o.del) await store.remove(o.del, o.id);
+      else await store.put(o.store, o.obj);
     }
     return { ok: true, sessions: sessions.length, blocks: blocks.length, sets: sets.length, reps: reps.length };
   }

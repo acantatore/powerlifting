@@ -1,0 +1,385 @@
+/* Selector opcional. Solo se conserva la página actual, en memoria. */
+(() => {
+  'use strict'
+  const sample = {
+    page: 1, page_count: 1, workouts: [{
+      id: 'demo', start_time: '2026-03-14T17:00:00Z', exercises: [{
+        title: 'Press de banca con pausa (barra)', sets: [
+          { index: 0, weight_kg: 100, reps: 2 },
+          { index: 1, weight_kg: 100, reps: 2 },
+          { index: 2, weight_lb: 225, reps: 3 }
+        ]
+      }]
+    }]
+  }
+
+  const kgPerLb = 0.45359237
+  const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
+  const date = new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeStyle: 'short' })
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null
+  const list = value => Array.isArray(value) ? value : []
+
+  // Banca con barra, agarre cerrado, declinada, inclinada y pies arriba.
+  // Los identificadores también funcionan si cambia el idioma del catálogo.
+  const benchTemplates = new Set(['79D0BB3A','35B51B87','DA0F0470','50DFDFAB','867AC3B6'])
+  function isBench(exercise) {
+    const title = exercise.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    if (/\b(dumbbells?|mancuernas?|machine|maquina|cable|squat|deadlift|sentadilla|peso muerto|dips?|fondos?|rows?|remos?)\b/.test(title)) return false
+    return benchTemplates.has(exercise.exercise_template_id) ||
+      /\b(bench[ -]?press|press (?:de |en )?(?:banc[ao]|plano|inclinado|declinado)|spoto press|supino)\b/.test(title) ||
+      /^(?:bench|banca)\b/.test(title)
+  }
+
+  function readSet(set, i) {
+    const index = count(set.index) ?? i
+    const reps = count(set.reps)
+    // La API expone kg. El ejemplo sintético también permite probar un registro en lb.
+    const lb = set.weight_kg == null && set.weight_lb != null
+    const value = lb ? set.weight_lb : set.weight_kg
+    const valid = Number.isFinite(value) && value >= 0
+    const rawKg = lb ? value * kgPerLb : value
+    const kg = valid && rawKg >= 1 && rawKg <= 1500 ? (lb ? +rawKg.toFixed(2) : rawKg) : null
+    const load = valid ? number.format(value) + (lb ? ' lb' : ' kg') : 'Sin carga'
+    const equivalent = valid ? ' ≈ ' + number.format(lb ? (kg ?? rawKg) : value / kgPerLb) + (lb ? ' kg' : ' lb') : ''
+    return { index, reps, kg, load, equivalent }
+  }
+
+  function readWorkout(workout) {
+    const time = Date.parse(workout.start_time)
+    const when = Number.isFinite(time) ? date.format(time) : 'Fecha no disponible'
+    const exercises = []
+    list(workout.exercises).forEach((ex, i) => {
+      if (typeof ex?.title !== 'string' || !isBench(ex)) return
+      const sets = list(ex.sets).map((set, index) => readSet(set ?? {}, index))
+      exercises.push({ title: ex.title, index: i, sets })
+    })
+    return { when, exercises }
+  }
+
+  function options(select, prompt, labels = []) {
+    // Option crea texto plano, incluso si el título del ejercicio incluye HTML.
+    select.replaceChildren(new Option(prompt, ''), ...labels.map((label, i) => new Option(label, String(i))))
+    select.value = ''
+    select.disabled = !labels.length
+  }
+
+  async function api(path, signal, method = 'GET') {
+    const response = await fetch('./api/hevy/' + path, {
+      method, signal, headers: { 'X-Barra': '1' }, cache: 'no-store',
+      credentials: 'same-origin', mode: 'same-origin', redirect: 'error'
+    })
+    if (!response.ok) throw new Error('Hevy', { cause: response.status })
+    const data = await response.json()
+    if (signal.aborted) throw new Error('Solicitud cancelada')
+    return data
+  }
+
+  function mount({ onSelect, onClear, onDemo }) {
+    const root = document.getElementById('hevy')
+    const el = name => document.getElementById('hevy-' + name)
+    root.innerHTML = `
+      <details class="box" id="hevy-panel">
+        <summary>Banca con Hevy <span id="hevy-badge">Opcional</span></summary>
+        <p id="hevy-intro">Compará una serie registrada con tu video de perfil. Al conectar, BARRA usa tu sesión vigente o te pide permiso para leer entrenamientos. El servidor descarta el usuario y la foto que recibe de Hevy.</p>
+        <details id="hevy-privacy">
+          <summary>Datos y desconexión</summary>
+          <p>Cuando pedís una página, el servidor de BARRA lee hasta cinco entrenamientos de Hevy. Tu navegador recibe la fecha, los ejercicios, las cargas y las repeticiones. Solo conserva la página actual en memoria. El servidor guarda las credenciales en memoria hasta dos horas. No hay sincronización automática.</p>
+          <p>Desconectar elimina la sesión de BARRA en este navegador. Para revocar el permiso también en Hevy, abrí Apps and AI plugins en tu perfil. BARRA detecta la revocación en la siguiente consulta.</p>
+        </details>
+        <div class="row" id="hevy-actions">
+          <button type="button" id="hevy-connect">Conectar Hevy</button>
+          <button type="button" id="hevy-try">Probar sin cuenta</button>
+          <button type="button" id="hevy-load" hidden>Cargar entrenamientos</button>
+          <button type="button" id="hevy-disconnect" hidden>Desconectar</button>
+        </div>
+        <p id="hevy-status" role="status"></p>
+        <div id="hevy-browser" hidden>
+          <div class="row" id="hevy-pages" hidden>
+            <button type="button" id="hevy-prev">Anterior</button>
+            <small id="hevy-page"></small>
+            <button type="button" id="hevy-next">Siguiente</button>
+          </div>
+          <div id="hevy-fields">
+            <label>Entrenamiento<select id="hevy-workout" autocomplete="off"></select></label>
+            <label>Ejercicio<select id="hevy-exercise" autocomplete="off"></select></label>
+            <label>Serie<select id="hevy-set" autocomplete="off"></select></label>
+          </div>
+          <p id="hevy-empty" role="status"></p>
+        </div>
+        <div id="hevy-link" hidden>
+          <b id="hevy-description"></b>
+          <p id="hevy-suggestion"></p>
+          <div aria-live="polite" aria-atomic="true">
+            <dl aria-label="Repeticiones">
+              <div><dt>Registradas</dt><dd id="hevy-recorded"></dd></div>
+              <div><dt>Confirmadas</dt><dd id="hevy-confirmed"></dd></div>
+              <div><dt>Dudosas</dt><dd id="hevy-doubtful"></dd></div>
+            </dl>
+            <p id="hevy-comparison"></p>
+          </div>
+          <div class="row">
+            <button type="button" id="hevy-video" class="primary" hidden>Cargar video de prueba</button>
+            <button type="button" id="hevy-clear">Quitar vínculo</button>
+          </div>
+        </div>
+        <small>Solo lectura. El video queda en tu dispositivo. Los datos de la serie se usan solo en esta sesión y quedan fuera del historial, los CSV y los respaldos.</small>
+      </details>`
+
+    const workouts = el('workout'), exercises = el('exercise'), sets = el('set')
+    const status = el('status')
+    let mode = 'idle', pending = '', request = null
+    let expiresAt = 0, expiryTimer
+    let page = 0, pages = 0, rows = [], linked = null
+    const isDemo = () => mode === 'demo'
+    const isLinked = () => !!linked
+
+    function controls() {
+      const idle = mode === 'idle'
+      el('badge').textContent = isDemo() ? 'Prueba sin cuenta' : linked ? 'Serie ' + (linked.index + 1) + ' · ' + linked.load :
+        mode === 'live' ? 'Conectado' : mode === 'retry' ? 'Desconexión pendiente' : 'Opcional'
+      el('intro').hidden = el('connect').hidden = el('try').hidden = !idle
+      el('connect').disabled = !!pending
+      el('disconnect').hidden = idle
+      el('disconnect').textContent = isDemo() ? 'Salir de la prueba' : mode === 'retry' ? 'Reintentar desconexión' : 'Desconectar'
+      el('disconnect').disabled = pending === 'disconnect'
+      el('load').hidden = mode !== 'live' || page > 0
+      el('load').disabled = !!pending
+      el('browser').hidden = !page
+      el('fields').hidden = !rows.length
+      el('pages').hidden = pages <= 1
+      el('page').textContent = page ? 'Página ' + page + ' de ' + pages : ''
+      el('prev').disabled = !!pending || page <= 1
+      el('next').disabled = !!pending || page >= pages
+      for (const select of [workouts, exercises, sets]) select.disabled = !!pending || select.options.length <= 1
+      el('link').hidden = !linked
+      el('video').hidden = !isDemo()
+    }
+
+    function update(result) {
+      if (!linked) return
+      const confirmed = count(result?.confirmed), doubtful = count(result?.doubtful)
+      el('recorded').textContent = linked.reps ?? '—'
+      el('confirmed').textContent = confirmed ?? '—'
+      el('doubtful').textContent = doubtful ?? '—'
+      el('comparison').textContent =
+        confirmed == null || doubtful == null ? 'Analizá el video de perfil para comparar las repeticiones.' :
+        linked.reps == null ? 'La serie no tiene repeticiones registradas.' :
+        linked.reps !== confirmed ? 'El conteo confirmado difiere del registro. Revisá los tramos del video.' :
+        doubtful ? 'El conteo confirmado coincide. Todavía hay tramos por revisar.' :
+        'Coinciden los conteos. No se emparejan repeticiones individuales.'
+    }
+
+    function clear() {
+      sets.value = ''
+      const previous = linked
+      linked = null
+      for (const id of ['description', 'suggestion', 'recorded', 'confirmed', 'doubtful', 'comparison']) el(id).textContent = ''
+      controls()
+      if (previous) onClear()
+    }
+
+    function chooseExercise() {
+      clear()
+      const exercise = rows[workouts.value]?.exercises[exercises.value]
+      const labels = (exercise?.sets ?? []).map(s =>
+        'Serie ' + (s.index + 1) + ' · ' + s.load + ' × ' + (s.reps ?? '—'))
+      options(sets, 'Elegí una serie', labels)
+      el('empty').textContent = exercise && !labels.length ? 'Este ejercicio no tiene series.' : ''
+    }
+
+    function chooseWorkout() {
+      const workout = rows[workouts.value]
+      const labels = (workout?.exercises ?? []).map(ex => (ex.index + 1) + ' · ' + ex.title)
+      options(exercises, 'Elegí el ejercicio', labels)
+      chooseExercise()
+      if (workout && !labels.length) el('empty').textContent = 'No encontramos banca con barra en este entrenamiento. Elegí otro o seguí con la carga manual.'
+    }
+
+    function chooseSet() {
+      const choice = sets.value
+      clear()
+      const workout = rows[workouts.value]
+      const exercise = workout?.exercises[exercises.value]
+      const set = exercise?.sets[choice]
+      if (!set) return
+      sets.value = choice
+      linked = set
+      el('empty').textContent = ''
+      el('description').textContent = [workout.when, exercise.title, 'Serie ' + (set.index + 1), set.load + set.equivalent].join(' · ')
+      el('suggestion').textContent = set.kg == null ? 'Ingresá la carga en kg junto al video.' :
+        'Podés editar la carga sugerida en kg junto al video.'
+      controls()
+      update(null)
+      if (onSelect({ kg: set.kg, reps: set.reps }) === false) {
+        linked = null
+        clear()
+        el('empty').textContent = 'Esperá a que termine el análisis para vincular una serie.'
+      }
+    }
+
+    function showPage(data, expected) {
+      if (data.page !== expected || count(data.page_count) == null || !Array.isArray(data.workouts)) throw new Error('Página inválida')
+      rows = data.workouts.map(readWorkout)
+      page = data.page
+      pages = data.page_count
+      options(workouts, 'Elegí el entrenamiento', rows.map((w, i) =>
+        (i + 1) + ' · ' + w.when + (w.exercises.length ? '' : ' · Sin banca')))
+      chooseWorkout()
+      if (!rows.length) el('empty').textContent = 'No hay entrenamientos en esta página.'
+      controls()
+    }
+
+    function forget(message = '') {
+      request?.abort()
+      clearTimeout(expiryTimer)
+      expiresAt = 0
+      request = null
+      pending = ''
+      mode = 'idle'
+      rows = []
+      page = pages = 0
+      options(workouts, 'Elegí el entrenamiento')
+      chooseWorkout()
+      status.textContent = message
+    }
+
+    // La caducidad es local, sin sondeos ni renovación en segundo plano.
+    const expired = 'La sesión de Hevy venció o se revocó. Volvé a conectar.'
+    function checkExpiry() {
+      if (expiresAt && Date.now() >= expiresAt) forget(expired)
+    }
+    window.addEventListener('focus', checkExpiry)
+    window.addEventListener('pageshow', checkExpiry)
+    window.addEventListener('visibilitychange', checkExpiry)
+    window.addEventListener('pagehide', () => forget())
+
+    // Solo se envía una invalidación entre pestañas, nunca datos de la cuenta.
+    let channel
+    try {
+      if (window.BroadcastChannel) channel = new window.BroadcastChannel('barra-hevy')
+    } catch { /* Contexto sin permisos para usar el canal. */ }
+    if (channel) {
+      channel.onmessage = () => {
+        if (mode === 'live' || pending === 'connect') forget('La conexión cambió en otra pestaña. Volvé a conectar para continuar.')
+      }
+    }
+
+    async function run(kind, task) {
+      request?.abort()
+      const controller = new AbortController()
+      request = controller
+      pending = kind
+      controls()
+      const timer = setTimeout(() => controller.abort(), 20000)
+      try {
+        await task(controller.signal)
+      } catch (error) {
+        if (controller !== request) return
+        if (kind === 'disconnect') {
+          status.textContent = 'Se borraron los datos locales. No pudimos confirmar la desconexión en el servidor. Volvé a intentarlo con conexión.'
+        } else if (error.cause === 401 || error.cause === 403) {
+          forget(expired)
+          channel?.postMessage('reset')
+        } else {
+          status.textContent = error.cause === 429 ? 'Hevy recibió demasiadas consultas. Probá de nuevo más tarde.' :
+            'Hevy no está disponible. Podés volver a intentarlo o seguir con la carga manual.'
+        }
+      } finally {
+        clearTimeout(timer)
+        if (request === controller) {
+          request = null
+          pending = ''
+          controls()
+        }
+      }
+    }
+
+    function connect(callback) {
+      status.textContent = 'Comprobando conexión…'
+      return run('connect', async signal => {
+        const start = Date.now()
+        const session = await api('session', signal)
+        if (typeof session.connected !== 'boolean') throw new Error('Sesión inválida')
+        const notice = callback === 'denied' ? 'Cancelaste la autorización.' : callback === 'error' ? 'Falló la autorización.' : ''
+        if (session.connected) {
+          const maxSeconds = 2 * 60 * 60
+          expiresAt = start + 1000 * Math.min(count(session.expires_in) ?? maxSeconds, maxSeconds)
+          if (expiresAt <= Date.now()) return forget(expired)
+          expiryTimer = setTimeout(() => forget(expired), expiresAt - Date.now())
+          mode = 'live'
+          if (callback === 'connected') channel?.postMessage('reset')
+          status.textContent = notice || 'Conexión lista. Cargá los entrenamientos recientes para elegir tu serie.'
+          return
+        }
+        if (callback) {
+          status.textContent = notice || 'No se pudo verificar la sesión. Volvé a conectar.'
+          return
+        }
+        const auth = new URL((await api('connect', signal, 'POST')).url)
+        if (auth.origin !== 'https://hevy.com' || auth.pathname !== '/oauth/authorize' || auth.username || auth.password ||
+            auth.searchParams.getAll('scope').join(' ') !== 'read-workout') throw new Error('Autorización inválida')
+        if (window.BARRA_UNSAVED_WORK?.() && !window.confirm('Para autorizar Hevy vas a salir de BARRA y perder el trabajo sin guardar. ¿Continuar?')) {
+          status.textContent = 'Conexión cancelada. Conservaste el trabajo local.'
+          return
+        }
+        window.location.assign(auth.href)
+      })
+    }
+
+    function load(index) {
+      status.textContent = 'Buscando entrenamientos…'
+      return run('load', async signal => {
+        showPage(await api('workouts?page=' + index, signal), index)
+        status.textContent = ''
+      })
+    }
+
+    function disconnect() {
+      const demo = isDemo()
+      forget()
+      if (demo) return
+      mode = 'retry'
+      status.textContent = 'Desconectando…'
+      channel?.postMessage('reset')
+      return run('disconnect', async signal => {
+        const result = await api('disconnect', signal, 'POST')
+        if (result.connected !== false) throw new Error('Desconexión sin confirmar')
+        mode = 'idle'
+        status.textContent = 'Hevy desconectado.'
+        channel?.postMessage('reset')
+      })
+    }
+
+    el('connect').onclick = () => connect()
+    el('load').onclick = () => load(1)
+    el('prev').onclick = () => load(page - 1)
+    el('next').onclick = () => load(page + 1)
+    el('disconnect').onclick = disconnect
+    el('clear').onclick = clear
+    el('try').onclick = () => {
+      forget()
+      mode = 'demo'
+      showPage(sample, 1)
+      status.textContent = 'Datos ficticios. Elegí el entrenamiento, el ejercicio y la serie para probar el video.'
+    }
+    el('video').onclick = () => {
+      if (isDemo() && linked) status.textContent = onDemo() === false ? 'No se cargó el video de prueba.' : 'Comparación con datos ficticios.'
+    }
+    workouts.onchange = chooseWorkout
+    exercises.onchange = chooseExercise
+    sets.onchange = chooseSet
+    forget()
+
+    const url = new URL(window.location.href)
+    const callback = url.searchParams.get('hevy')
+    if (['connected', 'denied', 'error'].includes(callback)) {
+      url.searchParams.delete('hevy')
+      window.history.replaceState(window.history.state, '', url.href)
+      el('panel').open = true
+      connect(callback)
+    }
+    return { update, clear, isLinked, isDemo }
+  }
+
+  window.BarraHevy = { mount }
+})()

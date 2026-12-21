@@ -17,6 +17,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 @media(max-width:740px){main{padding:28px 0}nav{height:60px}.tabs{gap:5px;margin:22px 0 15px}.tabs button{padding:9px 10px;font-size:14px;gap:5px}.tabs svg{width:20px}#art{width:100%;height:180px;top:-5px}#drop{padding:182px 12px 25px;text-align:center}#drop .row{justify-content:center;margin:19px 0 14px}#drop button,.pick{padding:12px;font-size:14px}.tip{grid-template-columns:1fr;margin-top:24px;gap:18px}.box{padding:12px}h2{font-size:23px}.info{font-size:13px}.spread{flex-wrap:wrap}}
 @media(max-width:420px){.tabs button{flex:1;flex-direction:column;font-size:13px;white-space:nowrap;padding:8px 4px}}
 </style><link rel=stylesheet href="vbt.css">
+<link rel=stylesheet href="hevy.css">
 <header><nav><div class=logo><svg style="width:39px;height:35px;stroke:var(--lime);stroke-width:3" viewBox="0 0 36 30"><path d="M3 19l6-10m-2 15L18 5M12 15h13m-7 10L29 6m-2 15 6-10"/></svg>BARRA</div><button class=plain onclick="guide.showModal()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></svg>Cómo filmar</button></nav></header>
 <div id=pwa-bar><span id=pwa-status class=pwa-status role=status></span><button id=pwa-install hidden>Instalar app</button><button id=pwa-update hidden>Actualizar</button><label class=pick>Restaurar respaldo<input id=pwa-restore type=file accept=application/json hidden></label><button id=pwa-backup>Respaldo</button></div>
 <main><h1>Velocidad de la barra</h1><p>Medí la velocidad, el recorrido y la pérdida de velocidad de cada serie.</p>
@@ -30,7 +31,6 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <label>Objetivo (m/s)<input id=goal type=number min=.01 max=3 step=.01></label>
 <label>Pérdida límite (%)<input id=limit type=number min=1 max=100 step=1></label>
 <label>1RM real (kg)<input id=rm type=number min=1 max=1500 step=any placeholder="Opcional"></label>
-<label>Variación<select id=variation><option value="">—</option><option value=pausa>Pausa</option><option value=spoto>Spoto</option><option value=box>Box</option></select></label>
 </div>
 <small>Elegí la velocidad media de subida que buscás. El límite marca la primera repetición que alcanza esa pérdida respecto de la más rápida hasta ese momento. Podés dejar ambos campos vacíos.</small>
 <details><summary>Perfil carga-velocidad e historial</summary>
@@ -41,6 +41,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <small>El ajuste lineal usa la mejor velocidad de cada carga. Se requieren al menos tres cargas distintas. El 1RM estimado extrapola la recta hasta tu velocidad a 1RM. Es orientativo y depende del rango de cargas y de la calidad de las mediciones.</small>
 </details></details>
 <p id=notice role=status></p>
+<section id=hevy aria-label="Banca con Hevy"></section>
 <div id=drop><svg id=art viewBox="0 0 500 300"></svg><section><h2>Subí tu video</h2><p>Arrastralo acá o elegilo desde tu dispositivo.</p>
 <div class=row><button class=primary onclick="file.click()"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Elegir video</button><button id=demo><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Ver ejemplo</button></div><small>MP4, MOV o WebM · Según tu navegador</small></section></div><input hidden type=file accept="video/*" id=file>
 <p id=error role=alert></p>
@@ -57,19 +58,67 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <div id=trim class="row wrap"><button id=setStart>Marcar inicio</button><button id=setEnd>Marcar fin</button><button id=whole>Todo el video</button><small id=range></small></div>
 <canvas id=zoom width=320 height=110 hidden style="max-width:100%"></canvas>
 <div class="row wrap"><button id=preview>Previsualizar 1 s</button><button id=resume hidden>Remarcar centro y continuar</button></div>
-<div class="row wrap"><label>Diámetro <input id=diam type=number value=45 min=5 max=100 step=any> cm</label><label>Carga <input type=number id=kg min=1 max=1500 step=any placeholder="—"> kg</label></div>
+<div class="row wrap"><label>Diámetro <input id=diam type=number value=45 min=5 max=100 step=any> cm</label><label>Carga <input type=number id=kg autocomplete=off min=1 max=1500 step=any placeholder="—"> kg</label></div>
 <div class="row wrap"><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button><button id=stop hidden>Detener</button></div>
 <small>El análisis empieza en el inicio marcado o en el cuadro seleccionado y abarca hasta 90 segundos. Usá un video a velocidad normal.</small></div>
-<div class="row wrap" id=sessionBar><button id=newSession>Nueva sesión</button><button id=finishSession>Terminar sesión</button><button id=histSessions>Historial</button><small id=sessionStatus role=status></small></div>
+<section id=sessionBar aria-label="Entrenamiento">
+<div class="row wrap">
+<div id=activeWorkout hidden><b id=sessionName></b><small id=sessionClock role=timer></small></div>
+<button id=newSession>Nueva sesión</button><button id=finishSession hidden>Terminar sesión</button>
+<button id=histSessions aria-controls=sessionPanel aria-expanded=false>Historial</button>
+<button id=expSessions class=plain>Exportar sesiones CSV</button>
+</div>
+<p id=sessionStatus role=status></p>
 <div id=pendingReviews hidden aria-label="Guardados pendientes"></div>
+<section id=sessionPanel hidden aria-label="Historial de sesiones">
+<form id=sessionFilters class="row wrap">
+<label>Desde<input id=filterFrom type=date></label><label>Hasta<input id=filterTo type=date></label>
+<label>Ejercicio<select id=filterLift><option value="">Todos</option></select></label>
+<label>Variación<select id=filterVariation><option value="">Todas</option></select></label>
+<button>Filtrar</button><button type=button id=clearFilters class=plain>Limpiar</button>
+</form>
+<div id=sessionCompare class=box hidden></div>
 <ol id=sessionHistory hidden></ol>
-<div id=sessionDialog hidden role=dialog aria-label="Sesión activa"><p>Hay una sesión activa. ¿Reanudarla o empezar una nueva?</p><button id=btnResume>Reanudar</button><button id=btnNewSession>Nueva</button></div>
-<div id=sessionCompare hidden></div>
+</section>
+<dialog id=sessionDialog aria-labelledby=sessionHeading>
+<form method=dialog>
+<h2 id=sessionHeading>Nueva sesión</h2>
+<p id=activePrompt hidden></p>
+<label>Título<input id=sessionTitle placeholder="Opcional"></label>
+<label id=sessionStartLabel>Inicio (hora local)<input id=sessionStart type=datetime-local step=1 required></label>
+<label>Notas<textarea id=sessionNotes rows=3 placeholder="Opcional"></textarea></label>
+<div class="row wrap"><button class=primary id=btnNewSession value=save>Empezar</button><button id=btnResume value=resume formnovalidate>Reanudar</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
+</form></dialog>
+<dialog id=setDialog aria-labelledby=setHeading>
+<form method=dialog>
+<h2 id=setHeading>Editar serie</h2>
+<div class="row wrap"><label>Carga (kg)<input id=editLoad type=number min=1 max=1500 step=any required></label>
+<label>RPE<input id=editRpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label></div>
+<label>Notas<textarea id=editNotes rows=3 placeholder="Opcional"></textarea></label>
+<div class="row wrap"><button class=primary value=save>Guardar cambios</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
+</form></dialog>
+<dialog id=compareDialog aria-labelledby=compareHeading>
+<form method=dialog>
+<h2 id=compareHeading>Comparar sesiones</h2>
+<p id=compareBase></p>
+<label>Comparar con<select id=compareOther required></select></label>
+<div class="row wrap"><button class=primary value=save>Comparar</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
+</form></dialog>
+</section>
 <div id=out class=box hidden><div class=spread><h2 id=title></h2><button id=csv>Descargar CSV</button></div><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Editar objetivos</button></div>
+<p id=linkedComparison hidden role=status></p>
 <small>Media en m/s y pérdida en % · La línea blanca marca el objetivo.</small><div id=bars></div><div id=summary></div>
-<div class="row wrap" id=effort><label>RPE de la serie<input id=rpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label><button id=saveSet>Guardar serie en el perfil</button><button id=expSessions>Exportar sesiones CSV</button><small id=saved role=status></small></div>
+<div class="row wrap" id=effort>
+<label>RPE de la serie<input id=rpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label>
+<label>Guardar en<select id=setDestination><option value=profile>Solo perfil</option></select></label>
+<label id=setVariation hidden>Variación<select id=variation><option value="">—</option><option value=pausa>Pausa</option><option value=spoto>Spoto</option><option value=box>Box</option></select></label>
+<label id=setBlock hidden>Serie<select id=blockChoice></select></label>
+<label id=setNoteLabel hidden>Notas de la serie<input id=setNotes placeholder="Opcional"></label>
+<button id=saveSet>Guardar serie</button><button id=startFromResults class=plain>Nueva sesión</button><small id=saved role=status></small>
+</div>
 <small>Altura relativa en cm · Verde = confirmada · Naranja = revisar · Tocá un tramo o una fila</small><canvas id=chart></canvas><div class=scroll><table><thead><tr><th>Rep.</th><th>Media<br>m/s</th><th>Pérdida<br>%</th><th>Δ objetivo<br>m/s</th><th>Potencia¹<br>W</th><th>Pico<br>m/s</th><th>Subida<br>cm</th><th>Tiempo<br>s</th><th>Inicio<br>s</th><th></th></tr></thead><tbody id=rows></tbody></table></div><p id=note></p><button id=restore class=plain>Restaurar repeticiones</button><small>¹ Potencia media contra gravedad de la barra cargada = kg × 9,81 × velocidad media. No incluye el cuerpo ni la aceleración. La media es el desplazamiento vertical dividido por el tiempo de subida. El pico se estima en una ventana de 0,1 s. La pérdida compara la última repetición con la más rápida. Revisá el seguimiento antes de usar los datos.</small></div>
 <div class="row info"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Tu video se procesa en este dispositivo y queda fuera del servidor.</div>
 <div class=tip id=tips></div></main>
 <dialog id=guide><h2>Cómo filmar tu serie</h2><ol><li>Mantené la cámara fija y nivelada a la altura media del recorrido. Para perfil, apuntá perpendicular al disco. Para sentadilla a ¾ trasero, filmá en diagonal desde atrás, a unos 45° del perfil, con suficiente distancia y sin gran angular. Evitá la toma desde atrás de frente.</li><li>Usá buena luz, cámara fija y velocidad normal. Evitá zoom, cortes y cámara lenta. Si podés, grabá a 60 fps.</li><li>Mantené el disco entero visible y el centro despejado. Medí el diámetro exterior de tu disco.</li><li>Elegí el instante previo a la primera repetición. Marcá el borde superior y el inferior sobre una línea que cruce el centro. En ¾ trasero, tocá además el extremo derecho o izquierdo del óvalo, a media altura. Usá siempre la misma cara del disco. En esta vista la app exige una bajada previa para evitar contar la salida del rack. Verificá que la cruz siga el centro del óvalo durante la serie. El extremo de la manga puede quedar desplazado.</li></ol><button class=primary onclick="guide.close()">Entendido</button></dialog>
+<script src="hevy.js"></script>
 <script src="app.js"></script><script src="sessions.js"></script><script src="idb.js"></script><script src="vbt.js"></script><script src="backup.js"></script><script src="pwa-config.js"></script><script src="pwa.js"></script></html>
