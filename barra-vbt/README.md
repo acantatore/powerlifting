@@ -2,6 +2,12 @@
 
 Aplicación web para analizar sentadilla, press de banca y peso muerto desde un video de perfil. Para sentadilla también admite tomas a ¾ trasero. Funciona con HTML, CSS y JavaScript sin dependencias externas.
 
+## Idioma
+
+Elegí **Español** o **English** en la barra superior. La app arranca en español y recuerda la elección en este navegador. En la vista integrada, el idioma se conserva solo mientras está abierto el iframe. Los dos idiomas están disponibles sin conexión en la PWA.
+
+Cambiar de idioma conserva el video, las marcas, las repeticiones revisadas, la sesión y la selección de Hevy. El CSV de análisis usa los encabezados y decimales del idioma elegido. Los respaldos, los identificadores del protocolo y el formato del CSV de sesiones se mantienen compatibles.
+
 ## Ejecutar
 
 Desde la raíz del repositorio, con Python 3 instalado, ejecutá

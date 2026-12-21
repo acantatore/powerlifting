@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.12.0';
+  const APP_VERSION = '1.13.0';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
@@ -14,6 +14,8 @@
   const SHELL = [
     './',
     './index.html',
+    './i18n.js',
+    './manifest-en.webmanifest',
     './app.js',
     './hevy.js',
     './hevy.css',

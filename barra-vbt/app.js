@@ -4,11 +4,14 @@ let lift='Sentadilla'
 let hevyPanel=null,linkedBench=null,benchClip=false
 ;['Sentadilla','Banca','Peso muerto'].forEach((n,i)=>{
  let b=document.createElement('button')
+ b.dataset.lift=n
  b.innerHTML=icon(['M3 8h22M6 5v6m16-6v6M14 5a2 2 0 1 0-.1 0M10 8l-2 5 5 4-6 2-2 6m8-8 7 2 2 6M18 8l2 5-7 4','M2 19h23M5 19v6m17-6v6M4 15a2 2 0 1 0 .1 0M8 16h11l6 7M11 16V6M5 6h13M7 3v6m9-6v6','M19 7a2.5 2.5 0 1 0-.1 0M16 9l-8 5 5 4-2 7m5-16 1 11M3 20h22M6 17v6m16-6v6'][i])+n
  b.onclick=()=>{if(busy||lift===n)return;if(n!=='Banca')hevyPanel?.clear();if(rearView&&n!=="Sentadilla")setView(false);lift=n;$("views").hidden=i!==0;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length>=2)calculate()}
  if(!i)b.className='sel';$('tabs').append(b)
 })
 ;[['M3 7h15v14H3zM18 12l7-4v12l-7-4','Filmá de perfil','Cámara fija y disco completo a la vista.'],['M3 11V4h7m8 0h7v7M3 17v7h7m8 0h7v-7M14 8v12M8 14h12','Calibrá el disco','Marcá sus bordes y confirmá el diámetro.'],['M4 4v20h21M9 18v-5m6 5V7m6 11V10','Revisá la serie','Compará las subidas y exportá los datos.']].forEach(([d,a,b])=>$('tips').innerHTML+='<div class=row>'+icon(d)+'<div><b>'+a+'</b><small>'+b+'</small></div></div>')
+window.BARRA_I18N?.bind($('tabs'))
+window.BARRA_I18N?.bind($('tips'))
 let art='<defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" stroke="#535e46" opacity=".4"/></pattern><linearGradient id="metal" x2="0" y2="1"><stop stop-color="#222724"/><stop offset=".32" stop-color="#87927d"/><stop offset=".36" stop-color="#444b40"/><stop offset=".8" stop-color="#181b18"/></linearGradient></defs><rect width="550" height="330" fill="url(#grid)" stroke="none"/><g transform="translate(253 149) rotate(-21)" stroke="#89947e" stroke-width="1">'
 function cylinder(x,w,r,c,face){
  art+='<path fill="'+c+'" d="M'+x+' '+(-r)+'a'+r*.61+' '+r+' 0 0 0 0 '+2*r+'h'+w+'v-'+2*r+'Z"/><ellipse cx="'+(x+w)+'" rx="'+r*.61+'" ry="'+r+'" fill="'+face+'"/>'
@@ -31,7 +34,7 @@ function setView(value){
  $('side').setAttribute('aria-pressed',String(!value))
  $('rear').setAttribute('aria-pressed',String(value))
  $('rearHelp').hidden=!value
- $('tips').querySelector('b').textContent=value?'Filmá a ¾ trasero':'Filmá de perfil'
+ $('tips').querySelector('b').textContent=value?tr('Filmá a ¾ trasero'):tr('Filmá de perfil')
  loadProfile()
  if(!$('work').hidden&&v.readyState>=2){
   if(example){loadVideo();return}
@@ -48,7 +51,15 @@ function paint(){
   ctx.drawImage(v,w*.15,0,w*.70,h)
  }else ctx.drawImage(v,0,0,w,h)
 }
-const msg=t=>$('msg').textContent=t
+let currentMessage=''
+function msg(value){
+ currentMessage=value
+ $('msg').textContent=messageText(value)
+}
+function messageText(value){
+ return value.split(' · ').map(part=>part.replace(/^(Vista previa|Analizando)( .*)$/,(_,label,progress)=>tr(label)+progress)).map(tr).join(' · ')
+}
+function demoTitle(){return tr('Ejemplo simulado · ')+tr(viewName())+' · '+tr('2 repeticiones')}
 let videoRequest=0
 async function loadVideo(f,simulateBench=false){
  if(busy)return
@@ -58,7 +69,7 @@ async function loadVideo(f,simulateBench=false){
  benchClip=simulateBench
  if(linkedBench)linkedBench.previousKg=''
  hevyPanel?.update(null)
- example=!f;unsaved=true;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:'Ejemplo simulado · 2 repeticiones'
+ example=!f;unsaved=true;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:demoTitle()
  if(!linkedBench)$('kg').value=''
  $('diam').value=45
  // Algunos servidores estáticos y la caché devuelven el MP4 completo
@@ -84,7 +95,7 @@ $('demo').onclick=()=>loadVideo(null,!!linkedBench)
 $('file').onchange=e=>{if(e.target.files.length)loadVideo(e.target.files[0]);e.target.value=''}
 $('drop').ondragover=e=>e.preventDefault()
 $('drop').ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)loadVideo(e.dataTransfer.files[0])}
-v.onerror=()=>{$('error').textContent='No se pudo abrir el video. Probá exportarlo como MP4 con H.264.'}
+v.onerror=()=>{$('error').textContent=tr('No se pudo abrir el video. Probá exportarlo como MP4 con H.264.')}
 v.onloadeddata=()=>{
  if(!isFinite(v.duration)||!v.duration)return v.onerror()
  let k=Math.min(1,900/Math.max(v.videoWidth,v.videoHeight))
@@ -92,7 +103,7 @@ v.onloadeddata=()=>{
  $('seek').max=Math.max(0,v.duration-.01);$('work').hidden=false;$('drop').hidden=true;$('tips').hidden=true
  trimStart=trimEnd=null
  resetMarks()
- if(example){$('fileName').textContent='Ejemplo simulado · '+viewName()+' · 2 repeticiones';marks=benchClip?[[240,68],[240,248]]:[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
+ if(example){$('fileName').textContent=demoTitle();marks=benchClip?[[240,68],[240,248]]:[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
 }
 function resetVideo(){
  videoRequest++
@@ -315,7 +326,7 @@ $('run').onclick=()=>run()
 // bloquear window.confirm, lo que impediría analizar cualquier video real.
 function showDiameter(){
  const d=$('diam')
- $('run').textContent=d.value&&d.checkValidity()?'Confirmar '+d.value+' cm y analizar':'Analizar serie'
+ $('run').textContent=d.value&&d.checkValidity()?tr('Confirmar ')+d.value+tr(' cm y analizar'):tr('Analizar serie')
 }
 $('diam').oninput=showDiameter
 $('diam').onchange=()=>{showDiameter();if(points.length>=2&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
@@ -453,13 +464,17 @@ function closeReview(){
  selected=null
  $('review').hidden=true
 }
+function tr(value){return globalThis.BARRA_I18N?.t(value)??value}
+function reasonText(reason){
+ return reason.split(' · ').map(tr).join(' · ')
+}
 function showReview(){
  const r=selected,i=all.indexOf(r)
  $('review').hidden=false
- $('interval').textContent='Tramo '+(i+1)+' · '+fmt(r.t)+' – '+fmt(points[r.b].t)+' s'
- $('reason').textContent=r.excluded?'Excluida':r.reason||'Confirmada'
+ $('interval').textContent=tr('Tramo ')+(i+1)+' · '+fmt(r.t)+' – '+fmt(points[r.b].t)+' s'
+ $('reason').textContent=r.excluded?tr('Excluida'):reasonText(r.reason||'Confirmada')
  $('include').hidden=!r.reason&&!r.excluded
- $('include').textContent=r.excluded?'Restaurar':'Confirmar'
+ $('include').textContent=r.excluded?tr('Restaurar'):tr('Confirmar')
  $('exclude').hidden=!!r.excluded
  $('merge').disabled=i===all.length-1
  $('aPrev').disabled=r.a<=(all[i-1]?.b??0)
@@ -516,21 +531,21 @@ $('split').onclick=()=>{
  if(k-r.a<3||r.b-k<3)return msg('Elegí un cuadro interior con al menos 0,1 s a cada lado.')
  replaceRep(r,[manual(r.a,k),manual(k,r.b)])
 }
-function fmt(x){return x==null?'—':x.toFixed(2).replace('.',',')}
-function render(){
- $('out').hidden=false;$('title').textContent=lift+(rearView?' · ¾ trasero':'')+' · '+reps.length+' rep.'
+function fmt(x){return x==null?'—':x.toFixed(2).replace('.',globalThis.BARRA_I18N?.decimal??',')}
+function render(notify=true){
+ $('out').hidden=false;$('title').textContent=tr(lift)+(rearView?tr(' · ¾ trasero'):'')+' · '+reps.length+(globalThis.BARRA_I18N?.language==='en'?(reps.length===1?' rep':' reps'):' rep.')
  $('rows').replaceChildren()
  const m=metrics(reps,configValues())
  all.forEach(r=>{
   const i=reps.indexOf(r),row=$('rows').insertRow()
-  const status=r.excluded?'Excluida':r.reason?'Revisar':i+1
+  const status=r.excluded?tr('Excluida'):r.reason?tr('Revisar'):i+1
   const values=[status,fmt(r.mean),...(i<0?['—','—','—']:extra(m,i)),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t)]
   for(const x of values)row.insertCell().textContent=x
   row.style.cursor='pointer'
   row.onclick=()=>playRep(r)
   const b=document.createElement('button')
-  b.textContent=r.excluded?'Restaurar':r.reason?'Revisar':'×'
-  b.title=r.excluded?'Restaurar repetición':r.reason||'Excluir repetición'
+  b.textContent=r.excluded?tr('Restaurar'):r.reason?tr('Revisar'):'×'
+  b.title=r.excluded?tr('Restaurar repetición'):reasonText(r.reason||'Excluir repetición')
   b.className='plain'
   b.onclick=e=>{
    e.stopPropagation()
@@ -542,9 +557,9 @@ function render(){
  showMetrics(m)
  updateLinkedBench()
  const pending=all.some(r=>r.reason&&!r.excluded)
- const note=!all.length?'No se detectaron subidas suficientes. Revisá la escala y el encuadre.':
-  pending?'Los tramos en naranja quedan fuera del guardado y del CSV. Revisalos antes de guardar.':''
- $('note').textContent=[warning,note].filter(Boolean).join(' ')
+ const note=!all.length?tr('No se detectaron subidas suficientes. Revisá la escala y el encuadre.'):
+  pending?tr('Los tramos en naranja quedan fuera del guardado y del CSV. Revisalos antes de guardar.'):''
+ $('note').textContent=[messageText(warning),note].filter(Boolean).join(' ')
  $('csv').disabled=!reps.length;$('restore').hidden=all.length===original.length&&all.every((r,i)=>r===original[i])
  let c=$('chart'),w=c.width=c.clientWidth*2,h=c.height=320,g=c.getContext('2d')
  let heights=points.map(p=>100*scale*(points[0].y-p.y)),lo=Math.floor(Math.min(...heights)),hi=Math.max(lo+1,Math.ceil(Math.max(...heights)))
@@ -558,6 +573,7 @@ function render(){
   const r=all.find(r=>X(r.a)-5<=x&&x<=X(r.b)+5)
   if(r)playRep(r)
  }
+  if(!notify)return
   /* El embed se entera cuando hay un resultado para revisar (lifecycle #1).
      Si ya no quedan reps (excluidas o recalibradas), se invalida el preview. */
   if(window.BARRA_ONRESULT&&reps.length)window.BARRA_ONRESULT({reps:reps.length})
@@ -566,7 +582,7 @@ function render(){
 $('restore').onclick=()=>{if(!reviewLocked())restoreReps()}
 $('csv').onclick=()=>{
  unsaved=false
- let a=document.createElement('a');a.download='Barra-'+lift+'.csv'
+ let a=document.createElement('a');a.download='Barra-'+tr(lift)+'.csv'
  let data=exportData()
  a.href=URL.createObjectURL(new Blob(['\ufeff'+data.join('\r\n')],{type:'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
@@ -591,7 +607,7 @@ function updateLinkedBench(){
  if(!linkedBench){line.textContent='';return}
  const confirmed=reps.length,doubtful=all.filter(r=>r.reason&&!r.excluded).length
  const recorded=linkedBench.reps
- line.textContent=(hevyPanel.isDemo()?'Prueba':'Hevy')+' · '+(recorded??'—')+' registradas · '+confirmed+' confirmadas · '+doubtful+' dudosas'
+ line.textContent=(hevyPanel.isDemo()?tr('Prueba'):'Hevy')+' · '+(recorded??'—')+tr(' registradas · ')+confirmed+tr(' confirmadas · ')+doubtful+tr(' dudosas')
  hevyPanel.update({confirmed,doubtful})
 }
 if(window.BarraHevy&&$('hevy')){
@@ -620,9 +636,20 @@ if(window.BarraHevy&&$('hevy')){
   },
   onDemo(){
    if(busy||!linkedBench||!hevyPanel.isDemo())return false
-   if(!$('work').hidden&&!example&&!confirm('¿Reemplazar el video actual por la prueba de banca?'))return false
+   if(!$('work').hidden&&!example&&!confirm(tr('¿Reemplazar el video actual por la prueba de banca?')))return false
    loadVideo(null,true)
    return true
   }
  })
 }
+
+window.BARRA_I18N?.onChange(()=>{
+ $('tips').querySelector('b').textContent=tr(rearView?'Filmá a ¾ trasero':'Filmá de perfil')
+ if(example)$('fileName').textContent=demoTitle()
+ if($('error').textContent)$('error').textContent=tr('No se pudo abrir el video. Probá exportarlo como MP4 con H.264.')
+ msg(currentMessage)
+ showDiameter()
+ if(v.readyState)showRange()
+ if(!$('out').hidden)render(false)
+ if(selected)showReview()
+})

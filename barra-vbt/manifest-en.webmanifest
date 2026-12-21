@@ -1,0 +1,18 @@
+{
+  "lang": "en",
+  "id": "./",
+  "name": "BARRA · Bar speed analysis",
+  "short_name": "BARRA",
+  "description": "Measure bar speed in squat, bench press and deadlift videos offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#101112",
+  "background_color": "#101112",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

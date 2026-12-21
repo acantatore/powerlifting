@@ -3,6 +3,8 @@
    lo cargan con un localStorage simulado. Prefix vigente: barra.2.* */
 (function (root) {
   'use strict';
+  const translate = globalThis.BARRA_I18N?.t ?? (value => value);
+
 
   const PREFIX = 'barra.2.';
   const FORMAT = 'barra-backup';
@@ -31,36 +33,36 @@
      {ok:false, error}. */
   function validateBackup(text) {
     let data;
-    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'JSON inválido' }; }
+    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: translate('JSON inválido') }; }
     if (!data || data.format !== FORMAT || !data.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) {
-      return { ok: false, error: 'Formato no reconocido' };
+      return { ok: false, error: translate('Formato no reconocido') };
     }
-    if (data.version !== 1 && data.version !== VERSION) return { ok: false, error: 'Versión de respaldo no soportada' };
+    if (data.version !== 1 && data.version !== VERSION) return { ok: false, error: translate('Versión de respaldo no soportada') };
     for (const k in data.entries) {
-      if (k.indexOf(PREFIX) !== 0) return { ok: false, error: 'Clave fuera de BARRA: ' + k };
-      if (typeof data.entries[k] !== 'string') return { ok: false, error: 'Entrada inválida: ' + k };
+      if (k.indexOf(PREFIX) !== 0) return { ok: false, error: translate('Clave fuera de BARRA: ') + k };
+      if (typeof data.entries[k] !== 'string') return { ok: false, error: translate('Entrada inválida: ') + k };
       let p; try { p = JSON.parse(data.entries[k]); } catch (e) { p = null; }
       /* El perfil serializado debe ser un objeto con entries array: 'not json',
          null o primitivos se rechazan antes de sobrescribir un perfil válido. */
-      if (!p || typeof p !== 'object' || Array.isArray(p)) return { ok: false, error: 'Perfil inválido: ' + k };
-      if (!Array.isArray(p.entries)) return { ok: false, error: 'Perfil inválido: ' + k };
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return { ok: false, error: translate('Perfil inválido: ') + k };
+      if (!Array.isArray(p.entries)) return { ok: false, error: translate('Perfil inválido: ') + k };
       /* Cada registro debe tener kg y best numéricos finitos (vbt.js hace
          fmt(e.best) y model() destructura {kg,best}); los opcionales se
          validan cuando están presentes. */
       for (const e of p.entries) {
-        if (!e || typeof e !== 'object' || Array.isArray(e)) return { ok: false, error: 'Registro inválido en ' + k };
+        if (!e || typeof e !== 'object' || Array.isArray(e)) return { ok: false, error: translate('Registro inválido en ') + k };
         // A session-linked set with every rep excluded has no speed or loss.
         const excluded = e.n === 0 && e.best === null && e.loss === null && typeof e.revId === 'string' && e.revId.length > 0;
-        if (!Number.isFinite(e.kg) || (!excluded && !Number.isFinite(e.best))) return { ok: false, error: 'Registro sin kg/best numéricos en ' + k };
+        if (!Number.isFinite(e.kg) || (!excluded && !Number.isFinite(e.best))) return { ok: false, error: translate('Registro sin kg/best numéricos en ') + k };
         /* n y loss exigidos numéricos finitos cuando están presentes. */
         for (const f of ['n', 'loss']) {
-          if (e[f] !== undefined && !Number.isFinite(e[f]) && !(excluded && f === 'loss')) return { ok: false, error: 'Campo ' + f + ' inválido en ' + k };
+          if (e[f] !== undefined && !Number.isFinite(e[f]) && !(excluded && f === 'loss')) return { ok: false, error: translate('Campo ') + f + translate(' inválido en ') + k };
         }
         /* rpe es anulable: el productor (num('rpe')) escribe null en blanco. */
-        if (e.rpe !== undefined && e.rpe !== null && !Number.isFinite(e.rpe)) return { ok: false, error: 'Campo rpe inválido en ' + k };
+        if (e.rpe !== undefined && e.rpe !== null && !Number.isFinite(e.rpe)) return { ok: false, error: translate('Campo rpe inválido en ') + k };
         /* n verdadero exige pérdida finita: profile() hace fmt(e.loss). */
-        if (e.n && !Number.isFinite(e.loss)) return { ok: false, error: 'Registro con n pero sin loss en ' + k };
-        if (e.date !== undefined && typeof e.date !== 'string') return { ok: false, error: 'Campo date inválido en ' + k };
+        if (e.n && !Number.isFinite(e.loss)) return { ok: false, error: translate('Registro con n pero sin loss en ') + k };
+        if (e.date !== undefined && typeof e.date !== 'string') return { ok: false, error: translate('Campo date inválido en ') + k };
       }
     }
     return { ok: true, data };
@@ -110,7 +112,7 @@
         if (prev[k] === null) continue;
         try { localStorage.setItem(k, prev[k]); if (localStorage.getItem(k) !== prev[k]) failed.push(k); } catch (e2) { failed.push(k); }
       }
-      return { ok: false, error: 'No se pudo escribir el respaldo' + (failed.length ? '; recuperación incompleta en: ' + failed.join(', ') : '') };
+      return { ok: false, error: translate('No se pudo escribir el respaldo') + (failed.length ? translate('; recuperación incompleta en: ') + failed.join(', ') : '') };
     }
     return { ok: true, restored: keys.length };
   }
@@ -124,35 +126,35 @@
      {ok:false, error|conflict}. */
   async function validateSessions(text, store) {
     let data;
-    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'JSON inválido' }; }
+    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: translate('JSON inválido') }; }
     if (!data || data.format !== FORMAT || data.version !== VERSION || !data.sessions) {
-      return { ok: false, error: 'Sin sesiones en el respaldo' };
+      return { ok: false, error: translate('Sin sesiones en el respaldo') };
     }
     const {sessions, blocks, sets, reps} = data.sessions;
     const collections = {sessions, blocks, sets, reps};
     for (const [name, rows] of Object.entries(collections)) {
-      if (!Array.isArray(rows)) return {ok: false, error: 'Colección inválida: ' + name};
+      if (!Array.isArray(rows)) return {ok: false, error: translate('Colección inválida: ') + name};
       const seen = new Set();
       for (const row of rows) {
-        if (typeof row?.id !== 'string' || !row.id.trim()) return {ok: false, error: 'Entidad sin id en ' + name};
-        if (seen.has(row.id)) return {ok: false, error: 'ID duplicado en ' + name + ': ' + row.id};
+        if (typeof row?.id !== 'string' || !row.id.trim()) return {ok: false, error: translate('Entidad sin id en ') + name};
+        if (seen.has(row.id)) return {ok: false, error: translate('ID duplicado en ') + name + ': ' + row.id};
         seen.add(row.id);
       }
     }
     const blockSession = new Map(blocks.map(b => [b.id, b.sessionId]));
     const setIds = new Set(sets.map(x => x.id));
     const sessIds = new Set(sessions.map(x => x.id));
-    for (const b of blocks) if (!sessIds.has(b.sessionId)) return { ok: false, error: 'Bloque con sesión inexistente: ' + b.id };
+    for (const b of blocks) if (!sessIds.has(b.sessionId)) return { ok: false, error: translate('Bloque con sesión inexistente: ') + b.id };
     for (const x of sets) {
-      if (x.blockId != null && !blockSession.has(x.blockId)) return { ok: false, error: 'Set con bloque inexistente: ' + x.id };
+      if (x.blockId != null && !blockSession.has(x.blockId)) return { ok: false, error: translate('Set con bloque inexistente: ') + x.id };
       if (x.sessionId != null && (!sessIds.has(x.sessionId) || (x.blockId != null && blockSession.get(x.blockId) !== x.sessionId))) {
-        return { ok: false, error: 'Sesión incorrecta para la serie: ' + x.id };
+        return { ok: false, error: translate('Sesión incorrecta para la serie: ') + x.id };
       }
     }
-    for (const r of reps) if (!setIds.has(r.setId)) return { ok: false, error: 'Rep con set inexistente: ' + r.id };
+    for (const r of reps) if (!setIds.has(r.setId)) return { ok: false, error: translate('Rep con set inexistente: ') + r.id };
     /* Un conflicto nunca debe ocultar un documento inválido, incluso con force. */
     const incomingActive = sessions.filter(x => x.status === 'active');
-    if (incomingActive.length > 1) return { ok: false, error: 'El respaldo trae más de una sesión activa' };
+    if (incomingActive.length > 1) return { ok: false, error: translate('El respaldo trae más de una sesión activa') };
     const conflicts = [];
     for (const [name, rows] of Object.entries(collections)) {
       for (const x of rows) { const cur = await store.get(name, x.id); if (cur) conflicts.push(name + ':' + x.id); }
@@ -190,7 +192,7 @@
       }
       return await _restoreSessions(text, store, opts);
     } catch (e) {
-      return { ok: false, error: 'No se pudo escribir el respaldo de sesiones: ' + (e && e.message || 'fallo') };
+      return { ok: false, error: translate('No se pudo escribir el respaldo de sesiones: ') + (e && e.message || translate('fallo')) };
     } finally { release(); }
   }
   /* Restaura la sección de sesiones (v2) sobre un adaptador. Valida IDs únicos,
@@ -258,7 +260,7 @@
     for (const x of sessions) result.set(x.id, x);
     for (const c of closes) result.set(c.id, c);
     const actives = [...result.values()].filter(x => x.status === 'active');
-    if (actives.length > 1) return { ok: false, error: 'El workspace resultante tendría ' + actives.length + ' sesiones activas' };
+    if (actives.length > 1) return { ok: false, error: translate('El workspace resultante tendría ') + actives.length + translate(' sesiones activas') };
     if (store.tx) await store.tx(ops);
     else for (const o of ops) {
       if (o.del) await store.remove(o.del, o.id);

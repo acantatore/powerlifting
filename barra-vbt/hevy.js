@@ -1,6 +1,8 @@
 /* Selector opcional. Solo se conserva la página actual, en memoria. */
 (() => {
   'use strict'
+  const i18n = globalThis.BARRA_I18N
+  const t = i18n?.t ?? (value => value)
   const sample = {
     page: 1, page_count: 1, workouts: [{
       id: 'demo', start_time: '2026-03-14T17:00:00Z', exercises: [{
@@ -14,8 +16,8 @@
   }
 
   const kgPerLb = 0.45359237
-  const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
-  const date = new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeStyle: 'short' })
+  const number = () => new Intl.NumberFormat(i18n?.locale ?? 'es-AR', { maximumFractionDigits: 3 })
+  const date = () => new Intl.DateTimeFormat(i18n?.locale ?? 'es-AR', { dateStyle: 'medium', timeStyle: 'short' })
   const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null
   const list = value => Array.isArray(value) ? value : []
 
@@ -39,21 +41,21 @@
     const valid = Number.isFinite(value) && value >= 0
     const rawKg = lb ? value * kgPerLb : value
     const kg = valid && rawKg >= 1 && rawKg <= 1500 ? (lb ? +rawKg.toFixed(2) : rawKg) : null
-    const load = valid ? number.format(value) + (lb ? ' lb' : ' kg') : 'Sin carga'
-    const equivalent = valid ? ' ≈ ' + number.format(lb ? (kg ?? rawKg) : value / kgPerLb) + (lb ? ' kg' : ' lb') : ''
-    return { index, reps, kg, load, equivalent }
+    const load = () => valid ? number().format(value) + (lb ? ' lb' : ' kg') : t('Sin carga')
+    const equivalent = () => valid ? ' ≈ ' + number().format(lb ? (kg ?? rawKg) : value / kgPerLb) + (lb ? ' kg' : ' lb') : ''
+    return { index, reps, kg, get load() { return load() }, get equivalent() { return equivalent() } }
   }
 
   function readWorkout(workout) {
     const time = Date.parse(workout.start_time)
-    const when = Number.isFinite(time) ? date.format(time) : 'Fecha no disponible'
+    const when = () => Number.isFinite(time) ? date().format(time) : t('Fecha no disponible')
     const exercises = []
     list(workout.exercises).forEach((ex, i) => {
       if (typeof ex?.title !== 'string' || !isBench(ex)) return
       const sets = list(ex.sets).map((set, index) => readSet(set ?? {}, index))
       exercises.push({ title: ex.title, index: i, sets })
     })
-    return { when, exercises }
+    return { get when() { return when() }, exercises }
   }
 
   function options(select, prompt, labels = []) {
@@ -70,7 +72,7 @@
     })
     if (!response.ok) throw new Error('Hevy', { cause: response.status })
     const data = await response.json()
-    if (signal.aborted) throw new Error('Solicitud cancelada')
+    if (signal.aborted) throw new Error(t('Solicitud cancelada'))
     return data
   }
 
@@ -125,8 +127,17 @@
         <small>Solo lectura. El video queda en tu dispositivo. Los datos de la serie se usan solo en esta sesión y quedan fuera del historial, los CSV y los respaldos.</small>
       </details>`
 
+    i18n?.bind(root)
     const workouts = el('workout'), exercises = el('exercise'), sets = el('set')
-    const status = el('status')
+    let statusText = '', emptyText = '', comparison = null
+    function status(message) {
+      statusText = message
+      el('status').textContent = t(message)
+    }
+    function empty(message) {
+      emptyText = message
+      el('empty').textContent = t(message)
+    }
     let mode = 'idle', pending = '', request = null
     let expiresAt = 0, expiryTimer
     let page = 0, pages = 0, rows = [], linked = null
@@ -135,19 +146,19 @@
 
     function controls() {
       const idle = mode === 'idle'
-      el('badge').textContent = isDemo() ? 'Prueba sin cuenta' : linked ? 'Serie ' + (linked.index + 1) + ' · ' + linked.load :
-        mode === 'live' ? 'Conectado' : mode === 'retry' ? 'Desconexión pendiente' : 'Opcional'
+      el('badge').textContent = isDemo() ? t('Prueba sin cuenta') : linked ? t('Serie ') + (linked.index + 1) + ' · ' + linked.load :
+        mode === 'live' ? t('Conectado') : mode === 'retry' ? t('Desconexión pendiente') : t('Opcional')
       el('intro').hidden = el('connect').hidden = el('try').hidden = !idle
       el('connect').disabled = !!pending
       el('disconnect').hidden = idle
-      el('disconnect').textContent = isDemo() ? 'Salir de la prueba' : mode === 'retry' ? 'Reintentar desconexión' : 'Desconectar'
+      el('disconnect').textContent = isDemo() ? t('Salir de la prueba') : mode === 'retry' ? t('Reintentar desconexión') : t('Desconectar')
       el('disconnect').disabled = pending === 'disconnect'
       el('load').hidden = mode !== 'live' || page > 0
       el('load').disabled = !!pending
       el('browser').hidden = !page
       el('fields').hidden = !rows.length
       el('pages').hidden = pages <= 1
-      el('page').textContent = page ? 'Página ' + page + ' de ' + pages : ''
+      el('page').textContent = page ? t('Página ') + page + t(' de ') + pages : ''
       el('prev').disabled = !!pending || page <= 1
       el('next').disabled = !!pending || page >= pages
       for (const select of [workouts, exercises, sets]) select.disabled = !!pending || select.options.length <= 1
@@ -157,20 +168,22 @@
 
     function update(result) {
       if (!linked) return
+      comparison = result
       const confirmed = count(result?.confirmed), doubtful = count(result?.doubtful)
       el('recorded').textContent = linked.reps ?? '—'
       el('confirmed').textContent = confirmed ?? '—'
       el('doubtful').textContent = doubtful ?? '—'
       el('comparison').textContent =
-        confirmed == null || doubtful == null ? 'Analizá el video de perfil para comparar las repeticiones.' :
-        linked.reps == null ? 'La serie no tiene repeticiones registradas.' :
-        linked.reps !== confirmed ? 'El conteo confirmado difiere del registro. Revisá los tramos del video.' :
-        doubtful ? 'El conteo confirmado coincide. Todavía hay tramos por revisar.' :
-        'Coinciden los conteos. No se emparejan repeticiones individuales.'
+        confirmed == null || doubtful == null ? t('Analizá el video de perfil para comparar las repeticiones.') :
+        linked.reps == null ? t('La serie no tiene repeticiones registradas.') :
+        linked.reps !== confirmed ? t('El conteo confirmado difiere del registro. Revisá los tramos del video.') :
+        doubtful ? t('El conteo confirmado coincide. Todavía hay tramos por revisar.') :
+        t('Coinciden los conteos. No se emparejan repeticiones individuales.')
     }
 
     function clear() {
       sets.value = ''
+      comparison = null
       const previous = linked
       linked = null
       for (const id of ['description', 'suggestion', 'recorded', 'confirmed', 'doubtful', 'comparison']) el(id).textContent = ''
@@ -178,21 +191,34 @@
       if (previous) onClear()
     }
 
-    function chooseExercise() {
-      clear()
+    function renderSets() {
       const exercise = rows[workouts.value]?.exercises[exercises.value]
       const labels = (exercise?.sets ?? []).map(s =>
-        'Serie ' + (s.index + 1) + ' · ' + s.load + ' × ' + (s.reps ?? '—'))
-      options(sets, 'Elegí una serie', labels)
-      el('empty').textContent = exercise && !labels.length ? 'Este ejercicio no tiene series.' : ''
+        t('Serie ') + (s.index + 1) + ' · ' + s.load + ' × ' + (s.reps ?? '—'))
+      options(sets, t('Elegí una serie'), labels)
+      empty(exercise && !labels.length ? 'Este ejercicio no tiene series.' : '')
+    }
+
+    function chooseExercise() {
+      clear()
+      renderSets()
+    }
+
+    function exerciseTitle(ex) {
+      return isDemo() ? t(ex.title) : ex.title
+    }
+
+    function renderExercises() {
+      const workout = rows[workouts.value]
+      const labels = (workout?.exercises ?? []).map(ex => (ex.index + 1) + ' · ' + exerciseTitle(ex))
+      options(exercises, t('Elegí el ejercicio'), labels)
     }
 
     function chooseWorkout() {
-      const workout = rows[workouts.value]
-      const labels = (workout?.exercises ?? []).map(ex => (ex.index + 1) + ' · ' + ex.title)
-      options(exercises, 'Elegí el ejercicio', labels)
+      renderExercises()
       chooseExercise()
-      if (workout && !labels.length) el('empty').textContent = 'No encontramos banca con barra en este entrenamiento. Elegí otro o seguí con la carga manual.'
+      const workout = rows[workouts.value]
+      if (workout && !workout.exercises.length) empty('No encontramos banca con barra en este entrenamiento. Elegí otro o seguí con la carga manual.')
     }
 
     function chooseSet() {
@@ -204,28 +230,54 @@
       if (!set) return
       sets.value = choice
       linked = set
-      el('empty').textContent = ''
-      el('description').textContent = [workout.when, exercise.title, 'Serie ' + (set.index + 1), set.load + set.equivalent].join(' · ')
-      el('suggestion').textContent = set.kg == null ? 'Ingresá la carga en kg junto al video.' :
-        'Podés editar la carga sugerida en kg junto al video.'
+      empty('')
+      describe(workout, exercise, set)
       controls()
       update(null)
       if (onSelect({ kg: set.kg, reps: set.reps }) === false) {
         linked = null
         clear()
-        el('empty').textContent = 'Esperá a que termine el análisis para vincular una serie.'
+        empty('Esperá a que termine el análisis para vincular una serie.')
       }
     }
 
+    function describe(workout, exercise, set) {
+      el('description').textContent = [workout.when, exerciseTitle(exercise), t('Serie ') + (set.index + 1), set.load + set.equivalent].join(' · ')
+      el('suggestion').textContent = set.kg == null ? t('Ingresá la carga en kg junto al video.') :
+        t('Podés editar la carga sugerida en kg junto al video.')
+    }
+
+    function renderWorkouts() {
+      options(workouts, t('Elegí el entrenamiento'), rows.map((w, i) =>
+        (i + 1) + ' · ' + w.when + (w.exercises.length ? '' : t(' · Sin banca'))))
+    }
+
+    i18n?.onChange(() => {
+      const previousEmpty = emptyText
+      const [w, e, s] = [workouts.value, exercises.value, sets.value]
+      renderWorkouts()
+      workouts.value = w
+      renderExercises()
+      exercises.value = e
+      renderSets()
+      sets.value = s
+      if (linked) {
+        describe(rows[w], rows[w].exercises[e], linked)
+        update(comparison)
+      }
+      status(statusText)
+      empty(previousEmpty)
+      controls()
+    })
+
     function showPage(data, expected) {
-      if (data.page !== expected || count(data.page_count) == null || !Array.isArray(data.workouts)) throw new Error('Página inválida')
+      if (data.page !== expected || count(data.page_count) == null || !Array.isArray(data.workouts)) throw new Error(t('Página inválida'))
       rows = data.workouts.map(readWorkout)
       page = data.page
       pages = data.page_count
-      options(workouts, 'Elegí el entrenamiento', rows.map((w, i) =>
-        (i + 1) + ' · ' + w.when + (w.exercises.length ? '' : ' · Sin banca')))
+      renderWorkouts()
       chooseWorkout()
-      if (!rows.length) el('empty').textContent = 'No hay entrenamientos en esta página.'
+      if (!rows.length) empty('No hay entrenamientos en esta página.')
       controls()
     }
 
@@ -238,9 +290,9 @@
       mode = 'idle'
       rows = []
       page = pages = 0
-      options(workouts, 'Elegí el entrenamiento')
+      options(workouts, t('Elegí el entrenamiento'))
       chooseWorkout()
-      status.textContent = message
+      status(message)
     }
 
     // La caducidad es local, sin sondeos ni renovación en segundo plano.
@@ -276,13 +328,12 @@
       } catch (error) {
         if (controller !== request) return
         if (kind === 'disconnect') {
-          status.textContent = 'Se borraron los datos locales. No pudimos confirmar la desconexión en el servidor. Volvé a intentarlo con conexión.'
+          status('Se borraron los datos locales. No pudimos confirmar la desconexión en el servidor. Volvé a intentarlo con conexión.')
         } else if (error.cause === 401 || error.cause === 403) {
           forget(expired)
           channel?.postMessage('reset')
         } else {
-          status.textContent = error.cause === 429 ? 'Hevy recibió demasiadas consultas. Probá de nuevo más tarde.' :
-            'Hevy no está disponible. Podés volver a intentarlo o seguir con la carga manual.'
+          status(error.cause === 429 ? 'Hevy recibió demasiadas consultas. Probá de nuevo más tarde.' : 'Hevy no está disponible. Podés volver a intentarlo o seguir con la carga manual.')
         }
       } finally {
         clearTimeout(timer)
@@ -295,11 +346,11 @@
     }
 
     function connect(callback) {
-      status.textContent = 'Comprobando conexión…'
+      status('Comprobando conexión…')
       return run('connect', async signal => {
         const start = Date.now()
         const session = await api('session', signal)
-        if (typeof session.connected !== 'boolean') throw new Error('Sesión inválida')
+        if (typeof session.connected !== 'boolean') throw new Error(t('Sesión inválida'))
         const notice = callback === 'denied' ? 'Cancelaste la autorización.' : callback === 'error' ? 'Falló la autorización.' : ''
         if (session.connected) {
           const maxSeconds = 2 * 60 * 60
@@ -308,18 +359,18 @@
           expiryTimer = setTimeout(() => forget(expired), expiresAt - Date.now())
           mode = 'live'
           if (callback === 'connected') channel?.postMessage('reset')
-          status.textContent = notice || 'Conexión lista. Cargá los entrenamientos recientes para elegir tu serie.'
+          status(notice || 'Conexión lista. Cargá los entrenamientos recientes para elegir tu serie.')
           return
         }
         if (callback) {
-          status.textContent = notice || 'No se pudo verificar la sesión. Volvé a conectar.'
+          status(notice || 'No se pudo verificar la sesión. Volvé a conectar.')
           return
         }
         const auth = new URL((await api('connect', signal, 'POST')).url)
         if (auth.origin !== 'https://hevy.com' || auth.pathname !== '/oauth/authorize' || auth.username || auth.password ||
-            auth.searchParams.getAll('scope').join(' ') !== 'read-workout') throw new Error('Autorización inválida')
-        if (window.BARRA_UNSAVED_WORK?.() && !window.confirm('Para autorizar Hevy vas a salir de BARRA y perder el trabajo sin guardar. ¿Continuar?')) {
-          status.textContent = 'Conexión cancelada. Conservaste el trabajo local.'
+            auth.searchParams.getAll('scope').join(' ') !== 'read-workout') throw new Error(t('Autorización inválida'))
+        if (window.BARRA_UNSAVED_WORK?.() && !window.confirm(t('Para autorizar Hevy vas a salir de BARRA y perder el trabajo sin guardar. ¿Continuar?'))) {
+          status('Conexión cancelada. Conservaste el trabajo local.')
           return
         }
         window.location.assign(auth.href)
@@ -327,10 +378,10 @@
     }
 
     function load(index) {
-      status.textContent = 'Buscando entrenamientos…'
+      status('Buscando entrenamientos…')
       return run('load', async signal => {
         showPage(await api('workouts?page=' + index, signal), index)
-        status.textContent = ''
+        status('')
       })
     }
 
@@ -339,13 +390,13 @@
       forget()
       if (demo) return
       mode = 'retry'
-      status.textContent = 'Desconectando…'
+      status('Desconectando…')
       channel?.postMessage('reset')
       return run('disconnect', async signal => {
         const result = await api('disconnect', signal, 'POST')
-        if (result.connected !== false) throw new Error('Desconexión sin confirmar')
+        if (result.connected !== false) throw new Error(t('Desconexión sin confirmar'))
         mode = 'idle'
-        status.textContent = 'Hevy desconectado.'
+        status('Hevy desconectado.')
         channel?.postMessage('reset')
       })
     }
@@ -360,10 +411,10 @@
       forget()
       mode = 'demo'
       showPage(sample, 1)
-      status.textContent = 'Datos ficticios. Elegí el entrenamiento, el ejercicio y la serie para probar el video.'
+      status('Datos ficticios. Elegí el entrenamiento, el ejercicio y la serie para probar el video.')
     }
     el('video').onclick = () => {
-      if (isDemo() && linked) status.textContent = onDemo() === false ? 'No se cargó el video de prueba.' : 'Comparación con datos ficticios.'
+      if (isDemo() && linked) status(onDemo() === false ? 'No se cargó el video de prueba.' : 'Comparación con datos ficticios.')
     }
     workouts.onchange = chooseWorkout
     exercises.onchange = chooseExercise

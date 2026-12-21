@@ -38,6 +38,13 @@ def choose(page, index="0"):
         page.select_option("#hevy-" + menu, value)
 
 
+def language(page, code):
+    page.select_option("#language", code)
+    expect(page.locator("html")).to_have_attribute("lang", code)
+    expect(page.locator("#language")).to_have_attribute("aria-label", "Language" if code == "en" else "Idioma")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def check_reps(page):
     expect(page.locator("#out")).to_be_visible(timeout=30000)
     expect(page.locator("#hevy-confirmed")).to_have_text("2")
@@ -53,6 +60,19 @@ def check_reps(page):
     page.click("#aNext")
     expect(page.locator("#hevy-doubtful")).to_have_text("1")
     expect(page.locator("#hevy-confirmed")).to_have_text("1")
+    # Cambiar de idioma durante una corrección no debe perder la revisión.
+    state = "() => JSON.stringify([marks, all, selected, scale, v.currentSrc, $('kg').value, $('hevy-set').value])"
+    before = page.evaluate(state)
+    language(page, "en")
+    expect(page.locator("#reason")).to_contain_text("Manual edit")
+    expect(page.locator("#include")).to_have_text("Confirm")
+    expect(page.locator("#hevy-confirmed")).to_have_text("1")
+    expect(page.locator("#hevy-doubtful")).to_have_text("1")
+    expect(page.locator("#hevy-description")).to_contain_text("Set ")
+    assert page.evaluate("exportData()[0]").startswith("Lift;Angle;")
+    assert page.evaluate(state) == before
+    language(page, "es")
+    assert page.evaluate(state) == before
     page.click("#include")
     expect(page.locator("#hevy-confirmed")).to_have_text("2")
     page.click("#restore")
@@ -92,6 +112,12 @@ def check_link(page, origin):
     size = screen.bounding_box()
     for y in (68, 248):
         screen.tap(position={"x": 240*size["width"]/640, "y": y*size["height"]/480})
+    language(page, "en")
+    expect(page.locator("#hevy-page")).to_contain_text("2 of 3")
+    expect(page.locator("#hevy-set")).to_have_value("1")
+    expect(page.locator("#kg")).to_have_value("137.25")
+    expect(page.locator("#run")).to_have_text("Confirm 45 cm and analyze")
+    language(page, "es")
     page.click("#run")
     check_reps(page)
     expect(page.locator("#hevy-comparison")).to_contain_text("difiere")
@@ -120,12 +146,27 @@ def check_link(page, origin):
     expect(page.locator("#sessionName")).to_contain_text("Banca A")
     page.click("#saveSet")
     expect(page.locator("#sessionClock")).to_contain_text("1 serie")
+    language(page, "en")
+    expect(page.locator("#sessionClock")).to_contain_text("1 set")
+    expect(page.locator("#sessionName")).to_contain_text("Banca A")
+    assert page.evaluate("exportData()[1].split(';').slice(0,3)") == ["Bench press", "Side view", "97.5"]
     print("OAuth simulado, paginación, clip local, revisión, respaldo y desconexión OK")
 
 
 def check_offline(page, origin, output):
     page.context.set_offline(True)
     page.goto(origin)
+    expect(page.locator("#language")).to_have_value("en")
+    expect(page.locator("h1")).to_have_text("Bar speed")
+    expect(page.locator("#sessionClock")).to_contain_text("1 set")
+    expect(page.locator("#pwa-status")).to_have_text("Ready offline")
+    expect(page.locator("#sessionName")).to_contain_text("Banca A")
+    page.click("#histSessions")
+    expect(page.locator("#sessionHistory")).to_contain_text("Bench press")
+    expect(page.locator("#sessionHistory")).to_contain_text("195.00 kg")
+    language(page, "es")
+    expect(page.locator("#sessionHistory")).to_contain_text("195,00 kg")
+    page.click("#histSessions")
     expect(page.locator("#sessionClock")).to_contain_text("1 serie")
     expect(page.locator("#sessionName")).to_contain_text("Banca A")
     page.click("#finishSession")
@@ -149,6 +190,11 @@ def check_offline(page, origin, output):
     choose(page)
     page.click("#hevy-video")
     check_reps(page)
+    language(page, "en")
+    expect(page.locator("#hevy-description")).to_contain_text("Paused bench press")
+    expect(page.locator("#hevy-status")).to_have_text("Comparing with sample data.")
+    expect(page.locator("#title")).to_have_text("Bench press · 2 reps")
+    language(page, "es")
     if output:
         # Mostrar un cuadro con el recorrido completo del primer empuje.
         page.evaluate("() => seek(4)")
