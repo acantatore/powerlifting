@@ -31,3 +31,4 @@
 #hevy-privacy summary { font-weight: 500; text-decoration: underline; text-underline-offset: 3px }
 #linkedComparison { margin: 12px 0 6px; padding: 9px 12px; border-left: 3px solid var(--lime); background: #222528; color: #e0e4d9; font-size: 14px }
 #out:has(#linkedComparison:not([hidden])) #effort > :not(#saved) { display: none }
+#hevy-notice { display:inline-block; margin-top:10px; color:var(--lime); font-size:14px; text-underline-offset:3px }

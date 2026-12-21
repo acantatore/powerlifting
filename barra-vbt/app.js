@@ -702,6 +702,7 @@ if(window.BarraHevy&&$('hevy')){
    return true
   }
  })
+ if(hevyPanel.isDemo())$('tabs').children[1].click()
 }
 
 window.BARRA_I18N?.onChange(()=>{

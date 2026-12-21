@@ -43,7 +43,8 @@
     const kg = valid && rawKg >= 1 && rawKg <= 1500 ? (lb ? +rawKg.toFixed(2) : rawKg) : null
     const load = () => valid ? number().format(value) + (lb ? ' lb' : ' kg') : t('Sin carga')
     const equivalent = () => valid ? ' ≈ ' + number().format(lb ? (kg ?? rawKg) : value / kgPerLb) + (lb ? ' kg' : ' lb') : ''
-    return { index, reps, kg, get load() { return load() }, get equivalent() { return equivalent() } }
+    const suffix = new Map([['warmup','Calentamiento'],['dropset','Descendente'],['failure','Al fallo']]).get(set.type)
+    return { index, reps, kg, get typeLabel() { return suffix ? ' · ' + t(suffix) : '' }, get load() { return load() }, get equivalent() { return equivalent() } }
   }
 
   function readWorkout(workout) {
@@ -83,6 +84,7 @@
       <details class="box" id="hevy-panel">
         <summary>Banca con Hevy <span id="hevy-badge">Opcional</span></summary>
         <p id="hevy-intro">Compará una serie registrada con tu video de perfil. Al conectar, BARRA usa tu sesión vigente o te pide permiso para leer entrenamientos. El servidor descarta el usuario y la foto que recibe de Hevy.</p>
+        <a id="hevy-notice" href="./privacy.html" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>
         <details id="hevy-privacy">
           <summary>Datos y desconexión</summary>
           <p>Cuando pedís una página, el servidor de BARRA lee hasta cinco entrenamientos de Hevy. Tu navegador recibe la fecha, los ejercicios, las cargas y las repeticiones. Solo conserva la página actual en memoria. El servidor guarda las credenciales en memoria hasta dos horas. No hay sincronización automática.</p>
@@ -145,6 +147,7 @@
     const isLinked = () => !!linked
 
     function controls() {
+      el('notice').href = './privacy.html' + (i18n?.language === 'en' ? '#en' : '')
       const idle = mode === 'idle'
       el('badge').textContent = isDemo() ? t('Prueba sin cuenta') : linked ? t('Serie ') + (linked.index + 1) + ' · ' + linked.load :
         mode === 'live' ? t('Conectado') : mode === 'retry' ? t('Desconexión pendiente') : t('Opcional')
@@ -194,7 +197,7 @@
     function renderSets() {
       const exercise = rows[workouts.value]?.exercises[exercises.value]
       const labels = (exercise?.sets ?? []).map(s =>
-        t('Serie ') + (s.index + 1) + ' · ' + s.load + ' × ' + (s.reps ?? '—'))
+        t('Serie ') + (s.index + 1) + ' · ' + s.load + ' × ' + (s.reps ?? '—') + s.typeLabel)
       options(sets, t('Elegí una serie'), labels)
       empty(exercise && !labels.length ? 'Este ejercicio no tiene series.' : '')
     }
@@ -242,7 +245,7 @@
     }
 
     function describe(workout, exercise, set) {
-      el('description').textContent = [workout.when, exerciseTitle(exercise), t('Serie ') + (set.index + 1), set.load + set.equivalent].join(' · ')
+      el('description').textContent = [workout.when, exerciseTitle(exercise), t('Serie ') + (set.index + 1), set.load + set.equivalent + set.typeLabel].join(' · ')
       el('suggestion').textContent = set.kg == null ? t('Ingresá la carga en kg junto al video.') :
         t('Podés editar la carga sugerida en kg junto al video.')
     }
@@ -351,6 +354,10 @@
         const start = Date.now()
         const session = await api('session', signal)
         if (typeof session.connected !== 'boolean') throw new Error(t('Sesión inválida'))
+        if (session.available === false) {
+          status('La conexión con Hevy todavía no está habilitada. Elegí Probar sin cuenta para explorar la demo.')
+          return
+        }
         const notice = callback === 'denied' ? 'Cancelaste la autorización.' : callback === 'error' ? 'Falló la autorización.' : ''
         if (session.connected) {
           const maxSeconds = 2 * 60 * 60
@@ -428,6 +435,15 @@
       window.history.replaceState(window.history.state, '', url.href)
       el('panel').open = true
       connect(callback)
+    } else if (url.searchParams.get('demo') === 'bench') {
+      el('panel').open = true
+      el('try').onclick()
+      // The demo has one workout and one exercise. Leave same-weight sets distinct.
+      workouts.value = '0'
+      chooseWorkout()
+      exercises.value = '0'
+      chooseExercise()
+      status('Probá una serie de 100 kg × 2 con el video de prueba. Después comparala con la serie de 225 lb.')
     }
     return { update, clear, isLinked, isDemo }
   }
