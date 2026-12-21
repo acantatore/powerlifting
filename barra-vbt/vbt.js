@@ -252,7 +252,7 @@ $('saveSet').onclick=async()=>{
   profileKey:key(), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
-  algorithmVersion:lift==='Banca'?'bench-3':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
+  algorithmVersion:lift==='Banca'?'bench-3':lift==='Peso muerto'?'deadlift-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
   targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
   sessionId:session?.id||null,blockId:session?.blockId||null,
   trainingDate:session?.localDate?new Date(session.localDate+'T12:00').toLocaleDateString('es-AR'):null,

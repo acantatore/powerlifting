@@ -177,6 +177,8 @@
     "Sin descenso previo": "No prior descent",
     "posible despegue": "possible unrack",
     "Reversión durante el empuje": "Direction reversed during the press",
+    "Bloqueo dudoso": "Uncertain lockout",
+    "Reversión durante la subida": "Reversal during the pull",
     "Incompleta": "Incomplete",
     "sin bloqueo": "no lockout",
     "Tramo": "Segment",

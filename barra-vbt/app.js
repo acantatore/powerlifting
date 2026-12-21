@@ -222,23 +222,24 @@ $('resume').onclick=async()=>{
  remark=true
  msg('Tocá el centro del disco en este cuadro para retomar el seguimiento.')
 }
-function tracker(data,x,y,r){
+function tracker(data,x,y,r,deadlift=false){
+ const adaptive=rearView||deadlift
  let rx=rearView?Math.abs(marks[2][0]-x):r
  let w=canvas.width,h=canvas.height,size=Math.max(6,Math.round(r*.36)),step=Math.ceil(size/11),offset=[],ref=[],mean=0
  let halfWidth=size,halfHeight=size
- if(rearView){halfWidth=Math.round(rx*.88);halfHeight=Math.round(r*.88)}
+ if(adaptive){halfWidth=Math.round(rx*.88);halfHeight=Math.round(r*.88)}
  function value(d,k){return (d[k]+2*d[k+1]+d[k+2])/4}
  x=Math.round(x);y=Math.round(y)
  if(x<halfWidth||y<halfHeight||x+halfWidth>=w||y+halfHeight>=h)throw Error('Elegí un centro alejado del borde.')
- let sx=rearView?Math.max(1,Math.round(halfWidth/12)):step,sy=rearView?Math.max(1,Math.round(halfHeight/12)):step
+ let sx=adaptive?Math.max(1,Math.round(halfWidth/12)):step,sy=adaptive?Math.max(1,Math.round(halfHeight/12)):step
  for(let j=-halfHeight;j<=halfHeight;j+=sy)for(let i=-halfWidth;i<=halfWidth;i+=sx){
- if(rearView&&(i/halfWidth)**2+(j/halfHeight)**2>1)continue
+ if(adaptive&&(i/halfWidth)**2+(j/halfHeight)**2>1)continue
  let k=4*(j*w+i);offset.push(k);let a=value(data,4*(y*w+x)+k);ref.push(a);mean+=a}
  mean/=ref.length
  let contrast=Math.sqrt(ref.reduce((s,a)=>s+(a-mean)**2,0)/ref.length)
  if(contrast<7)throw Error('Falta contraste en el centro. Probá con mejor luz o una marca visible en el extremo de la barra.')
  let dx=0,dy=0
- // Keep a separate reference for each part of the descent.
+ // Keep a separate reference for each height of the lift.
  const samples=new Map(), originY=y, bin=Math.max(6,Math.round(r*.19))
  const level=b=>Math.round((b-originY)/bin)
  samples.set(0,ref.slice())
@@ -251,7 +252,7 @@ function tracker(data,x,y,r){
  let k=4*(b*w+a),err=.045*Math.hypot(a-x-dx,b-y-dy)*ref.length
  for(let i=0;i<ref.length;i++){
    let v=value(d,k+offset[i])
-   err+=rearView?Math.abs(v-previous[i])*.65+Math.abs(v-(anchor||previous)[i])*.35:Math.abs(v-ref[i])
+   err+=adaptive?Math.abs(v-previous[i])*.65+Math.abs(v-(anchor||previous)[i])*.35:Math.abs(v-ref[i])
    if(err>=best)return
  }
  best=err;bx=a;by=b
@@ -260,7 +261,7 @@ function tracker(data,x,y,r){
  for(let j=-limit;j<=limit;j+=stride)for(let i=-limit;i<=limit;i+=stride)test(x+i,y+j)
  let u=bx,z=by
  for(let j=-stride;j<=stride;j++)for(let i=-stride;i<=stride;i++)test(u+i,z+j)
- if(rearView){
+ if(adaptive){
   const patch=offset.map(j=>value(d,4*(by*w+bx)+j))
   const avg=patch.reduce((s,a)=>s+a,0)/patch.length
   const sd=Math.sqrt(patch.reduce((s,a)=>s+(a-avg)**2,0)/patch.length)
@@ -269,7 +270,7 @@ function tracker(data,x,y,r){
   if(!poor&&!samples.has(level(by)))samples.set(level(by),patch)
   previous=patch
  }
- if(rearView?lost>=3||best/ref.length>Math.max(25,contrast):best/ref.length>Math.max(16,contrast*.74))throw Error('Se perdió el centro del disco. Revisá la trayectoria y recalibrá antes de continuar.')
+ if(adaptive?lost>=3||best/ref.length>Math.max(25,contrast):best/ref.length>Math.max(16,contrast*.74))throw Error('Se perdió el centro del disco. Revisá la trayectoria y recalibrá antes de continuar.')
  dx=bx-x;dy=by-y;x=bx;y=by;return {x,y}
  }
 }
@@ -291,7 +292,7 @@ async function run(preview=false,resumeAt=null){
  lock(true);halt=false;warning='';remark=false;recovery=null
  $('resume').hidden=$('out').hidden=true
  try{
-  const track=tracker(frame(),x,y,r)
+  const track=tracker(frame(),x,y,r,lift==='Peso muerto')
   points.push({t:start+points.length/30,x,y,lost:!!resumeAt})
   for(let n=points.length;start+n/30<=end&&!halt;n++){
    const t=start+n/30
@@ -330,8 +331,9 @@ function showDiameter(){
 }
 $('diam').oninput=showDiameter
 $('diam').onchange=()=>{showDiameter();if(points.length>=2&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
-function detect(P,s,min,requireDescent=false,bench=min===.08&&!requireDescent){
+function detect(P,s,min,requireDescent=false,bench=min===.08&&!requireDescent,deadlift=false){
  const H=P.map(p=>(P[0].y-p.y)*s),A=H.map((a,i)=>(2*a+(H[i-1]??a)+(H[i+1]??a))/4)
+ if(deadlift)return detectDeadlift(P,s,min,H,A)
  if(bench)return detectBench(P,s,min,H,A)
  let bottom=0,top=0,result=[],lastTop=0
  function finish(){
@@ -377,6 +379,60 @@ function measure(P,s,a,b){
  let peak=0
  for(let i=a;i+3<=b;i++)peak=Math.max(peak,(P[i].y-P[i+3].y)*s/(P[i+3].t-P[i].t))
  return {a,b,mean:dist/duration,peak,dist,duration,t:P[a].t}
+}
+function detectDeadlift(P,s,min,H,A){
+ const result=[]
+ // Calibrar con el disco en el suelo. El desplazamiento horizontal no
+ // inicia la medición. Separar el umbral de arranque del de regreso.
+ let floor=H[0],reset=0,a=null,top=0
+ for(let i=1;i<A.length;i++){
+  if(a===null){
+   if(A[i]-floor<.04){
+    if(H[i]-floor<.02){
+     // Absorber el rebote y pequeñas variaciones de la posición de apoyo.
+     const recent=H.slice(Math.max(reset,i-11),i+1).sort((x,y)=>x-y)
+     floor=recent[Math.floor((recent.length-1)/4)]
+    }
+    continue
+   }
+   a=i-1
+   while(a>reset&&A[a]-floor>.005)a--
+   // Recuperar el último cuadro en reposo antes del despegue.
+   while(a>reset&&H[a]>H[a-1])a--
+   top=i
+  }
+  if(H[i]>H[top])top=i
+  // Una pausa a mitad del recorrido sigue siendo el mismo intento.
+  if(Math.min(A[i],H[i])-floor>.025&&i<P.length-1)continue
+  if(H[top]-H[a]>=min){
+   const b=top
+   const r=measure(P,s,a,b)
+   if(r.duration>=.16&&r.mean<=3){
+    // La estabilidad del disco es un indicio de bloqueo. Hace falta
+    // sostenerlo 250 ms cerca del máximo para contar automáticamente.
+    let held=false,high=H[a],reversed=false,holdStart=b
+    for(let k=a+1;k<b;k++){
+     if(high-H[k]>.05)reversed=true
+     high=Math.max(high,H[k])
+    }
+    for(let k=b;k<=i;k++){
+     if(H[k]<H[b]-.018)holdStart=k+1
+     else if(P[k].t-P[holdStart].t>=.25){held=true;break}
+    }
+    const reasons=[]
+    if(!held)reasons.push('Bloqueo dudoso')
+    if(reversed)reasons.push('Reversión durante la subida')
+    const loss=trackingLoss(P,a,i)
+    if(loss)reasons.push(loss)
+    if(reasons.length)r.reason=reasons.join(' · ')
+    result.push(r)
+   }
+  }
+  a=null
+  reset=i
+  floor=H[i]
+ }
+ return result
 }
 function detectBench(P,s,min,H,A){
  const result=[]
@@ -446,7 +502,7 @@ function detectBench(P,s,min,H,A){
 let original=[],selected=null,playId=0
 function calculate(){
  all=[] // Nueva identidad de análisis, incluso si las mediciones son iguales.
- original=detect(points,scale,lift==='Banca'?.08:.14,rearView,lift==='Banca')
+ original=detect(points,scale,lift==='Banca'?.08:.14,rearView,lift==='Banca',lift==='Peso muerto')
  restoreReps()
 }
 function restoreReps(){
