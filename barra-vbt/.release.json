@@ -1,8 +1,8 @@
 {
-  "version": "1.14.1",
-  "shellHash": "715d3ef3647c2b5e99e31ca36b9473fa0a845e005b83373529b3f3c7c4eb96f1",
+  "version": "1.15.2",
+  "shellHash": "5b9f6523cfe642d53d14e712cab10da5c7e3b5137f7238e037fc6b95432c22f2",
   "previous": {
-    "version": "1.14.0",
-    "shellHash": "9281188d6c7c30e29ade01c1a6e106d5da1bd24bdc138d0b500e1011b7707798"
+    "version": "1.15.1",
+    "shellHash": "875a140ffa2df80def8291f020a0279330bf3f2cd417ad3bbd1993718b064500"
   }
 }

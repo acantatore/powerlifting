@@ -314,3 +314,43 @@ test('Reconoce variantes de barra por plantilla incluso cuando cambia el idioma'
   assert.equal(h.nodes.exercise.options.length, 3)
   assert.match(h.nodes.exercise.options[2].text, /Enges Bankdrücken/)
 })
+
+test('El enlace de demo abre la banca sin leer Hevy ni elegir una serie por peso', () => {
+  const h=harness({query:'?demo=bench&lang=en'})
+  assert.ok(h.nodes.panel.open)
+  assert.equal(h.nodes.set.options.length,4)
+  assert.equal(h.nodes.set.value,'')
+  assert.equal(h.requests.length,0)
+  assert.equal(h.selected.length,0)
+  h.choose('set',1)
+  assert.equal(h.selected[0].kg,100)
+  h.click('video')
+  assert.equal(h.demos,1)
+})
+
+test('Con la integración desactivada se ofrece la demo y no se inicia OAuth',async () => {
+  const h=harness({replies:[{connected:false,available:false}]})
+  await h.click('connect')
+  assert.equal(h.navigation.length,0)
+  assert.equal(h.requests.length,1)
+  assert.match(h.nodes.status.textContent,/sin cuenta/)
+  h.click('try')
+  assert.ok(h.ui.isDemo())
+})
+
+test('El tipo de serie diferencia las aproximaciones sin cambiar la carga',async () => {
+  const sets = ['warmup','normal','failure','dropset'].map((type,index)=>({index,type,weight_kg:75,reps:2}))
+  const workouts=[{ exercises:[item('Spoto Press',sets)] }]
+  const h=harness({replies:[connected,{page:1,page_count:1,workouts}]})
+  await h.click('connect')
+  await h.click('load')
+  h.choose('workout',0)
+  h.choose('exercise',0)
+  assert.deepEqual(Array.from(h.nodes.set.options).slice(1).map(o=>o.text),[
+    'Serie 1 · 75 kg × 2 · Calentamiento','Serie 2 · 75 kg × 2',
+    'Serie 3 · 75 kg × 2 · Al fallo','Serie 4 · 75 kg × 2 · Descendente'
+  ])
+  h.choose('set',0)
+  assert.match(h.nodes.description.textContent,/Calentamiento/)
+  assert.equal(h.selected[0].kg,75)
+})

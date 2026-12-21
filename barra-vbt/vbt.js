@@ -885,7 +885,7 @@ function showMetrics(m){
  el.innerHTML='<b>'+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',globalThis.BARRA_I18N?.decimal??',')+' %</span>'
  $('bars').append(el)
  })
- $('summary').textContent=(m.goal?m.hit+ui(' de ')+m.n+ui(' alcanzaron ')+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.':ui('No alcanzaste el límite del ')+m.limit+' %.'):'')
+ $('summary').textContent=(m.goal?m.hit+ui(' de ')+m.n+ui(m.hit===1?' alcanzó ':' alcanzaron ')+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.':ui('No alcanzaste el límite del ')+m.limit+' %.'):'')
 }
 function exportData(){
  // También se excluyen potencia, volumen e intensidad, que revelarían la carga.

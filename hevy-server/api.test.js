@@ -25,7 +25,7 @@ function pageData(id, page = 1) {
     start_time: id === 'b' ? '2026-04-02T19:05:02Z' : '2026-04-01T19:05:02Z',
     exercises: [{
       title: 'Bench Press (Barbell)', exercise_template_id: '79D0BB3A',
-      sets: [{ index: 0, weight_kg: 105.5, reps: 3 }, { index: 1, weight_kg: null, reps: null }]
+      sets: [{ index: 0, weight_kg: 105.5, reps: 3, type: 'warmup' }, { index: 1, weight_kg: null, reps: null }]
     }]
   }] };
 }
@@ -36,6 +36,7 @@ function fakePage(account, page) {
   Object.assign(workout, { id: account, title: 'private', description: 'private', media: ['private'] });
   Object.assign(workout.exercises[0], { notes: 'private', pinned_notes: ['private'] });
   workout.exercises[0].sets[0].rpe = 8;
+  workout.exercises[0].sets[1].type = 'private';
   return Response.json(data);
 }
 

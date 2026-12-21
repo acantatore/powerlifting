@@ -44,11 +44,13 @@ function workoutPage(data, page) {
     exercises: exercises.map(({ title, exercise_template_id, sets }) => ({
       title: string(title),
       exercise_template_id: string(exercise_template_id),
-      sets: sets.map(({ index, weight_kg, reps }) => {
+      sets: sets.map(({ index, weight_kg, reps, type }) => {
         if (!Number.isSafeInteger(index) || index < 0 ||
             (weight_kg !== null && !Number.isFinite(weight_kg)) ||
             (reps !== null && !Number.isSafeInteger(reps))) throw new Error('Serie inválida');
-        return { index, weight_kg, reps };
+        const set = { index, weight_kg, reps };
+        if (['warmup','dropset','failure'].includes(type)) set.type = type;
+        return set;
       })
     }))
   }));

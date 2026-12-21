@@ -27,6 +27,12 @@
     "Agregar dato": "Add data point",
     "Velocidad personal a 1RM (m/s)": "Your velocity at 1RM (m/s)",
     "El ajuste lineal usa la mejor velocidad de cada carga. Se requieren al menos tres cargas distintas. El 1RM estimado extrapola la recta hasta tu velocidad a 1RM. Es orientativo y depende del rango de cargas y de la calidad de las mediciones.": "The linear fit uses the fastest rep at each load and requires at least three different loads. It estimates your 1RM by extending the line to your velocity at 1RM. Accuracy depends on the load range and measurement quality.",
+    "Calentamiento": "Warm-up",
+    "Descendente": "Drop set",
+    "Al fallo": "Failure",
+    "Aviso de privacidad": "Privacy notice",
+    "La conexión con Hevy todavía no está habilitada. Elegí Probar sin cuenta para explorar la demo.": "Hevy sign-in is not enabled yet. Choose Try without an account to explore the demo.",
+    "Probá una serie de 100 kg × 2 con el video de prueba. Después comparala con la serie de 225 lb.": "Pick a 100 kg double and load the sample video. Then compare it with the 225 lb set.",
     "Banca con Hevy": "Bench press with Hevy",
     "Subí tu video": "Add your video",
     "Arrastralo acá o elegilo desde tu dispositivo.": "Drop a video here or choose one from your device.",
@@ -455,6 +461,7 @@
     "Sin variación": "No variation",
     "a": "to",
     "m/s · Δ volumen": "m/s · Δ volume",
+    "alcanzó": "reached",
     "alcanzaron": "reached",
     "Límite del": "Limit of",
     "% alcanzado en la repetición": "% reached on rep",
@@ -462,8 +469,11 @@
     "· Sin banca": "· No bench press",
     "listo: handshake": "Ready: handshake",
     "2 repeticiones": "2 reps",
-    "registradas ·": "logged ·",
-    "confirmadas ·": "confirmed ·",
+    "registrada": "logged",
+    "registradas": "logged",
+    "confirmada": "confirmed",
+    "confirmadas": "confirmed",
+    "dudosa": "uncertain",
     "dudosas": "uncertain",
     "Perfil de velocidad": "Velocity profile",
     "Falta una carga distinta para calcular tu perfil.": "You need one more distinct load to calculate your profile."
@@ -474,6 +484,9 @@
   const key = 'barra.language'
   let lang = 'es'
   try { if (localStorage.getItem(key) === 'en') lang = 'en' } catch {}
+
+  const requested = new URL(window.location.href).searchParams.get('lang')
+  if (requested === 'es' || requested === 'en') lang = requested
 
   function t(value) {
     if (lang !== 'en' || typeof value !== 'string') return value
@@ -513,6 +526,11 @@
   }
   selector.onchange = () => {
     lang = selector.value === 'en' ? 'en' : 'es'
+    if (requested) {
+      const url = new URL(window.location.href)
+      url.searchParams.delete('lang')
+      window.history.replaceState(window.history.state, '', url.href)
+    }
     try { localStorage.setItem(key, lang) } catch {}
     apply()
   }

@@ -60,6 +60,7 @@ def check_reps(page):
     page.click("#aNext")
     expect(page.locator("#hevy-doubtful")).to_have_text("1")
     expect(page.locator("#hevy-confirmed")).to_have_text("1")
+    expect(page.locator("#linkedComparison")).to_contain_text("1 confirmada · 1 dudosa", timeout=1500)
     # Cambiar de idioma durante una corrección no debe perder la revisión.
     state = "() => JSON.stringify([marks, all, selected, scale, v.currentSrc, $('kg').value, $('hevy-set').value])"
     before = page.evaluate(state)
@@ -69,12 +70,14 @@ def check_reps(page):
     expect(page.locator("#hevy-confirmed")).to_have_text("1")
     expect(page.locator("#hevy-doubtful")).to_have_text("1")
     expect(page.locator("#hevy-description")).to_contain_text("Set ")
+    expect(page.locator("#linkedComparison")).to_contain_text("1 confirmed · 1 uncertain")
     assert page.evaluate("exportData()[0]").startswith("Lift;Angle;")
     assert page.evaluate(state) == before
     language(page, "es")
     assert page.evaluate(state) == before
     page.click("#include")
     expect(page.locator("#hevy-confirmed")).to_have_text("2")
+    expect(page.locator("#linkedComparison")).to_contain_text("2 confirmadas · 0 dudosas")
     page.click("#restore")
 
 
@@ -226,6 +229,12 @@ if __name__ == "__main__":
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
+            page.goto(base + "/?demo=bench&lang=en")
+            expect(page.locator("#tabs .sel")).to_have_text("Bench press")
+            expect(page.locator("#hevy-set")).to_be_visible()
+            expect(page.locator("#hevy-set")).to_have_value("")
+            expect(page.locator("#hevy-notice")).to_have_attribute("href", "./privacy.html#en")
+            assert not errors, errors
             check_link(page, base)
             shots = os.getenv("BARRA_SHOTS")
             check_offline(page, base, Path(shots) if shots else None)

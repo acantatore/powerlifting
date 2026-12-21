@@ -1,13 +1,9 @@
 // Servidor efímero sólo para test-mobile.py. No lee credenciales ni sale a Internet.
 import { createServer } from 'node:https'
 import { readFileSync } from 'node:fs'
-import { createHevyServer } from '../../hevy-server/api.js'
+import { createBarraServer } from '../../hevy-server/site.js'
 
 const [key, cert] = process.argv.slice(2)
-const contentTypes = {
-  html:'text/html', js:'text/javascript', css:'text/css', webmanifest:'application/manifest+json',
-  png:'image/png', mp4:'video/mp4'
-}
 async function provider(url, init) {
   if (String(url) === 'https://hevy.com/api/token' && init.method === 'POST') {
     return Response.json({
@@ -34,23 +30,14 @@ async function provider(url, init) {
   })
 }
 
-let api
+let app
 const server = createServer({key:readFileSync(key),cert:readFileSync(cert)}, (req,res) => {
-  const url = new URL(req.url, 'https://127.0.0.1')
-  if (url.pathname.startsWith('/api/')) return api.emit('request', req, res)
-  const path = url.pathname === '/' ? '/index.html' : url.pathname
-  const type = contentTypes[path.split('.').at(-1)]
-  if (req.method === 'GET' && type && /^\/(icons\/)?[\w.-]+$/.test(path)) {
-    try {
-      const data = readFileSync(new URL('../../barra-vbt'+path, import.meta.url))
-      res.writeHead(200, {'Content-Type':type, 'Content-Length':data.length})
-      return res.end(data)
-    } catch {}
-  }
-  res.writeHead(404).end()
+  app.emit('request',req,res)
 })
+server.on('close', () => app.emit('close'))
 server.listen(0, '127.0.0.1', () => {
   const origin = 'https://127.0.0.1:' + server.address().port
-  api = createHevyServer({origin, clientId:'fixture', clientSecret:'fake-private', fetchImpl:provider})
+  app = createBarraServer({origin, clientId:'fixture', clientSecret:'fake-private',
+    owner:'BARRA QA', contact:'test@example.org', fetchImpl:provider})
   console.log(origin)
 })
