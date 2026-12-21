@@ -123,11 +123,20 @@ Desde `barra-vbt/` usá Node.js 22 o más reciente. Las pruebas de video requier
 
 - `node test-sessions.cjs` cubre operaciones, migraciones y respaldos. Para probar la interfaz con IndexedDB real, ejecutá `node test-session-ui.cjs` con Playwright disponible para Node y Chromium instalado. La variable `CHROME_PATH` permite indicar el ejecutable.
 - `node test-bench.cjs` y `node test-bench-demo.cjs` cubren la segmentación y el seguimiento sobre píxeles.
+- `node test-deadlift.cjs` prueba el seguimiento del disco, el despegue, las pausas, la vuelta al piso y los motivos de revisión.
 - `node test-hevy.cjs` verifica el selector sin servidor ni cuenta. La [prueba móvil](../docs/hevy-labs/README.md#prueba-automatizada-en-chrome) incluye el servidor y un proveedor simulado.
 - `node test-embed.cjs` y `node test-release.cjs` verifican el flujo integrado y la versión de la PWA.
 
 - `node test.cjs` (con Node.js y FFmpeg): comprueba ambas vistas con el video simulado y el filtro de salida del rack.
 - `node test-pwa.cjs`: verifica la política de caché, el manifest, el respaldo/restauración y el service worker, sin navegador.
+
+## Peso muerto de perfil
+
+Elegí **Peso muerto** antes de analizar. Filmá de costado con la cámara fija. Marcá los bordes del disco con la barra apoyada en el piso y confirmá el diámetro. Si cambiaste de ejercicio, volvé a analizar para aplicar el seguimiento correspondiente.
+
+El seguimiento usa una referencia del disco por altura. El movimiento horizontal previo al despegue queda fuera del tiempo de subida. La app agrupa las pausas hasta que el disco vuelve al piso y mide desde el despegue hasta el punto más alto. El recorrido mínimo es de 14 cm.
+
+Revisá los tramos naranjas antes de confirmarlos. La app pide revisión si pierde el seguimiento, detecta una caída de más de 5 cm durante la subida o el disco no permanece al menos 250 ms a menos de 1,8 cm del máximo. La estabilidad del disco solo aproxima el bloqueo. Para juzgar la extensión de rodillas y cadera, mirá el video. Los intentos pendientes quedan fuera de las métricas.
 
 ## Banca de perfil y revisión
 
