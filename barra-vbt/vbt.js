@@ -1,3 +1,12 @@
+const ui=globalThis.BARRA_I18N?.t??(value=>value)
+// Keep only the latest status per element. Never run user notes through the catalog.
+const messages=new Map()
+function showStatus(element,label,detail=''){
+ if(!element)return
+ if(label&&element!==$('saved'))messages.set(element,{label,detail})
+ else messages.delete(element)
+ element.textContent=ui(label)+detail
+}
 /* Identificador explícito del algoritmo del analizador: cada set analizado
    hace snapshot de él (ver saveSet). Los sets de versiones anteriores a esta
    constante se representan como 'legacy-desconocida' — nunca null — para que
@@ -35,7 +44,7 @@ const key=()=>'barra.2.'+lift+(rearView?'.rear':'')
 function persist(){
  const {goal,limit,rm,mvt}=configValues()
  try{localStorage.setItem(key(),JSON.stringify({entries,goal,limit,rm,mvt}));return true}
- catch{$('notice').textContent='No hay almacenamiento local disponible. Descargá el CSV antes de salir.';return false}
+ catch{showStatus($('notice'),'No hay almacenamiento local disponible. Descargá el CSV antes de salir.');return false}
 }
 function loadProfile(){
  let d={goal:.42,limit:20}
@@ -48,18 +57,18 @@ function loadProfile(){
 }
 function profile(){
  let {goal,limit,mvt}=configValues()
- $('badge').textContent=lift+(rearView?' ¾':'')+' · '+(goal?fmt(goal)+' m/s':'Sin objetivo')+' · '+(limit?limit+' % de pérdida':'Sin límite')
+ $('badge').textContent=ui(lift)+(rearView?' ¾':'')+' · '+(goal?fmt(goal)+' m/s':ui('Sin objetivo'))+' · '+(limit?limit+ui(' % de pérdida'):ui('Sin límite'))
  for(let b of $('targets').children)b.classList.toggle('sel',+b.value===goal)
  let fit=model(entries,mvt)
- let result=fit.n<3?'Faltan '+(3-fit.n)+' cargas distintas para calcular tu perfil.':fit.invalid?'La velocidad no disminuye con la carga. Revisá los registros.':
- 'Ajuste R² '+fmt(fit.r2)+' · '+fit.n+' cargas · '+fmt(fit.slope*10)+' m/s por cada 10 kg adicionales.'+
- (fit.estimate?' <strong>1RM estimado ≈ '+Math.round(fit.estimate)+' kg</strong>':!mvt?' Ingresá tu velocidad personal a 1RM para estimarlo.':' Estimación omitida. Se exige R² ≥ 0,80, un rango de al menos 15 % de la carga mayor y una estimación entre 100 % y 150 % de esa carga.')
+ let result=fit.n===2?ui('Falta una carga distinta para calcular tu perfil.'):fit.n<3?ui('Faltan ')+(3-fit.n)+ui(' cargas distintas para calcular tu perfil.'):fit.invalid?ui('La velocidad no disminuye con la carga. Revisá los registros.'):
+ ui('Ajuste R² ')+fmt(fit.r2)+' · '+fit.n+ui(' cargas · ')+fmt(fit.slope*10)+ui(' m/s por cada 10 kg adicionales.')+
+ (fit.estimate?ui(' <strong>1RM estimado ≈ ')+Math.round(fit.estimate)+' kg</strong>':!mvt?ui(' Ingresá tu velocidad personal a 1RM para estimarlo.'):ui(' Estimación omitida. Se exige R² ≥ 0,80, un rango de al menos 15 % de la carga mayor y una estimación entre 100 % y 150 % de esa carga.'))
  $('fit').innerHTML=result
  $('history').replaceChildren()
  entries.forEach((e,i)=>{
  let div=document.createElement('div');div.className='row wrap'
- div.textContent=(e.date?e.date+' · ':'')+e.kg+' kg · '+fmt(e.best)+' m/s'+(e.n?' · '+e.n+' rep. · pérdida '+fmt(e.loss)+' %':'')+(e.rpe?' · RPE '+e.rpe:'')
- let b=document.createElement('button');b.textContent='Quitar'
+ div.textContent=(e.date?e.date+' · ':'')+e.kg+' kg · '+fmt(e.best)+' m/s'+(e.n?' · '+e.n+ui(' rep. · pérdida ')+fmt(e.loss)+' %':'')+(e.rpe?' · RPE '+e.rpe:'')
+ let b=document.createElement('button');b.textContent=ui('Quitar')
  b.onclick=async()=>{
   const pk=key()
   b.disabled=true
@@ -79,7 +88,7 @@ function profile(){
    entries.splice(i,1)
    if(!persist())entries.splice(i,0,e)
    profile();$('saved').textContent=''
-  }catch(err){$('notice').textContent='No se pudo quitar la serie. '+err.message}
+  }catch(err){showStatus($('notice'),'No se pudo quitar la serie. ',err.message)}
   finally{b.disabled=false}
  }
  div.append(b);$('history').prepend(div)
@@ -105,8 +114,8 @@ function save(e){
  profile();return true
 }
 $('add').onclick=()=>{
- if(!num('mass')||!num('speed')){$('notice').textContent='Completá la carga y la velocidad media con valores válidos.';return}
- $('notice').textContent='';save({kg:num('mass'),best:num('speed')});$('mass').value=$('speed').value=''
+ if(!num('mass')||!num('speed')){showStatus($('notice'),'Completá la carga y la velocidad media con valores válidos.');return}
+ showStatus($('notice'),'');save({kg:num('mass'),best:num('speed')});$('mass').value=$('speed').value=''
 }
 let reviewSeq=0
 /* Each calculate() produces a fresh all[]; identity belongs to that analysis,
@@ -130,8 +139,8 @@ function renderPendingReviews(){
  for(const snap of pending){
   const row=document.createElement('div');row.className='row wrap'
   const label=document.createElement('span')
-  label.textContent=snap.lift+(snap.variation?' · '+snap.variation:'')+' · '+snap.loadKg+' kg · '+snap.n+' reps · '+(snap.sessionId||'Perfil')
-  const button=document.createElement('button');button.textContent='Reintentar';button.dataset.pendingId=snap.id
+  label.textContent=ui(snap.lift)+(snap.variation?' · '+ui(snap.variation):'')+' · '+snap.loadKg+' kg · '+snap.n+' reps · '+(snap.sessionId||ui('Perfil de velocidad'))
+  const button=document.createElement('button');button.textContent=ui('Reintentar');button.dataset.pendingId=snap.id
   button.onclick=()=>retryLastSet(snap)
   row.append(label,button);list.append(row)
  }
@@ -155,7 +164,7 @@ function persistPendingOp(snap){
   const v=JSON.stringify(snap)
   localStorage.setItem(k,v)
   /* Verificá: si el storage rechazó o truncó la escritura, no hay journal. */
-  if(localStorage.getItem(k)!==v)throw new Error('verificación pendiente')
+  if(localStorage.getItem(k)!==v)throw new Error(ui('verificación pendiente'))
   return true
  }catch(e){return false}
 }
@@ -209,7 +218,7 @@ $('saveSet').onclick=async()=>{
  let m=metrics(reps,configValues())
  if(!m.kg||!m.n||example||warning)return
  if(!$('rpe').reportValidity())return
- if(_ns&&!sessionsReady){$('saved').textContent='Esperá a que se carguen las sesiones.';return}
+ if(_ns&&!sessionsReady){$('saved').textContent=ui('Esperá a que se carguen las sesiones.');return}
  if(saveBusy)return /* lock in-flight: una única llamada por revisión */
  /* Snapshot inmutable ANTES de cualquier await: view serializable, reps y
     métricas congeladas; id estable por revisión (se reusa sólo en reintentos).
@@ -224,7 +233,7 @@ $('saveSet').onclick=async()=>{
  const marked=all.flatMap((r,i)=>r.reason?[]:[{...rep(r),seq:i+1,included:reps.includes(r)}])
  if(reviewSource===all&&lastSnap){
   if(lastSnap.pending){
-   $('saved').textContent='Esta serie está pendiente. Usá Reintentar en la lista de guardados pendientes.'
+   $('saved').textContent=ui('Esta serie está pendiente. Usá Reintentar en la lista de guardados pendientes.')
    renderPendingReviews()
   }
   return
@@ -232,7 +241,7 @@ $('saveSet').onclick=async()=>{
  const session=$('setDestination')?.value==='profile'?null:activeSession
  const choice=session&&$('blockChoice')?.value
  const replaceSetId=choice&&choice.startsWith('replace:')?choice.slice(8):null
- if(replaceSetId&&!confirm('¿Reemplazar las mediciones de la serie elegida? Se conservará su lugar en el bloque y su vínculo con el perfil.'))return
+ if(replaceSetId&&!confirm(ui('¿Reemplazar las mediciones de la serie elegida? Se conservará su lugar en el bloque y su vínculo con el perfil.')))return
  reviewSource=all
  const snap={
   id:newReviewId(),
@@ -263,11 +272,11 @@ $('saveSet').onclick=async()=>{
      aborta sin contribuir al perfil y la revisión queda pendiente recuperable.
      Si el proceso muere a mitad, el arranque la encuentra y la recupera o la
      revierte (nunca queda media contribución ni journal faltante). */
-  if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
+  if(!persistPendingOp(snap))throw Object.assign(new Error(ui('el registro pendiente no se pudo persistir')),{recoverable:true})
   /* Primero confirma IndexedDB; después publica la contribución. Si el
      perfil falla, el journal conserva el mismo ID para reintentar. */
   const adapter=await persistReviewedSet(snap)
-  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
+  if(!ensureProfileContribution(snap))throw Object.assign(new Error(ui('el perfil no se pudo persistir')),{recoverable:true})
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x.id!==snap.id)
   clearPendingOp(snap.id)
@@ -275,12 +284,12 @@ $('saveSet').onclick=async()=>{
   /* saved se marca SOLO tras el commit de la transacción de sesión. */
   if(reviewSource===all&&lastSnap.id===snap.id){
    if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-   $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
-  }else if($('sessionStatus'))$('sessionStatus').textContent='Serie guardada: '+snap.lift+' · '+snap.loadKg+' kg'
+   $('saved').textContent=ui('Serie guardada en ')+ui(snap.lift);$('saveSet').disabled=true
+  }else if($('sessionStatus'))showStatus($('sessionStatus'),'Serie guardada: ',ui(snap.lift)+' · '+snap.loadKg+' kg')
  }catch(e){
   snap.pending=true /* revisión pendiente recuperable: el botón reintenta */
   if(!pendingQueue.includes(snap))pendingQueue.push(snap)
-  $('saved').textContent='La revisión quedó pendiente ('+(e&&e.message||'error')+'). Usá Reintentar.'
+  $('saved').textContent=ui('La revisión quedó pendiente (')+(e&&e.message||'error')+ui('). Usá Reintentar.')
 }finally{saveBusy=false;renderPendingReviews()}
 }
 /* Reintento manual de una revisión pendiente: misma identidad estable,
@@ -294,10 +303,10 @@ async function retryLastSet(snap){
      capturados (clave propia por revId): el reintento es recuperable incluso
      si el proceso muere de nuevo a mitad, y NO pisa el registro de otras
      operaciones pendientes. */
-  if(!persistPendingOp(snap))throw Object.assign(new Error('el registro pendiente no se pudo persistir'),{recoverable:true})
+  if(!persistPendingOp(snap))throw Object.assign(new Error(ui('el registro pendiente no se pudo persistir')),{recoverable:true})
   /* Reintenta el destino de sesión y publica el perfil sólo tras el commit. */
   const adapter=await persistReviewedSet(snap)
-  if(!ensureProfileContribution(snap))throw Object.assign(new Error('el perfil no se pudo persistir'),{recoverable:true})
+  if(!ensureProfileContribution(snap))throw Object.assign(new Error(ui('el perfil no se pudo persistir')),{recoverable:true})
   snap.pending=false
   pendingQueue=pendingQueue.filter(x=>x.id!==snap.id)
   clearPendingOp(snap.id)
@@ -305,12 +314,12 @@ async function retryLastSet(snap){
   if(lastSnap&&lastSnap.id===snap.id&&reviewSource===all){
    lastSnap.pending=false
    if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
-   $('saved').textContent='Serie guardada en '+snap.lift;$('saveSet').disabled=true
-  }else if($('sessionStatus'))$('sessionStatus').textContent='Guardado pendiente recuperado: '+snap.lift+' · '+snap.loadKg+' kg'
+   $('saved').textContent=ui('Serie guardada en ')+ui(snap.lift);$('saveSet').disabled=true
+  }else if($('sessionStatus'))showStatus($('sessionStatus'),'Guardado pendiente recuperado: ',ui(snap.lift)+' · '+snap.loadKg+' kg')
   return true
  }catch(e){
   const status=(lastSnap&&lastSnap.id===snap.id&&reviewSource===all)?$('saved'):($('sessionStatus')||$('saved'))
-  status.textContent='La serie sigue pendiente ('+(e&&e.message||'error')+'). Usá Reintentar.'
+  showStatus(status,'La serie sigue pendiente (',(e&&e.message||'error')+ui('). Usá Reintentar.'))
   return false
  }finally{saveBusy=false;renderPendingReviews()}
 }
@@ -331,7 +340,7 @@ window.BARRA_RETRY_LAST_SET=id=>{
 async function persistReviewedSet(snap){
  const sessionId=snap.sessionId
  if(!sessionId)return null
- if(!self.BARRA_SESSIONS||!self.BARRA_IDB)throw new Error('No se pudo abrir el historial')
+ if(!self.BARRA_SESSIONS||!self.BARRA_IDB)throw new Error(ui('No se pudo abrir el historial'))
  const adapter=await BARRA_IDB.open()
  let err
  for(let i=0;i<3;i++){
@@ -344,7 +353,7 @@ async function persistReviewedSet(snap){
     newBlock:snap.newBlock,replaceSetId:snap.replaceSetId,notes:snap.notes,
     rpe:snap.rpe,bestMeanMs:snap.bestMeanMs,n:snap.n,lossPct:snap.lossPct
    },snap.all,snap.id)
-   if(!res||res.ok===false)throw Object.assign(new Error((res&&res.error)||'grabación rechazada'),{recoverable:true})
+   if(!res||res.ok===false)throw Object.assign(new Error((res&&res.error)||ui('grabación rechazada')),{recoverable:true})
    for(const k of ['blockId','loadKg','bestMeanMs','n','lossPct','rpe','includeInProfile'])if(k in res.set)snap[k]=res.set[k]
    return adapter
   }catch(e){err=e}
@@ -356,11 +365,11 @@ let activeSession=null,activeSets=[],sessionsReady=false,sessionBusy=false
 let historyVisible=false,historyVersion=0,activeVersion=0
 const _ns=$('newSession'),_fs=$('finishSession'),_hs=$('histSessions'),_sh=$('sessionHistory')
 function checked(result){
- if(!result||result.ok===false)throw new Error(result?.error||'No se pudo guardar el cambio.')
+ if(!result||result.ok===false)throw new Error(result?.error||ui('No se pudo guardar el cambio.'))
  return result
 }
 function sessionError(e){
- if($('sessionStatus'))$('sessionStatus').textContent='No se pudo completar la acción. '+(e?.message||'Revisá el almacenamiento del navegador.')
+ if($('sessionStatus'))showStatus($('sessionStatus'),'No se pudo completar la acción. ',(e?.message||ui('Revisá el almacenamiento del navegador.')))
 }
 function node(tag,text,cls){
  const el=document.createElement(tag)
@@ -385,15 +394,15 @@ function dialogResult(dialog){
  })
 }
 function sessionTitle(s){
- return s.title||'Entrenamiento'
+ return s.title||ui('Entrenamiento')
 }
 function sessionLabel(s){
  const start=new Date(s.startedAt)
  if(!Number.isFinite(+start))return sessionTitle(s)
  const format={dateStyle:'short',timeStyle:'short',hourCycle:'h23'}
  let date
- try{date=start.toLocaleString('es-AR',{...format,timeZone:s.timeZone||undefined})}
- catch{date=start.toLocaleString('es-AR',format)}
+ try{date=start.toLocaleString(globalThis.BARRA_I18N?.locale??'es-AR',{...format,timeZone:s.timeZone||undefined})}
+ catch{date=start.toLocaleString(globalThis.BARRA_I18N?.locale??'es-AR',format)}
  return sessionTitle(s)+' · '+date
 }
 function elapsed(s){
@@ -404,7 +413,7 @@ function elapsed(s){
  return (days?days+' d · ':'')+[Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60].map(x=>String(x).padStart(2,'0')).join(':')
 }
 function tickSession(){
- if(activeSession)$('sessionClock').textContent=elapsed(activeSession)+' · '+activeSets.length+(activeSets.length===1?' serie':' series')
+ if(activeSession)$('sessionClock').textContent=elapsed(activeSession)+' · '+activeSets.length+(activeSets.length===1?ui(' serie'):ui(' series'))
 }
 if(_ns&&typeof setInterval==='function')setInterval(tickSession,1000)
 
@@ -415,11 +424,11 @@ function renderBlockChoices(){
  if(!select)return
  const inSession=!!activeSession&&$('setDestination').value!=='profile'
  for(const id of ['setVariation','setNoteLabel','setBlock'])$(id).hidden=!inSession
- const options=[['','Agregar serie'],['new','Iniciar otro bloque']]
+ const options=[['',ui('Agregar serie')],['new',ui('Iniciar otro bloque')]]
  const variation=$('variation').value||null
  for(const set of activeSets){
   if(set.analysisStatus==='legacy'||set.lift!==lift||(set.variation||null)!==variation||set.view!==viewName())continue
-  options.push(['replace:'+set.id,'Reemplazar · bloque '+set.blockPosition+', serie '+set.position+' · '+set.loadKg+' kg'])
+  options.push(['replace:'+set.id,ui('Reemplazar · bloque ')+set.blockPosition+ui(', serie ')+set.position+' · '+set.loadKg+' kg'])
  }
  choices(select,options,select.value)
 }
@@ -434,8 +443,8 @@ function displayActive(s,sets){
   tickSession()
  }
  const dest=$('setDestination')
- const options=s?[['both','Sesión y perfil'],['session','Solo sesión']]:[]
- options.push(['profile','Solo perfil'])
+ const options=s?[['both',ui('Sesión y perfil')],['session',ui('Solo sesión')]]:[]
+ options.push(['profile',ui('Solo perfil')])
  choices(dest,options,changed?null:dest.value)
  if(changed)$('blockChoice').value=''
  $('startFromResults').hidden=!!s
@@ -480,19 +489,19 @@ async function refreshAfterSave(adapter,snap){
 async function sessionFields(editing){
  const dialog=$('sessionDialog')
  if(!dialog?.showModal){
-  if(activeSession&&!editing&&confirm('¿Reanudar la sesión activa?'))return {resume:true}
+  if(activeSession&&!editing&&confirm(ui('¿Reanudar la sesión activa?')))return {resume:true}
   return {}
  }
  const current=activeSession&&!editing
- $('sessionHeading').textContent=editing?'Editar sesión':'Nueva sesión'
+ $('sessionHeading').textContent=editing?ui('Editar sesión'):ui('Nueva sesión')
  $('sessionTitle').value=editing?.title||''
  $('sessionNotes').value=editing?.notes||''
  const now=new Date()
  $('sessionStartLabel').hidden=$('sessionStart').disabled=!!editing
  $('sessionStart').value=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,19)
  $('activePrompt').hidden=$('btnResume').hidden=!current
- if(current)$('activePrompt').textContent='En curso · '+sessionLabel(activeSession)+'. Si empezás otra sesión, esta termina ahora.'
- $('btnNewSession').textContent=editing?'Guardar cambios':current?'Terminar y empezar otra':'Empezar'
+ if(current)$('activePrompt').textContent=ui('En curso · ')+sessionLabel(activeSession)+ui('. Si empezás otra sesión, esta termina ahora.')
+ $('btnNewSession').textContent=editing?ui('Guardar cambios'):current?ui('Terminar y empezar otra'):ui('Empezar')
  const result=await dialogResult(dialog)
  if(result==='resume')return {resume:true}
  if(result!=='save')return null
@@ -503,10 +512,10 @@ async function sessionFields(editing){
 async function setFields(set){
  const dialog=$('setDialog')
  if(!dialog?.showModal){
-  const value=prompt('Nueva carga (kg)',set.loadKg)
+  const value=prompt(ui('Nueva carga (kg)'),set.loadKg)
   if(value===null)return null
   const kg=Number(value)
-  if(!Number.isFinite(kg)||kg<1||kg>1500)throw new Error('Carga inválida. Ingresá entre 1 y 1500 kg.')
+  if(!Number.isFinite(kg)||kg<1||kg>1500)throw new Error(ui('Carga inválida. Ingresá entre 1 y 1500 kg.'))
   return {loadKg:kg}
  }
  $('editLoad').value=set.loadKg
@@ -518,7 +527,7 @@ async function setFields(set){
 async function sessionAction(action){
  if(sessionBusy||!sessionsReady||!self.BARRA_SESSIONS||!self.BARRA_IDB)return
  sessionBusy=_ns.disabled=_fs.disabled=true
- $('sessionStatus').textContent=''
+ showStatus($('sessionStatus'),'')
  try{await action(await BARRA_IDB.open())}
  catch(e){sessionError(e)}
  finally{sessionBusy=_ns.disabled=_fs.disabled=false}
@@ -527,7 +536,7 @@ if(_ns)_ns.onclick=$('startFromResults').onclick=()=>sessionAction(async adapter
  await refreshSessionUI(adapter)
  const fields=await sessionFields()
  if(!fields)return
- if(fields.resume){$('sessionStatus').textContent='Sesión reanudada.';return}
+ if(fields.resume){showStatus($('sessionStatus'),'Sesión reanudada.');return}
  const {session}=checked(await BARRA_SESSIONS.createSession(adapter,{lift,...fields}))
  displayActive(session,[])
  if(historyVisible)await renderHistory(adapter)
@@ -536,7 +545,7 @@ if(_fs)_fs.onclick=()=>sessionAction(async adapter=>{
  if(!activeSession)return
  checked(await BARRA_SESSIONS.finishSession(adapter,activeSession.id))
  displayActive(null,[])
- $('sessionStatus').textContent='Sesión terminada.'
+ showStatus($('sessionStatus'),'Sesión terminada.')
  if(historyVisible)await renderHistory(adapter)
 })
 
@@ -567,21 +576,21 @@ function setDetail(s,set,open){
  const sum=set.summary
  const legacy=set.analysisStatus==='legacy'
  const count=legacy&&set.n==null?'':(' × '+sum.includedReps)
- detail.append(node('summary','Serie '+(set.position??'—')+' · '+set.loadKg+' kg'+count+' · '+(set.view||'Sin vista')+' · '+fmt(sum.bestMeanMs)+' m/s'))
+ detail.append(node('summary',ui('Serie ')+(set.position??'—')+' · '+set.loadKg+' kg'+count+' · '+(ui(set.view)||ui('Sin vista'))+' · '+fmt(sum.bestMeanMs)+' m/s'))
  const hit=set.reps.filter(r=>r.included!==false&&r.meanMs>=set.targetVelocityMs).length
- const target=set.targetVelocityMs?fmt(set.targetVelocityMs)+' m/s ('+hit+' de '+sum.includedReps+')':'—'
- detail.append(node('p','Objetivo '+target+' · Límite '+fmt(set.lossLimitPct)+' % · 1RM '+fmt(set.ref1RM)+' kg · RPE '+(set.rpe??'—')+' · Mejor '+fmt(sum.bestMeanMs)+' m/s · Pérdida '+fmt(sum.finalLossPct)+' %'))
- detail.append(node('small',legacy?'Solo resumen · '+(set.note||'Sin fecha original'):'Disco '+(set.calibDiameterCm??'—')+' cm · Algoritmo '+(set.algorithmVersion||'desconocido')+(set.includeInProfile===false?' · Fuera del perfil':'')))
+ const target=set.targetVelocityMs?fmt(set.targetVelocityMs)+' m/s ('+hit+ui(' de ')+sum.includedReps+')':'—'
+ detail.append(node('p',ui('Objetivo ')+target+ui(' · Límite ')+fmt(set.lossLimitPct)+' % · 1RM '+fmt(set.ref1RM)+' kg · RPE '+(set.rpe??'—')+ui(' · Mejor ')+fmt(sum.bestMeanMs)+ui(' m/s · Pérdida ')+fmt(sum.finalLossPct)+' %'))
+ detail.append(node('small',legacy?ui('Solo resumen · ')+(set.note||ui('Sin fecha original')):ui('Disco ')+(set.calibDiameterCm??'—')+ui(' cm · Algoritmo ')+(set.algorithmVersion||ui('desconocido'))+(set.includeInProfile===false?ui(' · Fuera del perfil'):'')))
  if(set.notes)detail.append(node('p',set.notes,'sessionNotes'))
  const actions=node('div',null,'row wrap')
- actions.append(actionButton('edit','Editar serie',s.id,set.id),actionButton('deleteSet','Borrar serie',s.id,set.id))
+ actions.append(actionButton('edit',ui('Editar serie'),s.id,set.id),actionButton('deleteSet',ui('Borrar serie'),s.id,set.id))
  detail.append(actions)
  const rows=node('ol')
  for(const rep of set.reps){
   const row=node('li',null,'repRow')
   const excluded=rep.included===false
-  const label=node('small','Rep '+rep.seq+(excluded?' · Excluida':'')+' · Media '+fmt(rep.meanMs)+' m/s · Pico '+fmt(rep.peakMs)+' m/s · '+fmt(rep.travelCm)+' cm · '+fmt(rep.durationS)+' s · Inicio '+fmt(rep.startS)+' s',excluded?'hot':'')
-  const b=actionButton('toggleRep',excluded?'Incluir':'Excluir',s.id,set.id)
+  const label=node('small','Rep '+rep.seq+(excluded?ui(' · Excluida'):'')+ui(' · Media ')+fmt(rep.meanMs)+ui(' m/s · Pico ')+fmt(rep.peakMs)+' m/s · '+fmt(rep.travelCm)+' cm · '+fmt(rep.durationS)+ui(' s · Inicio ')+fmt(rep.startS)+' s',excluded?'hot':'')
+  const b=actionButton('toggleRep',excluded?ui('Incluir'):ui('Excluir'),s.id,set.id)
   b.dataset.repId=rep.id;b.dataset.include=String(excluded)
   row.append(label,b);rows.append(row)
  }
@@ -596,20 +605,20 @@ function historyItem(s,m,open,first){
  detail.dataset.key='session:'+s.id
  detail.open=open?open.has(detail.dataset.key):first
  const active=s.status==='active'
- const summary=node('summary',sessionLabel(s)+(active?' · En curso':' · Finalizada'))
- summary.append(node('small',quantity(m.blocks.length,'bloque')+' · '+quantity(m.sets.length,'serie')+' · '+quantity(m.n,'rep')+' · '+fmt(m.volume)+' kg','sessionTotals'))
+ const summary=node('summary',sessionLabel(s)+(active?ui(' · En curso'):ui(' · Finalizada')))
+ summary.append(node('small',quantity(m.blocks.length,ui('bloque'))+' · '+quantity(m.sets.length,ui('serie'))+' · '+quantity(m.n,'rep')+' · '+fmt(m.volume)+' kg','sessionTotals'))
  detail.append(summary,node('small',[s.timeZone,!active?elapsed(s):null,'#'+s.id.slice(-4)].filter(Boolean).join(' · ')))
  if(s.notes)detail.append(node('p',s.notes,'sessionNotes'))
  const actions=node('div',null,'row wrap')
- actions.append(active?actionButton('resume','Reanudar',s.id):actionButton('reopen','Reabrir',s.id),
-  actionButton('editSession','Editar sesión',s.id),actionButton('compare','Comparar',s.id))
- if(m.reps.some(r=>r.included===false))actions.append(actionButton('restoreExcluded','Recuperar excluidas',s.id))
- actions.append(actionButton('delete','Borrar sesión',s.id))
+ actions.append(active?actionButton('resume',ui('Reanudar'),s.id):actionButton('reopen',ui('Reabrir'),s.id),
+  actionButton('editSession',ui('Editar sesión'),s.id),actionButton('compare',ui('Comparar'),s.id))
+ if(m.reps.some(r=>r.included===false))actions.append(actionButton('restoreExcluded',ui('Recuperar excluidas'),s.id))
+ actions.append(actionButton('delete',ui('Borrar sesión'),s.id))
  detail.append(actions)
  let prev
  for(const set of m.sets){
   if(prev!==set.blockId||!prev){
-   detail.append(node('h3','Bloque '+(set.blockPosition||'—')+' · '+[set.lift,set.variation].filter(Boolean).join(' · ')))
+   detail.append(node('h3',ui('Bloque ')+(set.blockPosition||'—')+' · '+[set.lift,set.variation].map(ui).filter(Boolean).join(' · ')))
    prev=set.blockId
   }
   detail.append(setDetail(s,set,open||new Set()))
@@ -619,38 +628,38 @@ function historyItem(s,m,open,first){
 }
 function legacyItem(legacy){
  const li=node('li',null,'box'),detail=node('details')
- detail.append(node('summary','Sin asignar · '+quantity(legacy.length,'resumen','resúmenes')))
- detail.append(node('p',activeSession?'Podés asignarlos a la sesión activa. Se mantienen los resúmenes originales sin crear repeticiones.':'Empezá o reabrí una sesión para asignarle estos resúmenes.'))
+ detail.append(node('summary',ui('Sin asignar · ')+quantity(legacy.length,ui('resumen'),ui('resúmenes'))))
+ detail.append(node('p',activeSession?ui('Podés asignarlos a la sesión activa. Se mantienen los resúmenes originales sin crear repeticiones.'):ui('Empezá o reabrí una sesión para asignarle estos resúmenes.')))
  for(const set of legacy){
   const row=node('div',null,'row wrap')
-  const label=set.lift||set.legacyKey?.slice(8).replace(/\.rear$/,'')||'Ejercicio'
-  row.append(node('small',[label,set.view,set.note,set.loadKg+' kg',fmt(set.bestMeanMs)+' m/s',set.n!=null?quantity(set.n,'rep'):null,set.lossPct!=null?fmt(set.lossPct)+' % de pérdida':null,set.rpe?'RPE '+set.rpe:null].filter(Boolean).join(' · ')))
+  const label=set.lift||set.legacyKey?.slice(8).replace(/\.rear$/,'')||ui('Ejercicio')
+  row.append(node('small',[ui(label),ui(set.view),set.note,set.loadKg+' kg',fmt(set.bestMeanMs)+' m/s',set.n!=null?quantity(set.n,'rep'):null,set.lossPct!=null?fmt(set.lossPct)+ui(' % de pérdida'):null,set.rpe?'RPE '+set.rpe:null].filter(Boolean).join(' · ')))
   if(activeSession){
    const variation=$('variation').cloneNode(true)
    variation.removeAttribute('id')
    variation.value=''
-   variation.setAttribute('aria-label','Variación para este resumen')
-   row.append(variation,actionButton('assign','Asignar a la sesión activa',activeSession.id,set.id))
+   variation.setAttribute('aria-label',ui('Variación para este resumen'))
+   row.append(variation,actionButton('assign',ui('Asignar a la sesión activa'),activeSession.id,set.id))
   }
   detail.append(row)
  }
  li.append(detail)
  return li
 }
-async function renderHistory(adapter){
+async function renderHistory(adapter,keepComparison=false){
  if(!_sh)return
  const version=++historyVersion
  const filter={from:$('filterFrom').value,to:$('filterTo').value,lift:$('filterLift').value,variation:$('filterVariation').value}
- if(filter.from&&filter.to&&filter.from>filter.to)throw new Error('La fecha inicial debe ser anterior o igual a la final.')
+ if(filter.from&&filter.to&&filter.from>filter.to)throw new Error(ui('La fecha inicial debe ser anterior o igual a la final.'))
  const [hist,doc]=await Promise.all([BARRA_SESSIONS.listHistory(adapter,filter),BARRA_SESSIONS.createStore(adapter).exportAll()])
  if(version!==historyVersion)return
- const unique=items=>[...new Set(items.filter(Boolean))].sort().map(x=>[x,x])
- choices($('filterLift'),[['','Todos'],...unique(doc.blocks.map(b=>b.lift))],filter.lift)
- choices($('filterVariation'),[['','Todas'],['__base__','Sin variación'],...unique(doc.blocks.map(b=>b.variation))],filter.variation)
+ const unique=items=>[...new Set(items.filter(Boolean))].sort().map(x=>[x,ui(x)])
+ choices($('filterLift'),[['',ui('Todos')],...unique(doc.blocks.map(b=>b.lift))],filter.lift)
+ choices($('filterVariation'),[['',ui('Todas')],['__base__',ui('Sin variación')],...unique(doc.blocks.map(b=>b.variation))],filter.variation)
  const open=_sh.children.length?new Set([...(_sh.querySelectorAll?.('details[open]')||[])].map(d=>d.dataset.key)):null
  _sh.replaceChildren()
- $('sessionCompare').hidden=true
- if(!hist.length)_sh.append(node('li',doc.sessions.length?'No hay sesiones con esos filtros.':'Todavía no hay sesiones.'))
+ if(!keepComparison){$('sessionCompare').hidden=true;renderComparison=null}
+ if(!hist.length)_sh.append(node('li',doc.sessions.length?ui('No hay sesiones con esos filtros.'):ui('Todavía no hay sesiones.')))
  hist.forEach((s,i)=>_sh.append(historyItem(s,sessionMetrics(doc,s),open,i===0)))
  const legacy=doc.sets.filter(x=>x.analysisStatus==='legacy'&&!x.sessionId&&!x.blockId)
  if(legacy.length)_sh.append(legacyItem(legacy))
@@ -768,9 +777,10 @@ function reconAddDeleted(ids){
   if(hit)localStorage.setItem('barra.recon.deleted',JSON.stringify([...s]))
  }catch(_){}
 }
+let renderComparison=null
 async function compareHistory(adapter,s,hist){
  const others=hist.filter(t=>t.id!==s.id)
- if(!others.length)throw new Error('Necesitás dos sesiones para comparar.')
+ if(!others.length)throw new Error(ui('Necesitás dos sesiones para comparar.'))
  const label=t=>sessionLabel(t)+' · '+t.id.slice(-4)
  $('compareBase').textContent='Base · '+label(s)
  choices($('compareOther'),others.map(t=>[t.id,label(t)]))
@@ -778,16 +788,19 @@ async function compareHistory(adapter,s,hist){
  const other=others.find(t=>t.id===$('compareOther').value)
  const doc=await BARRA_SESSIONS.createStore(adapter).exportAll()
  const result=BARRA_SESSIONS.compareSessions(sessionMetrics(doc,s),sessionMetrics(doc,other))
+ renderComparison=()=>{
  const box=$('sessionCompare')
  box.replaceChildren()
- box.append(node('b','Cambio de '+label(s)+' a '+label(other)))
- if(result.algoMismatch)box.append(node('p','Se usaron versiones distintas del algoritmo.','hot'))
- if(!result.matched.length)box.append(node('p','No hay grupos con el mismo ejercicio, variación, vista y carga.'))
- const group=x=>x.key.split('|').filter(Boolean).join(' · ')+' kg'
- for(const x of result.matched)box.append(node('p',group(x)+' · Δ mejor media '+fmt(x.deltaBestMeanMs)+' m/s · Δ volumen '+fmt(x.deltaVolumeKg)+' kg'))
- for(const x of result.unmatched)box.append(node('p',group(x)+' · Solo en '+label(x.side==='a'?s:other)))
+ box.append(node('b',ui('Cambio de ')+label(s)+ui(' a ')+label(other)))
+ if(result.algoMismatch)box.append(node('p',ui('Se usaron versiones distintas del algoritmo.'),'hot'))
+ if(!result.matched.length)box.append(node('p',ui('No hay grupos con el mismo ejercicio, variación, vista y carga.')))
+ const group=x=>x.key.split('|').map(ui).filter(Boolean).join(' · ')+' kg'
+ for(const x of result.matched)box.append(node('p',group(x)+ui(' · Δ mejor media ')+fmt(x.deltaBestMeanMs)+ui(' m/s · Δ volumen ')+fmt(x.deltaVolumeKg)+' kg'))
+ for(const x of result.unmatched)box.append(node('p',group(x)+ui(' · Solo en ')+label(x.side==='a'?s:other)))
  box.hidden=false
- box.scrollIntoView({block:'nearest'})
+ }
+ renderComparison()
+ $('sessionCompare').scrollIntoView({block:'nearest'})
 }
 if(_sh)_sh.onclick=e=>{
  const b=e.target.closest?.('button[data-act]')
@@ -796,16 +809,16 @@ if(_sh)_sh.onclick=e=>{
  return sessionAction(async adapter=>{
   const hist=await BARRA_SESSIONS.listHistory(adapter)
   const s=hist.find(x=>x.id===id)
-  if(!s)throw new Error('La sesión ya no está disponible.')
+  if(!s)throw new Error(ui('La sesión ya no está disponible.'))
   if(act==='compare')return compareHistory(adapter,s,hist)
   if(act==='resume'){
-   if(s.status!=='active')throw new Error('La sesión terminó. Usá Reabrir para continuar.')
-   $('sessionStatus').textContent='Sesión reanudada.'
+   if(s.status!=='active')throw new Error(ui('La sesión terminó. Usá Reabrir para continuar.'))
+   showStatus($('sessionStatus'),'Sesión reanudada.')
   }else if(act==='reopen'){
    const current=hist.find(x=>x.status==='active'&&x.id!==id)
-   if(current&&$('sessionDialog')&&!confirm('¿Terminar '+sessionLabel(current)+' y reabrir '+sessionLabel(s)+'?'))return
+   if(current&&$('sessionDialog')&&!confirm(ui('¿Terminar ')+sessionLabel(current)+ui(' y reabrir ')+sessionLabel(s)+'?'))return
    checked(await BARRA_SESSIONS.reopenSession(adapter,id))
-   $('sessionStatus').textContent='Sesión reabierta.'
+   showStatus($('sessionStatus'),'Sesión reabierta.')
   }else if(act==='editSession'){
    const fields=await sessionFields(s)
    if(!fields)return
@@ -814,29 +827,29 @@ if(_sh)_sh.onclick=e=>{
    const doc=await BARRA_SESSIONS.createStore(adapter).exportAll(id)
    const sets=orderedSets(doc.blocks,doc.sets,s)
    const set=setId?sets.find(x=>x.id===setId):sets.at(-1)
-   if(!set)throw new Error('No se encontró la serie.')
+   if(!set)throw new Error(ui('No se encontró la serie.'))
    const patch=await setFields(set)
    if(!patch)return
    const result=checked(await BARRA_SESSIONS.editSet(adapter,set.id,patch))
    if(reconcileProfileSet(set.id,{kg:result.set.loadKg,rpe:result.set.rpe??null}))loadProfile()
   }else if(act==='delete'||act==='deleteSet'){
-   const item=act==='delete'?'la sesión '+sessionLabel(s)+' con todas sus series':'esta serie con todas sus repeticiones'
-   if(!confirm('¿Borrar '+item+'? También se quitarán los datos vinculados del perfil.'))return
+   const item=act==='delete'?ui('la sesión ')+sessionLabel(s)+ui(' con todas sus series'):ui('esta serie con todas sus repeticiones')
+   if(!confirm(ui('¿Borrar ')+item+ui('? También se quitarán los datos vinculados del perfil.')))return
    const res=checked(act==='delete'?await BARRA_SESSIONS.deleteSession(adapter,id):await BARRA_SESSIONS.deleteSet(adapter,setId,id))
    const ids=res.setIds||[setId]
    reconAddDeleted(ids)
    if(reconcileProfileDelete(ids))loadProfile()
-   $('sessionStatus').textContent=act==='delete'?'Sesión borrada.':'Serie borrada.'
+   showStatus($('sessionStatus'),act==='delete'?'Sesión borrada.':'Serie borrada.')
   }else if(act==='assign'){
    checked(await BARRA_SESSIONS.assignLegacy(adapter,setId,id,{variation:b.previousElementSibling?.value||null}))
-   $('sessionStatus').textContent='Resumen asignado a '+sessionLabel(s)+'.'
+   showStatus($('sessionStatus'),'Resumen asignado a ',sessionLabel(s)+'.')
   }else if(act==='toggleRep'){
    checked(await BARRA_SESSIONS.setRepIncluded(adapter,id,setId,b.dataset.repId,b.dataset.include==='true'))
    loadProfile()
   }else if(act==='restoreExcluded'){
    const res=checked(await BARRA_SESSIONS.restoreExcluded(adapter,id))
    loadProfile()
-   $('sessionStatus').textContent='Repeticiones recuperadas · '+res.restored
+   showStatus($('sessionStatus'),'Repeticiones recuperadas · ',res.restored)
   }
   await refreshSessionUI(adapter)
  })
@@ -860,26 +873,26 @@ function extra(m,i){
 function showMetrics(m){
  $('stats').replaceChildren();$('bars').replaceChildren()
  $('saveSet').disabled=!!(usingHevy()||example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
- $('saved').textContent=usingHevy()?'Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.':example?'El ejemplo no se guarda en el perfil.':warning?'Serie parcial.':!m.kg?'Ingresá la carga total para ver potencia y guardar la serie.':reviewSource===all&&lastSnap?(lastSnap.pending?'Serie pendiente. Usá Reintentar.':'Serie guardada en '+lastSnap.lift):''
- if(!m.n){$('summary').textContent='Sin repeticiones';return}
- let list=[['Mejor media',fmt(m.best)+' m/s'],['Media de la serie',fmt(m.mean)+' m/s'],['Pico máximo',fmt(m.peak)+' m/s'],['Pérdida final',m.n>1?fmt(m.loss.at(-1))+' %':'—']]
- if(m.kg)list.push(['Volumen',+m.volume.toFixed(2)+' kg'],['Potencia media¹',Math.round(m.kg*9.81*m.mean)+' W'])
- if(m.intensity)list.push(['Carga / 1RM',fmt(m.intensity)+' %'])
+ $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.'):example?ui('El ejemplo no se guarda en el perfil.'):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga total para ver potencia y guardar la serie.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
+ if(!m.n){$('summary').textContent=ui('Sin repeticiones');return}
+ let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui('Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
+ if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media¹'),Math.round(m.kg*9.81*m.mean)+' W'])
+ if(m.intensity)list.push([ui('Carga / 1RM'),fmt(m.intensity)+' %'])
  $('stats').innerHTML=list.map(([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>').join('')
  let max=Math.max(m.best,m.goal||0)*1.05
  reps.forEach((r,i)=>{
  let el=document.createElement('div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
- el.innerHTML='<b>'+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',',')+' %</span>'
+ el.innerHTML='<b>'+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',globalThis.BARRA_I18N?.decimal??',')+' %</span>'
  $('bars').append(el)
  })
- $('summary').textContent=(m.goal?m.hit+' de '+m.n+' alcanzaron '+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?'Límite del '+m.limit+' % alcanzado en la repetición '+m.first+'.':'No alcanzaste el límite del '+m.limit+' %.'):'')
+ $('summary').textContent=(m.goal?m.hit+ui(' de ')+m.n+ui(' alcanzaron ')+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.':ui('No alcanzaste el límite del ')+m.limit+' %.'):'')
 }
 function exportData(){
  // También se excluyen potencia, volumen e intensidad, que revelarían la carga.
  const config=configValues()
  if(usingHevy())config.kg=null
  let m=metrics(reps,config)
- return ['Ejercicio;Angulo;Carga_kg;Diametro_cm;Rep;Media_m_s;Perdida_pct;Delta_objetivo_m_s;Potencia_gravedad_W;Pico_m_s;Recorrido_cm;Duracion_s;Inicio_s;Objetivo_m_s;Limite_pct;Primera_rep_limite;Media_serie_m_s;Volumen_kg;1RM_real_kg;Intensidad_pct;RPE;Estado',...reps.map((r,i)=>[lift,viewName(),m.kg,Number($('diam').value),i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t),m.goal,m.limit,m.first,fmt(m.mean),m.volume||null,m.rm,m.intensity?fmt(m.intensity):null,m.rpe,example?'Simulado':warning?'Parcial':'Completo'].map(x=>x==null||x==='—'?'':String(x).replace('.',',')).join(';'))]
+ return [ui('Ejercicio;Angulo;Carga_kg;Diametro_cm;Rep;Media_m_s;Perdida_pct;Delta_objetivo_m_s;Potencia_gravedad_W;Pico_m_s;Recorrido_cm;Duracion_s;Inicio_s;Objetivo_m_s;Limite_pct;Primera_rep_limite;Media_serie_m_s;Volumen_kg;1RM_real_kg;Intensidad_pct;RPE;Estado'),...reps.map((r,i)=>[ui(lift),ui(viewName()),m.kg,Number($('diam').value),i+1,fmt(r.mean),...extra(m,i),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t),m.goal,m.limit,m.first,fmt(m.mean),m.volume||null,m.rm,m.intensity?fmt(m.intensity):null,m.rpe,example?ui('Simulado'):warning?ui('Parcial'):ui('Completo')].map(x=>x==null||x==='—'?'':String(x).replace('.',globalThis.BARRA_I18N?.decimal??',')).join(';'))]
 }
 loadProfile()
 /* Inicialización de sesiones: NO depende del orden de los <script> de
@@ -891,7 +904,7 @@ loadProfile()
 async function bootSessions(){
  let tries=0
  while(!(self.BARRA_SESSIONS&&self.BARRA_IDB)){
-  if(tries++>100||typeof setTimeout!=='function')throw new Error('No se cargó el historial de sesiones.')
+  if(tries++>100||typeof setTimeout!=='function')throw new Error(ui('No se cargó el historial de sesiones.'))
   await new Promise(r=>setTimeout(r,50))
  }
  const adapter=await BARRA_IDB.open()
@@ -939,3 +952,16 @@ if(_ns){
   _ns.disabled=_hs.disabled=false
  })
 }
+
+globalThis.BARRA_I18N?.onChange(()=>{
+ for(const [element,{label,detail}] of messages)element.textContent=ui(label)+detail
+ profile()
+ for(const button of $('targets').children)button.textContent=fmt(+button.value)+' m/s'
+ if(!_ns)return
+ displayActive(activeSession,activeSets)
+ renderPendingReviews()
+ if(historyVisible){
+  renderComparison?.()
+  BARRA_IDB.open().then(adapter=>renderHistory(adapter,true)).catch(sessionError)
+ }
+})

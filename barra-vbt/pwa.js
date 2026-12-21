@@ -7,6 +7,8 @@
      está inerte; la primera adquisición (visita inicial) nunca recarga. */
 (function () {
   'use strict';
+  const translate = globalThis.BARRA_I18N?.t ?? (value => value);
+
 
   const P = self.BARRA_PWA;
   const $ = id => document.getElementById(id);
@@ -27,8 +29,14 @@
     ? BARRA_UNSAVED_WORK()
     : (self.BARRA_BUSY && BARRA_BUSY()));
 
-  function setStatus(text, cls) {
-    if (statusEl) { statusEl.textContent = text; statusEl.className = 'pwa-status ' + (cls || ''); }
+  let statusLabel = '', statusDetail = ''
+  globalThis.BARRA_I18N?.onChange(() => {
+    if (statusEl && statusLabel) statusEl.textContent = translate(statusLabel) + statusDetail
+  })
+  function setStatus(text, cls, detail = '') {
+    statusLabel = text
+    statusDetail = detail
+    if (statusEl) { statusEl.textContent = translate(text) + detail; statusEl.className = 'pwa-status ' + (cls || ''); }
   }
   const showUpdate = () => { if (updateBtn) updateBtn.hidden = false; };
 
@@ -138,7 +146,7 @@
     if (failed.length) {
       /* Reversión incompleta: se RETIENE el journal para reintentar al
          próximo arranque; no se limpia a ciegas. */
-      setStatus('Recuperación de respaldo incompleta en: ' + failed.join(', '), 'bad');
+      setStatus('Recuperación de respaldo incompleta en: ', 'bad', failed.join(', '));
       return;
     }
     clearJournal();
@@ -194,7 +202,7 @@
       } catch (e) {
         /* Un fallo de IDB NO degrada a respaldo sólo-perfiles: se propaga y se
            muestra en el estado para no exportar un backup incompleto sin avisar. */
-        setStatus('Error al exportar sesiones: ' + (e && e.message || e), 'bad');
+        setStatus('Error al exportar sesiones: ', 'bad', (e && e.message || e));
         return;
       }
     }
@@ -217,7 +225,7 @@
        Un fallo de open/tx de IDB no deja un import de perfil commiteado. */
     let pchk = VBT.checkBackup ? VBT.checkBackup(text) : null;
     if (pchk && !pchk.ok && !pchk.conflict) {
-      setStatus('Respaldo inválido: ' + pchk.error, 'bad');
+      setStatus('Respaldo inválido: ', 'bad', pchk.error);
       restoreInput.value = ''; return;
     }
     let schk = null;
@@ -235,12 +243,12 @@
         if (legacy) text = JSON.stringify(await BARRA_SESSIONS.upgradeLegacyBackup(adapter, doc));
         schk = await VBT.checkSessions(text, adapter);
         if (!schk.ok && !schk.conflict) {
-          setStatus('Respaldo inválido: ' + schk.error, 'bad');
+          setStatus('Respaldo inválido: ', 'bad', schk.error);
           restoreInput.value = ''; return;
         }
       } catch (e) {
         /* Fallo de open: no se escribió nada todavía, se aborta limpio. */
-        setStatus('Error al abrir el store de sesiones: ' + (e && e.message || e), 'bad');
+        setStatus('Error al abrir el store de sesiones: ', 'bad', (e && e.message || e));
         restoreInput.value = ''; return;
       }
     }
@@ -248,7 +256,7 @@
     const keys = []
       .concat(pchk && pchk.conflict ? pchk.keys : [])
       .concat(schk && schk.conflict ? schk.keys : []);
-    if (keys.length && !confirm('Ya existen registros con esas claves. ¿Reemplazar?')) {
+    if (keys.length && !confirm(translate('Ya existen registros con esas claves. ¿Reemplazar?'))) {
       restoreInput.value = ''; return; /* cancelar: nada escrito */
     }
     const force = keys.length > 0;
@@ -279,7 +287,7 @@
     if (!res.ok) {
       /* importBackup revirtió internamente: nada mutó, se libera el journal. */
       clearJournal();
-      setStatus('Respaldo inválido: ' + (res.error || ''), 'bad');
+      setStatus('Respaldo inválido: ', 'bad', (res.error || ''));
       restoreInput.value = ''; return;
     }
     /* Sin sesiones (o sin store) la restauración es sólo de perfiles y ya
@@ -305,10 +313,10 @@
         if (failed.length) {
           /* Recuperación incompleta: se RETIENE el journal para que el
              próximo arranque reintente la reversión. */
-          setStatus('Restauración abortada: fallaron las sesiones y la recuperación de perfiles quedó incompleta en ' + failed.join(', ') + ': ' + (sres.error || ''), 'bad');
+          setStatus('Restauración abortada: fallaron las sesiones y la recuperación de perfiles quedó incompleta en ', 'bad', failed.join(', ') + ': ' + (sres.error || ''));
         } else {
           clearJournal();
-          setStatus('Restauración abortada: fallaron las sesiones, perfiles intactos: ' + (sres.error || ''), 'bad');
+          setStatus('Restauración abortada: fallaron las sesiones, perfiles intactos: ', 'bad', (sres.error || ''));
         }
         restoreInput.value = ''; return;
       }

@@ -10,6 +10,8 @@
    - nada de videos/audio/rutas por defecto. */
 (function (g) {
   'use strict';
+  const translate = globalThis.BARRA_I18N?.t ?? (value => value);
+
 
   const SCHEMA_VERSION = 2;
 
@@ -252,7 +254,7 @@
       if (linked) {
         const current = ls.getItem(k), updated = JSON.stringify(profile);
         if (current === original) ls.setItem(k, updated);
-        else if (current !== updated) throw new Error('El perfil cambió durante la migración');
+        else if (current !== updated) throw new Error(translate('El perfil cambió durante la migración'));
       }
       ls.setItem(mark, '2');
       migrated++;
@@ -361,13 +363,13 @@
   async function assignLegacy(adapter, setId, sessionId, { variation } = {}) {
     return withDataTx(adapter, async (api, inTx) => {
       const session = await api.get('sessions', sessionId);
-      if (session?.status !== 'active') return { ok: false, error: 'Se necesita una sesión activa' };
+      if (session?.status !== 'active') return { ok: false, error: translate('Se necesita una sesión activa') };
       const row = await api.get('sets', setId);
       if (!row || row.analysisStatus !== 'legacy' || row.blockId || row.sessionId) {
-        return { ok: false, error: 'El registro histórico no está disponible para asignar' };
+        return { ok: false, error: translate('El registro histórico no está disponible para asignar') };
       }
       const source = row.legacyKey?.startsWith('barra.2.') ? legacySource(row.legacyKey) : {};
-      if (!row.lift && !source.lift) return { ok: false, error: 'Falta el ejercicio original' };
+      if (!row.lift && !source.lift) return { ok: false, error: translate('Falta el ejercicio original') };
       const ops = [sessionOp(session)];
       const set = { ...row, sessionId, lift: row.lift || source.lift, view: row.view || source.view || null, variation: optionalText(variation) };
       Object.assign(set, await placeSet(api, sessionId, set, ops));
@@ -388,25 +390,25 @@
     const id = replaceSetId || reviewId;
     return withDataTx(store, async (api, inTx) => {
       const sess = await api.get('sessions', sessionId);
-      if (!sess) return { ok: false, error: 'sesión inexistente: ' + sessionId, recoverable: true };
+      if (!sess) return { ok: false, error: translate('sesión inexistente: ') + sessionId, recoverable: true };
       const existing = await api.get('sets', id);
       if (existing && existing.sessionId !== sessionId) {
-        return { ok: false, error: 'ID de set de otra sesión: ' + id, recoverable: false };
+        return { ok: false, error: translate('ID de set de otra sesión: ') + id, recoverable: false };
       }
       if (existing && (!replaceSetId || existing.lastReviewId === reviewId)) return { ok: true, set: existing };
       if (sess.status !== 'active' && sess.status !== 'reopened') {
-        return { ok: false, error: 'sesión no editable (estado: ' + sess.status + ')', recoverable: false };
+        return { ok: false, error: translate('sesión no editable (estado: ') + sess.status + ')', recoverable: false };
       }
       if (!reviewId || (set.analysisStatus && set.analysisStatus !== 'complete') || !includedReps(reps).length) {
-        return { ok: false, error: 'Falta una revisión completa con repeticiones incluidas' };
+        return { ok: false, error: translate('Falta una revisión completa con repeticiones incluidas') };
       }
-      if (!existing && await api.get('tomb', 'set-' + id)) return { ok: false, error: 'La serie fue borrada' };
+      if (!existing && await api.get('tomb', 'set-' + id)) return { ok: false, error: translate('La serie fue borrada') };
       const ops = [sessionOp(sess)];
       const s = { ...fields, id, sessionId, lastReviewId: reviewId, notes: optionalText(set.notes) };
       if (replaceSetId) {
         if (!existing || existing.analysisStatus === 'legacy' || existing.lift !== set.lift ||
             (existing.variation || null) !== (set.variation || null) || existing.view !== set.view) {
-          return { ok: false, error: 'El reemplazo requiere la misma serie, ejercicio, variación y vista' };
+          return { ok: false, error: translate('El reemplazo requiere la misma serie, ejercicio, variación y vista') };
         }
         s.blockId = existing.blockId;
         s.position = existing.position;
@@ -418,14 +420,14 @@
       }
       if (s.blockId != null && (replaceSetId || !resolveBlock)) {
         const blk = await api.get('blocks', s.blockId);
-        if (!blk) return { ok: false, error: 'bloque inexistente: ' + s.blockId, recoverable: true };
+        if (!blk) return { ok: false, error: translate('bloque inexistente: ') + s.blockId, recoverable: true };
         if (blk.sessionId !== sessionId) {
-          return { ok: false, error: 'bloque de otra sesión: ' + s.blockId, recoverable: false };
+          return { ok: false, error: translate('bloque de otra sesión: ') + s.blockId, recoverable: false };
         }
       }
       const rs = reps.map((r, i) => ({ ...r, id: id + '-rep-' + (r.seq ?? i + 1), setId: id }));
       const keep = new Set(rs.map(r => r.id));
-      if (keep.size !== rs.length) return { ok: false, error: 'Secuencia de repeticiones duplicada' };
+      if (keep.size !== rs.length) return { ok: false, error: translate('Secuencia de repeticiones duplicada') };
       const sum = summarizeSet(s, rs);
       Object.assign(s, { bestMeanMs: sum.bestMeanMs, n: sum.includedReps, lossPct: sum.finalLossPct });
       ops.push({ store: 'sets', obj: s });
@@ -479,7 +481,7 @@
       }
       const createdAt = now();
       const start = new Date(opts.startedAt || createdAt);
-      if (!Number.isFinite(start.getTime())) throw new Error('Fecha de inicio inválida');
+      if (!Number.isFinite(start.getTime())) throw new Error(translate('Fecha de inicio inválida'));
       const session = {
         id: newId('ses'), lift: opts.lift || null, status: 'active', finishedAt: null,
         startedAt: start.toISOString(), localDate: localDate(start),
@@ -498,7 +500,7 @@
   async function finishSession(adapter, sessionId) {
     return withDataTx(adapter, async (api, inTx) => {
       const session = await api.get('sessions', sessionId);
-      if (!session) return { ok: false, error: 'sesión no encontrada' };
+      if (!session) return { ok: false, error: translate('sesión no encontrada') };
       if (session.status === 'finished') return { ok: true, session };
       const op = closeOp(session);
       await commitOps(adapter, api, [op], inTx);
@@ -509,7 +511,7 @@
   async function editSession(adapter, sessionId, patch) {
     return withDataTx(adapter, async (api, inTx) => {
       const session = await api.get('sessions', sessionId);
-      if (!session) return { ok: false, error: 'sesión no encontrada' };
+      if (!session) return { ok: false, error: translate('sesión no encontrada') };
       const op = sessionOp(session);
       for (const field of ['title', 'notes']) if (field in patch) op.obj[field] = optionalText(patch[field]);
       await commitOps(adapter, api, [op], inTx);
@@ -529,7 +531,7 @@
   async function reopenSession(adapter, sessionId) {
     return withDataTx(adapter, async (api, inTx) => {
       const session = await api.get('sessions', sessionId);
-      if (!session) return { ok: false, error: 'sesión no encontrada: ' + sessionId };
+      if (!session) return { ok: false, error: translate('sesión no encontrada: ') + sessionId };
       const actives = (await api.all('sessions')).filter(s => s.status === 'active' && s.id !== sessionId);
       const reopened = sessionOp(session, { status: 'active', finishedAt: null });
       /* Cierre de las otras + reapertura en UNA sola tx: atómico y serializado. */
@@ -550,20 +552,20 @@
   async function editSet(adapter, setId, patch) {
     return withDataTx(adapter, async (api, inTx) => {
       const set = await api.get('sets', setId);
-      if (!set) return { ok: false, error: 'set no encontrado' };
+      if (!set) return { ok: false, error: translate('set no encontrado') };
       if (set.blockId != null) {
         const blk = await api.get('blocks', set.blockId);
-        if (!blk) return { ok: false, error: 'bloque inexistente: ' + set.blockId, recoverable: true };
+        if (!blk) return { ok: false, error: translate('bloque inexistente: ') + set.blockId, recoverable: true };
       }
       const next = { ...set };
       if ('loadKg' in patch) {
-        if (!Number.isFinite(patch.loadKg) || patch.loadKg < 1 || patch.loadKg > 1500) return { ok: false, error: 'Carga inválida' };
+        if (!Number.isFinite(patch.loadKg) || patch.loadKg < 1 || patch.loadKg > 1500) return { ok: false, error: translate('Carga inválida') };
         next.loadKg = patch.loadKg;
       }
       if ('rpe' in patch) {
         const rpe = patch.rpe;
         if (rpe !== null && (!Number.isFinite(rpe) || rpe < 1 || rpe > 10 || !Number.isInteger(rpe * 2))) {
-          return { ok: false, error: 'RPE inválido' };
+          return { ok: false, error: translate('RPE inválido') };
         }
         next.rpe = rpe;
       }
@@ -617,12 +619,12 @@
       const result = await withDataTx(adapter, async (api, inTx) => {
         const sets = await api.all('sets');
         const mine = sets.filter(s => s.sessionId === sessionId && s.analysisStatus !== 'legacy' && (!setId || s.id === setId));
-        if (setId && !mine.length) return { ok: false, error: 'set no encontrado en la sesión' };
+        if (setId && !mine.length) return { ok: false, error: translate('set no encontrado en la sesión') };
         const ops = [], touched = [];
         let n = 0;
         for (const s of mine) {
           const reps = (await api.where('reps', 'setId', s.id)).map(r => ({ ...r }));
-          if (repId && !reps.some(r => r.id === repId)) return { ok: false, error: 'rep no encontrada en el set' };
+          if (repId && !reps.some(r => r.id === repId)) return { ok: false, error: translate('rep no encontrada en el set') };
           for (const r of reps) if ((!repId || r.id === repId) && (r.included !== false) !== included) {
             r.included = included; ops.push({ store: 'reps', obj: r }); n++;
           }
@@ -652,7 +654,7 @@
   async function deleteSet(adapter, setId, sessionId) {
     return withDataTx(adapter, async (api, inTx) => {
       const set = await api.get('sets', setId);
-      if (!set || (sessionId && set.sessionId !== sessionId)) return { ok: false, error: 'Serie no encontrada en la sesión' };
+      if (!set || (sessionId && set.sessionId !== sessionId)) return { ok: false, error: translate('Serie no encontrada en la sesión') };
       const reps = await api.where('reps', 'setId', setId);
       const ops = reps.map(r => ({ del: 'reps', id: r.id }));
       ops.push({ del: 'sets', id: setId });
@@ -677,7 +679,7 @@
      No se borra el padre antes de consultar. */
   async function deleteSession(adapter, sessionId) {
     return withDataTx(adapter, async (api, inTx) => {
-      if (!(await api.get('sessions', sessionId))) return { ok: false, error: 'Sesión no encontrada' };
+      if (!(await api.get('sessions', sessionId))) return { ok: false, error: translate('Sesión no encontrada') };
       const blocks = (await api.all('blocks')).filter(b => b.sessionId === sessionId);
       const blockIds = new Set(blocks.map(b => b.id));
       const sets = [];

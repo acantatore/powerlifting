@@ -9,7 +9,7 @@ const {chromium} = require('playwright');
 async function run() {
   const server = createServer((req, res) => {
     const name = req.url.split('?')[0].slice(1) || 'index.html';
-    if (!/^[a-z0-9.-]+\.(js|css|html)$/.test(name)) return res.writeHead(404).end();
+    if (!/^(?:embed\/)?[a-z0-9.-]+\.(js|css|html)$/.test(name)) return res.writeHead(404).end();
     const mime = {js:'text/javascript', css:'text/css', html:'text/html'}[name.split('.').at(-1)];
     res.setHeader('Content-Type', mime + '; charset=utf-8');
     res.end(readFileSync(join(__dirname, name)));
@@ -198,6 +198,27 @@ async function run() {
     assert.equal(remaining.profile.some(e=>e.revId===historical.id),false);
     assert.equal(remaining.profile.some(e=>e.kg===175),true); // Solo perfil
     assert.equal(remaining.sets.some(s=>s.sessionId===historical.sessionId),false);
+    // Translate the iframe independently, then configure a lift by protocol ID.
+    await page.addInitScript(() => {
+      window.BARRA_EMBED_CONFIG = {allowedOrigins:[location.origin]};
+    });
+    await page.goto(new URL('/embed/index.html',page.url()).href);
+    await page.waitForFunction(() => typeof window.BARRA_EMBED_REAPPLY === 'function');
+    await page.selectOption('#language','en');
+    await page.evaluate(() => window.postMessage({
+      type:'init', version:1, instanceId:'lang', requestId:'init',
+      settings:{lift:'deadlift',loadKg:180}
+    }, location.origin));
+    await page.waitForFunction(() => $('e-lift').value === 'deadlift');
+    assert.equal(await page.innerText('#tabs .sel'),'Deadlift');
+    assert.equal(await page.inputValue('#kg'),'180');
+    await page.selectOption('#language','es');
+    assert.equal(await page.innerText('#tabs .sel'),'Peso muerto');
+    assert.equal(await page.inputValue('#e-lift'),'deadlift');
+    assert.equal(await page.inputValue('#kg'),'180');
+    await page.reload();
+    await page.waitForFunction(() => typeof window.BARRA_EMBED_REAPPLY === 'function');
+    assert.equal(await page.inputValue('#language'),'es');
     assert.deepEqual(errors,[]);
     console.log('ok - sesiones, perfil, historial y edición en Chromium con IndexedDB');
   } finally {

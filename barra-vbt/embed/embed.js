@@ -5,6 +5,8 @@
    destino explícito e invalidación, y resize automático ligado al handshake. */
 (function () {
   'use strict';
+  const translate = globalThis.BARRA_I18N?.t ?? (value => value);
+
   const cfg = self.BARRA_EMBED_CONFIG || {};
   /* Origen opaco ('null'/'') nunca es un origen permitido real: se filtra. */
   const allowed = (Array.isArray(cfg.allowedOrigins) ? cfg.allowedOrigins : []).filter(o => o && o !== 'null');
@@ -36,7 +38,22 @@
     }
     return reply;
   }
-  function setStatus(t) { if (statusEl) statusEl.textContent = t; }
+  let status = '', detail = '';
+  function setStatus(label, suffix = '') {
+    status = label;
+    detail = suffix;
+    if (statusEl) statusEl.textContent = translate(label) + suffix;
+  }
+  function renderPreview(snap) {
+    if (!resultEl) return;
+    resultEl.hidden = false;
+    resultEl.textContent = translate('Destino: ') + (parentOrigin || '?') + '\n\n' + JSON.stringify(snap, null, 2);
+  }
+  globalThis.BARRA_I18N?.onChange(() => {
+    if (status) setStatus(status, detail);
+    if (shareBtn) shareBtn.textContent = translate(pendingShare ? 'Confirmar envío' : 'Compartir resultado');
+    if (pendingShare) renderPreview(pendingShare);
+  });
   function hostMsg(type, extra) {
     return Object.assign({ type, version: self.BARRA_EMBED.PROTOCOL, instanceId: frame.getInstanceId(), requestId: nextReq() }, extra || {});
   }
@@ -52,7 +69,7 @@
     const rejected = [];
     if (!s) return { ok: true, rejected };
     if (s.lift && LIFT_TO_TAB[s.lift]) {
-      const btn = Array.from($('tabs').children).find(b => b.textContent.trim() === LIFT_TO_TAB[s.lift]);
+      const btn = Array.from($('tabs').children).find(b => (b.dataset?.lift || b.textContent.trim()) === LIFT_TO_TAB[s.lift]);
       if (btn) btn.click();
     }
     if (s.view) { if (s.view === 'rear_three_quarter') $('rear').click(); else $('side').click(); }
@@ -106,7 +123,7 @@
   /* Invalida el preview pendiente: cualquier trabajo nuevo/revisión/reset. */
   function invalidateShare() {
     pendingShare = null;
-    if (shareBtn) { shareBtn.textContent = 'Compartir resultado'; shareBtn.disabled = true; }
+    if (shareBtn) { shareBtn.textContent = translate('Compartir resultado'); shareBtn.disabled = true; }
     if (cancelBtn) cancelBtn.hidden = true;
     if (resultEl) resultEl.hidden = true;
   }
@@ -173,7 +190,7 @@
       parentWindow = ev.source; parentOrigin = ev.origin; handshake = true; firstHandshake = false;
       if (wasFirst) applySettings(frame.getSettings()); /* sólo en el primer handshake */
       syncSelectors();
-      setStatus('listo: handshake ' + ev.origin);
+      setStatus('listo: handshake ', ev.origin);
       reportResize();
     }
     if (reply.type === 'configured' && reply.settings) {
@@ -198,7 +215,7 @@
   function handleReset(reply) {
     resetPending = true;
     const hasWork = !$('work').hidden || !$('out').hidden;
-    const proceed = !hasWork || window.confirm('El análisis en curso se descarta. ¿Continuar?');
+    const proceed = !hasWork || window.confirm(translate('El análisis en curso se descarta. ¿Continuar?'));
     if (!proceed) {
       resetPending = false; /* estado intacto: sigue compartible */
       send({ type: 'error', version: self.BARRA_EMBED.PROTOCOL, instanceId: reply.instanceId, requestId: reply.requestId, code: 'RESET_CANCELED', recoverable: true });
@@ -237,15 +254,15 @@
       const snap = window.BARRA_SNAPSHOT ? window.BARRA_SNAPSHOT() : null;
       if (!snap) { setStatus('error: sin resultado'); return; }
       pendingShare = snap;
-      if (resultEl) { resultEl.hidden = false; resultEl.textContent = 'Destino: ' + (parentOrigin || '?') + '\n\n' + JSON.stringify(snap, null, 2); }
-      shareBtn.textContent = 'Confirmar envío';
+      renderPreview(snap);
+      shareBtn.textContent = translate('Confirmar envío');
       if (cancelBtn) cancelBtn.hidden = false;
       setStatus('revisá el preview y confirmá');
       return;
     }
     const res = frame.emitResult(pendingShare, nextReq());
     pendingShare = null;
-    shareBtn.textContent = 'Compartir resultado';
+    shareBtn.textContent = translate('Compartir resultado');
     if (cancelBtn) cancelBtn.hidden = true;
     if (res.type === 'result') {
       if (resultEl) { resultEl.hidden = false; resultEl.textContent = JSON.stringify(res, null, 2); }
@@ -260,7 +277,7 @@
   if (cancelBtn) cancelBtn.addEventListener('click', () => {
     pendingShare = null;
     if (resultEl) resultEl.hidden = true;
-    if (shareBtn) { shareBtn.textContent = 'Compartir resultado'; shareBtn.disabled = !(window.BARRA_HAS_REPS && window.BARRA_HAS_REPS()); }
+    if (shareBtn) { shareBtn.textContent = translate('Compartir resultado'); shareBtn.disabled = !(window.BARRA_HAS_REPS && window.BARRA_HAS_REPS()); }
     if (cancelBtn) cancelBtn.hidden = true;
     setStatus('preview cancelado');
   });
