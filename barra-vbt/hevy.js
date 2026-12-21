@@ -11,9 +11,20 @@
           { index: 1, weight_kg: 100, reps: 2 },
           { index: 2, weight_lb: 225, reps: 3 }
         ]
+      }, {
+        title: 'Sentadilla con barra', sets: [
+          { index: 0, weight_kg: 150, reps: 2 },
+          { index: 1, weight_kg: 150, reps: 3 }
+        ]
+      }, {
+        title: 'Peso muerto sumo', sets: [
+          { index: 0, weight_kg: 180, reps: 2 },
+          { index: 1, weight_kg: 190, reps: 1 }
+        ]
       }]
     }]
   }
+  const demos = new Map([['bench','Banca'], ['squat','Sentadilla'], ['deadlift','Peso muerto']])
 
   const kgPerLb = 0.45359237
   const number = () => new Intl.NumberFormat(i18n?.locale ?? 'es-AR', { maximumFractionDigits: 3 })
@@ -21,15 +32,36 @@
   const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null
   const list = value => Array.isArray(value) ? value : []
 
-  // Banca con barra, agarre cerrado, declinada, inclinada y pies arriba.
-  // Los identificadores también funcionan si cambia el idioma del catálogo.
-  const benchTemplates = new Set(['79D0BB3A','35B51B87','DA0F0470','50DFDFAB','867AC3B6'])
-  function isBench(exercise) {
-    const title = exercise.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    if (/\b(dumbbells?|mancuernas?|machine|maquina|cable|squat|deadlift|sentadilla|peso muerto|dips?|fondos?|rows?|remos?)\b/.test(title)) return false
-    return benchTemplates.has(exercise.exercise_template_id) ||
-      /\b(bench[ -]?press|press (?:de |en )?(?:banc[ao]|plano|inclinado|declinado)|spoto press|supino)\b/.test(title) ||
-      /^(?:bench|banca)\b/.test(title)
+  // Las plantillas del catálogo son estables aunque cambie el idioma de Hevy.
+  const templates = new Map()
+  for (const [lift, ids] of [
+    ['Banca', ['79D0BB3A','35B51B87','DA0F0470','50DFDFAB','867AC3B6']],
+    ['Sentadilla', ['D04AC939','CE1054CE','5046D0A9','1283BBA6','38FC1AB9','6622E5A0','2CFED196']],
+    ['Peso muerto', ['C6272009','D20D7BBE','B923B230']]
+  ]) for (const id of ids) templates.set(id, lift)
+
+  // El detector de peso muerto necesita un despegue desde el piso. No usar
+  // variantes rumanas, tirones altos, máquinas ni ejercicios unilaterales.
+  const incompatible = new Set([
+    '9694DA61','3F5F8D40','DDCC3821','AC5A4C58','0F24286A','70D4EBBF','3D0C7C75',
+    '05293BCA','5E10D0E6','B5D3A742','30E293E3','2B4B7310','93472AC1','72CFFAD5',
+    '0B9B92BA','937292AB','20870ED5','FA5D0DE1','99507114','5F4E6DD3'
+  ])
+  function liftFor(exercise) {
+    const id = exercise.exercise_template_id
+    if (incompatible.has(id)) return null
+    const title = exercise.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    if (/\b(dumbbells?|db|mancuernas?|machine|maquina|smith|multipower|cable|kettlebells?|kb|pesas? rusas?|bands?|bandas?|dips?|fondos?|rows?|remos?)\b/.test(title)) return null
+    if (/\b(goblet|hack|belt|cinturon|bulgar\w*|split|pistol|jump|salto|pendul\w*|sissy|bodyweight|sin peso|peso corporal|unilateral|single leg|una pierna|to press|thruster)\b/.test(title)) return null
+    if (/\b(rdl|sldl|romanian|ruman[oa]|stiff|piernas (?:rigidas|rectas)|high pull|tiron alto)\b/.test(title)) return null
+    if (templates.has(id)) return templates.get(id)
+    // Nombres personalizados en castellano o inglés. No adivinar en combinados.
+    const squat = /\b(squat|sentadilla|sentadillas)\b/.test(title) || /^sq\b/.test(title)
+    const deadlift = /\b(dead ?lift|peso muerto)\b/.test(title) || /^(dl|pm)\b/.test(title)
+    const bench = /\b(bench ?press|press (?:de |en )?(?:banc[ao]|plano|inclinado|declinado)|spoto press|supino)\b/.test(title) || /^(bench|banca)\b/.test(title)
+    if (Number(squat) + Number(deadlift) + Number(bench) !== 1) return null
+    return squat ? 'Sentadilla' : deadlift ? 'Peso muerto' : 'Banca'
   }
 
   function readSet(set, i) {
@@ -52,9 +84,11 @@
     const when = () => Number.isFinite(time) ? date().format(time) : t('Fecha no disponible')
     const exercises = []
     list(workout.exercises).forEach((ex, i) => {
-      if (typeof ex?.title !== 'string' || !isBench(ex)) return
+      if (typeof ex?.title !== 'string') return
+      const lift = liftFor(ex)
+      if (!lift) return
       const sets = list(ex.sets).map((set, index) => readSet(set ?? {}, index))
-      exercises.push({ title: ex.title, index: i, sets })
+      exercises.push({ title: ex.title, index: i, lift, sets })
     })
     return { get when() { return when() }, exercises }
   }
@@ -77,13 +111,13 @@
     return data
   }
 
-  function mount({ onSelect, onClear, onDemo }) {
+  function mount({ onSelect, onClear, onDemo, activeLift }) {
     const root = document.getElementById('hevy')
     const el = name => document.getElementById('hevy-' + name)
     root.innerHTML = `
       <details class="box" id="hevy-panel">
-        <summary>Banca con Hevy <span id="hevy-badge">Opcional</span></summary>
-        <p id="hevy-intro">Compará una serie registrada con tu video de perfil. Al conectar, BARRA usa tu sesión vigente o te pide permiso para leer entrenamientos. El servidor descarta el usuario y la foto que recibe de Hevy.</p>
+        <summary>Series de Hevy <span id="hevy-badge">Opcional</span></summary>
+        <p id="hevy-intro">Compará una serie de sentadilla, banca o peso muerto con tu video. Al conectar, BARRA usa tu sesión vigente o te pide permiso para leer entrenamientos. El servidor descarta el usuario y la foto que recibe de Hevy.</p>
         <a id="hevy-notice" href="./privacy.html" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>
         <details id="hevy-privacy">
           <summary>Datos y desconexión</summary>
@@ -177,7 +211,7 @@
       el('confirmed').textContent = confirmed ?? '—'
       el('doubtful').textContent = doubtful ?? '—'
       el('comparison').textContent =
-        confirmed == null || doubtful == null ? t('Analizá el video de perfil para comparar las repeticiones.') :
+        confirmed == null || doubtful == null ? t('Analizá el video para comparar las repeticiones.') :
         linked.reps == null ? t('La serie no tiene repeticiones registradas.') :
         linked.reps !== confirmed ? t('El conteo confirmado difiere del registro. Revisá los tramos del video.') :
         doubtful ? t('El conteo confirmado coincide. Todavía hay tramos por revisar.') :
@@ -221,7 +255,7 @@
       renderExercises()
       chooseExercise()
       const workout = rows[workouts.value]
-      if (workout && !workout.exercises.length) empty('No encontramos banca con barra en este entrenamiento. Elegí otro o seguí con la carga manual.')
+      if (workout && !workout.exercises.length) empty('No encontramos series compatibles en este entrenamiento. Elegí otro o seguí con la carga manual.')
     }
 
     function chooseSet() {
@@ -237,10 +271,11 @@
       describe(workout, exercise, set)
       controls()
       update(null)
-      if (onSelect({ kg: set.kg, reps: set.reps }) === false) {
+      const result = onSelect({ lift: exercise.lift, kg: set.kg, reps: set.reps })
+      if (result === false || result === 'cancelled') {
         linked = null
         clear()
-        empty('Esperá a que termine el análisis para vincular una serie.')
+        if (result === false) empty('Esperá a que termine el análisis para vincular una serie.')
       }
     }
 
@@ -251,8 +286,10 @@
     }
 
     function renderWorkouts() {
-      options(workouts, t('Elegí el entrenamiento'), rows.map((w, i) =>
-        (i + 1) + ' · ' + w.when + (w.exercises.length ? '' : t(' · Sin banca'))))
+      options(workouts, t('Elegí el entrenamiento'), rows.map((w, i) => {
+        const lifts = [...new Set(w.exercises.map(ex => t(ex.lift)))]
+        return (i + 1) + ' · ' + w.when + ' · ' + (lifts.join(' / ') || t('Sin ejercicios compatibles'))
+      }))
     }
 
     i18n?.onChange(() => {
@@ -414,12 +451,27 @@
     el('next').onclick = () => load(page + 1)
     el('disconnect').onclick = disconnect
     el('clear').onclick = clear
-    el('try').onclick = () => {
+    // Al cambiar de pestaña manualmente nunca conservar una serie de otro
+    // movimiento. En una sesión mixta no elegimos entre variantes por el usuario.
+    function changeLift(lift) {
+      if (!rows.length) return
+      const workout = rows[workouts.value]
+      if (!workout) return
+      if (workout.exercises[exercises.value]?.lift === lift) return
+      const index = workout.exercises.findIndex(ex => ex.lift === lift)
+      exercises.value = isDemo() && index >= 0 ? String(index) : ''
+      chooseExercise()
+    }
+    function startDemo(lift) {
       forget()
       mode = 'demo'
       showPage(sample, 1)
-      status('Datos ficticios. Elegí el entrenamiento, el ejercicio y la serie para probar el video.')
+      workouts.value = '0'
+      chooseWorkout()
+      changeLift(lift)
+      status('Datos ficticios. Elegí una serie y cargá el video de prueba para comparar las repeticiones.')
     }
+    el('try').onclick = () => startDemo(activeLift?.() ?? 'Banca')
     el('video').onclick = () => {
       if (isDemo() && linked) status(onDemo() === false ? 'No se cargó el video de prueba.' : 'Comparación con datos ficticios.')
     }
@@ -430,22 +482,17 @@
 
     const url = new URL(window.location.href)
     const callback = url.searchParams.get('hevy')
+    const demoLift = demos.get(url.searchParams.get('demo'))
     if (['connected', 'denied', 'error'].includes(callback)) {
       url.searchParams.delete('hevy')
       window.history.replaceState(window.history.state, '', url.href)
       el('panel').open = true
       connect(callback)
-    } else if (url.searchParams.get('demo') === 'bench') {
+    } else if (demoLift) {
       el('panel').open = true
-      el('try').onclick()
-      // The demo has one workout and one exercise. Leave same-weight sets distinct.
-      workouts.value = '0'
-      chooseWorkout()
-      exercises.value = '0'
-      chooseExercise()
-      status('Probá una serie de 100 kg × 2 con el video de prueba. Después comparala con la serie de 225 lb.')
+      startDemo(demoLift)
     }
-    return { update, clear, isLinked, isDemo }
+    return { update, clear, isLinked, isDemo, demoLift, changeLift }
   }
 
   window.BarraHevy = { mount }

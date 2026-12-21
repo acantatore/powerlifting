@@ -16,7 +16,7 @@ Desde la raíz del repositorio, con Python 3 instalado, ejecutá
 python -m http.server 8000 --bind 127.0.0.1 --directory barra-vbt
 ```
 
-En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://127.0.0.1:8000/) y elegí **Ver ejemplo**. El video simulado contiene dos subidas de 50 cm en 1 y 1,4 segundos. Deberías ver velocidades medias cercanas a 0,50 y 0,36 m/s.
+En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://127.0.0.1:8000/) y elegí **Ver ejemplo**. El ejemplo de sentadilla contiene dos subidas de 50 cm en 1 y 1,4 segundos. Deberías ver velocidades medias cercanas a 0,50 y 0,36 m/s.
 
 ## Analizar una serie
 
@@ -35,9 +35,17 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 
 Si falla la escritura, revisá los guardados pendientes antes de volver a analizar el video. Al reintentar se conserva el identificador de la revisión. El historial y las repeticiones se guardan en IndexedDB. El perfil local y las operaciones pendientes se recuperan en el mismo navegador y origen. La vista integrada para terceros no accede al historial de sesiones.
 
-## Banca con Hevy
+## Series de Hevy
 
-En el panel **Banca con Hevy**, usá **Probar sin cuenta** para [hacer la prueba sin datos reales](../docs/hevy-labs/README.md). Para usar una cuenta hace falta el [servidor opcional](../hevy-server/README.md). Elegí **Conectar Hevy** antes de abrir un video. El retorno desde Hevy recarga la página. Después pedí los entrenamientos y elegí una serie de banca con barra. La fecha, el ejercicio y la posición ayudan a distinguir dos series de la misma carga. Si el nombre de un ejercicio personalizado no se reconoce, usá la entrada manual.
+Abrí **Series de Hevy → Conectar Hevy** antes de abrir un video. El retorno desde Hevy recarga la página. Para usar una cuenta hace falta el [servidor opcional](../hevy-server/README.md). **Probar sin cuenta** permite [probar los tres movimientos](../README.md#series-de-hevy) incluso sin red después de instalar la PWA.
+
+Pedí los entrenamientos y elegí el ejercicio y la serie. En una sesión mixta aparecen todos los movimientos compatibles. El análisis se adapta al elegir la serie y al cambiar de pestaña se quita el vínculo anterior. La fecha, el ejercicio y la posición ayudan a distinguir series de igual carga.
+
+- **Sentadilla** admite la barra libre, variantes con pausa, frontal, sumo y de arranque. Filmá de perfil o a ¾ trasero. Calibrá después de salir del rack.
+- **Banca** admite variantes como agarre cerrado, inclinada y Spoto. Calibrá de perfil.
+- **Peso muerto** incluye convencional y sumo. Filmá de perfil y marcá el disco con la barra en el piso. El detector necesita que cada tirón parta del suelo.
+
+El selector usa identificadores de Hevy y nombres en español e inglés. Para variantes que no aparecen podés ingresar la carga a mano. Se excluyen variantes como peso muerto rumano, ejercicios con mancuernas y máquinas.
 
 La carga sugerida en kg se puede editar. Se muestran por separado las repeticiones registradas, las confirmadas y las dudosas. El vínculo es temporal. El video se procesa localmente. La app no modifica Hevy ni guarda la serie vinculada en el historial. El CSV de la revisión omite carga, potencia, volumen e intensidad mientras haya vínculo. **Quitar vínculo** recupera la carga manual anterior del mismo clip. **Desconectar** descarta los datos de la cuenta y cierra la sesión del servidor cuando hay conexión.
 

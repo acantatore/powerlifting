@@ -99,8 +99,39 @@ def check_link(page, origin):
     page.click("#hevy-connect")
     page.click("#hevy-load")
     assert page.url == origin + "/"
-    page.select_option("#hevy-workout", "0")
+    page.select_option("#hevy-workout", "1")
     expect(page.locator("#hevy-exercise")).to_be_disabled()
+    expect(page.locator("#hevy-empty")).to_contain_text("No encontramos series compatibles")
+    page.select_option("#hevy-workout", "0")
+    expect(page.locator("#hevy-exercise option")).to_have_count(3)
+    for i, lift, kg, recorded, video, edges in [
+        ("0", "Sentadilla", "162.5", "2", "demo.mp4", (16, 196)),
+        ("1", "Peso muerto", "205", "1", "deadlift-demo.mp4", (270, 450)),
+    ]:
+        page.select_option("#hevy-exercise", i)
+        expect(page.locator("#hevy-set")).to_have_value("")
+        page.select_option("#hevy-set", "0")
+        expect(page.locator("#tabs .sel")).to_have_text(lift)
+        expect(page.locator("#hevy-recorded")).to_have_text(recorded)
+        expect(page.locator("#hevy-confirmed")).to_have_text("—")
+        page.set_input_files("#file", ROOT / "barra-vbt" / video)
+        screen = page.locator("#screen")
+        expect(screen).to_be_visible()
+        expect(page.locator("#kg")).to_have_value(kg)
+        size = screen.bounding_box()
+        for y in edges:
+            screen.tap(position={"x": size["width"]/2, "y": y*size["height"]/480})
+        page.click("#run")
+        expect(page.locator("#hevy-confirmed")).to_have_text("2", timeout=30000)
+        expect(page.locator("#hevy-doubtful")).to_have_text("0")
+        expect(page.locator("#hevy-comparison")).to_contain_text("Coinciden" if i=="0" else "difiere")
+        expect(page.locator("#saveSet")).to_be_disabled()
+        assert page.evaluate("exportData().slice(1).every(r => !r.split(';')[2])")
+        page.click("#reset")
+    page.get_by_role("button", name="Banca", exact=True).click()
+    expect(page.locator("#kg")).to_have_value("")
+    expect(page.locator("#hevy-link")).to_be_hidden()
+    expect(page.locator("#hevy-exercise")).to_have_value("")
     page.click("#hevy-next")
     expect(page.locator("#hevy-page")).to_contain_text("2 de 3")
     choose(page, "1")
@@ -216,6 +247,30 @@ def check_offline(page, origin, output):
     expect(page.locator("#title")).to_contain_text("Sentadilla · 2 rep.")
     print("PWA sin red, serie ficticia, kg/lb y flujo manual OK")
 
+    page.click("#reset")
+    page.click("#hevy-try")
+    for lift, title, kg, end_speed in [
+        ("Sentadilla", "Barbell squat", "150", .357),
+        ("Peso muerto", "Sumo deadlift", "180", .367),
+    ]:
+        page.get_by_role("button", name=lift, exact=True).click()
+        expect(page.locator("#hevy-set")).to_have_value("")
+        page.select_option("#hevy-set","0")
+        expect(page.locator("#hevy-confirmed")).to_have_text("—")
+        page.click("#hevy-video")
+        expect(page.locator("#hevy-confirmed")).to_have_text("2", timeout=30000)
+        expect(page.locator("#hevy-comparison")).to_contain_text("Coinciden")
+        speeds=page.evaluate("reps.map(r=>r.mean)")
+        assert abs(speeds[0]-.50)<.04 and abs(speeds[1]-end_speed)<.04, speeds
+        language(page, "en")
+        expect(page.locator("#hevy-description")).to_contain_text(title)
+        expect(page.locator("#kg")).to_have_value(kg)
+        expect(page.locator("#hevy-comparison")).to_contain_text("Counts match")
+        language(page, "es")
+    page.click("#hevy-disconnect")
+    expect(page.locator("#kg")).to_have_value("")
+    print("Sentadilla y peso muerto con series y videos sin conexión OK")
+
 
 if __name__ == "__main__":
     with fixture() as (base, spki), sync_playwright() as pw:
@@ -229,6 +284,11 @@ if __name__ == "__main__":
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
+            for slug, label in [("squat", "Squat"), ("deadlift", "Deadlift")]:
+                page.goto(base + "/?demo="+slug+"&lang=en")
+                expect(page.locator("#tabs .sel")).to_have_text(label)
+                expect(page.locator("#hevy-panel summary").first).to_contain_text("Hevy sets")
+                expect(page.locator("#hevy-set")).to_have_value("")
             page.goto(base + "/?demo=bench&lang=en")
             expect(page.locator("#tabs .sel")).to_have_text("Bench press")
             expect(page.locator("#hevy-set")).to_be_visible()

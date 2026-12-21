@@ -1,12 +1,29 @@
 const $=id=>document.getElementById(id), canvas=$('screen'),ctx=canvas.getContext('2d',{willReadFrequently:true}),v=$('v'),lime='#c2fa51'
 const icon=d=>'<svg viewBox="0 0 28 28"><path d="'+d+'"/></svg>'
 let lift='Sentadilla'
-let hevyPanel=null,linkedBench=null,benchClip=false
+let hevyPanel=null,linkedSet=null
+const demoClips={
+ 'Sentadilla': {file:'demo.mp4',x:320,y:106},
+ 'Banca': {file:'bench-demo.mp4',x:240,y:158},
+ 'Peso muerto': {file:'deadlift-demo.mp4',x:320,y:360}
+}
+function selectLift(next,fromHevy=false){
+ if(busy||lift===next)return
+ if(!fromHevy)hevyPanel?.changeLift(next)
+ // Cada ejemplo tiene su propia trayectoria y calibración.
+ if(example)resetVideo()
+ if(rearView&&next!=='Sentadilla')setView(false)
+ lift=next
+ $('views').hidden=lift!=='Sentadilla'
+ loadProfile()
+ for(const tab of $('tabs').children)tab.classList.toggle('sel',tab.dataset.lift===lift)
+ if(points.length>=2)calculate()
+}
 ;['Sentadilla','Banca','Peso muerto'].forEach((n,i)=>{
  let b=document.createElement('button')
  b.dataset.lift=n
  b.innerHTML=icon(['M3 8h22M6 5v6m16-6v6M14 5a2 2 0 1 0-.1 0M10 8l-2 5 5 4-6 2-2 6m8-8 7 2 2 6M18 8l2 5-7 4','M2 19h23M5 19v6m17-6v6M4 15a2 2 0 1 0 .1 0M8 16h11l6 7M11 16V6M5 6h13M7 3v6m9-6v6','M19 7a2.5 2.5 0 1 0-.1 0M16 9l-8 5 5 4-2 7m5-16 1 11M3 20h22M6 17v6m16-6v6'][i])+n
- b.onclick=()=>{if(busy||lift===n)return;if(n!=='Banca')hevyPanel?.clear();if(rearView&&n!=="Sentadilla")setView(false);lift=n;$("views").hidden=i!==0;loadProfile();for(let t of $('tabs').children)t.classList.toggle('sel',t===b);if(points.length>=2)calculate()}
+ b.onclick=()=>selectLift(n)
  if(!i)b.className='sel';$('tabs').append(b)
 })
 ;[['M3 7h15v14H3zM18 12l7-4v12l-7-4','Filmá de perfil','Cámara fija y disco completo a la vista.'],['M3 11V4h7m8 0h7v7M3 17v7h7m8 0h7v-7M14 8v12M8 14h12','Calibrá el disco','Marcá sus bordes y confirmá el diámetro.'],['M4 4v20h21M9 18v-5m6 5V7m6 11V10','Revisá la serie','Compará las subidas y exportá los datos.']].forEach(([d,a,b])=>$('tips').innerHTML+='<div class=row>'+icon(d)+'<div><b>'+a+'</b><small>'+b+'</small></div></div>')
@@ -61,20 +78,19 @@ function messageText(value){
 }
 function demoTitle(){return tr('Ejemplo simulado · ')+tr(viewName())+' · '+tr('2 repeticiones')}
 let videoRequest=0
-async function loadVideo(f,simulateBench=false){
+async function loadVideo(f){
  if(busy)return
  const request=++videoRequest
  if(url)URL.revokeObjectURL(url)
  url=null
- benchClip=simulateBench
- if(linkedBench)linkedBench.previousKg=''
+ if(linkedSet)linkedSet.previousKg=''
  hevyPanel?.update(null)
  example=!f;unsaved=true;$('rpe').value='';$('saved').textContent='';$('error').textContent='';$('fileName').textContent=f?f.name:demoTitle()
- if(!linkedBench)$('kg').value=''
+ if(!linkedSet)$('kg').value=''
  $('diam').value=45
  // Algunos servidores estáticos y la caché devuelven el MP4 completo
  // sin rangos. Un blob permite buscar cada cuadro aun sin conexión.
- const path=(self.BARRA_DEMO_BASE||'')+(benchClip?'bench-demo.mp4':'demo.mp4')
+ const path=(self.BARRA_DEMO_BASE||'')+demoClips[lift].file
  if(!f&&location.protocol!=='file:'){
   try{
    const response=await fetch(path)
@@ -91,7 +107,7 @@ async function loadVideo(f,simulateBench=false){
  if(window.BARRA_ONWORK)window.BARRA_ONWORK()
  if(window.BARRA_EMBED_REAPPLY)window.BARRA_EMBED_REAPPLY()
 }
-$('demo').onclick=()=>loadVideo(null,!!linkedBench)
+$('demo').onclick=()=>loadVideo()
 $('file').onchange=e=>{if(e.target.files.length)loadVideo(e.target.files[0]);e.target.value=''}
 $('drop').ondragover=e=>e.preventDefault()
 $('drop').ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)loadVideo(e.dataTransfer.files[0])}
@@ -103,14 +119,20 @@ v.onloadeddata=()=>{
  $('seek').max=Math.max(0,v.duration-.01);$('work').hidden=false;$('drop').hidden=true;$('tips').hidden=true
  trimStart=trimEnd=null
  resetMarks()
- if(example){$('fileName').textContent=demoTitle();marks=benchClip?[[240,68],[240,248]]:[[320,16],[320,196]];if(rearView)marks.push([383,106]);draw();run()}
+ if(example){
+  $('fileName').textContent=demoTitle()
+  const {x,y}=demoClips[lift]
+  marks=[[x,y-90],[x,y+90]]
+  if(rearView)marks.push([383,106])
+  draw();run()
+ }
 }
 function resetVideo(){
  videoRequest++
  closeReview()
  hevyPanel?.update(null)
- if(linkedBench)linkedBench.previousKg=''
- benchClip=false
+ if(linkedSet)linkedSet.previousKg=''
+ example=false
  unsaved=false
  v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];reps=[];all=[];if(url)URL.revokeObjectURL(url);url=null
  if(window.BARRA_ONWORK)window.BARRA_ONWORK()
@@ -616,7 +638,7 @@ function render(notify=true){
   row.insertCell().append(b)
  })
  showMetrics(m)
- updateLinkedBench()
+ updateLinkedSet()
  const pending=all.some(r=>r.reason&&!r.excluded)
  const note=!all.length?tr('No se detectaron subidas suficientes. Revisá la escala y el encuadre.'):
   pending?tr('Los tramos en naranja quedan fuera del guardado y del CSV. Revisalos antes de guardar.'):''
@@ -659,15 +681,15 @@ window.BARRA_UNSAVED_WORK=()=>unsaved||busy
 window.BARRA_MARK_SAVED=()=>{unsaved=false}
 window.BARRA_MARK_DIRTY=()=>{unsaved=true}
 
-// Entre el selector y el análisis sólo se comparten carga y conteos.
+// El selector comparte con el análisis el movimiento, la carga y el conteo.
 // No se guarda el identificador del entrenamiento, ejercicio o serie.
-function updateLinkedBench(){
+function updateLinkedSet(){
  const line=$('linkedComparison')
  if(!line)return
- line.hidden=!linkedBench
- if(!linkedBench){line.textContent='';return}
+ line.hidden=!linkedSet
+ if(!linkedSet){line.textContent='';return}
  const confirmed=reps.length,doubtful=all.filter(r=>r.reason&&!r.excluded).length
- const recorded=linkedBench.reps
+ const recorded=linkedSet.reps
  const countLabel=(n,one,many)=>(n??'—')+' '+tr(n===1?one:many)
  line.textContent=[hevyPanel.isDemo()?tr('Prueba'):'Hevy',
   countLabel(recorded,'registrada','registradas'),
@@ -677,38 +699,40 @@ function updateLinkedBench(){
 }
 if(window.BarraHevy&&$('hevy')){
  hevyPanel=window.BarraHevy.mount({
-  onSelect({kg,reps}){
+  activeLift:()=>lift,
+  onSelect({lift:next,kg,reps}){
    if(busy)return false
-   if(lift!=='Banca'){
-    if(example&&!$('work').hidden)resetVideo()
-    $('tabs').children[1].click()
+   if(next!==lift&&!example&&!$('work').hidden&&points.length>=2){
+    if(!confirm(tr('¿Cerrar el video actual para analizar otro ejercicio? Se perderán los ajustes sin guardar.')))return 'cancelled'
+    resetVideo()
    }
-   linkedBench={reps,previousKg:$('work').hidden?'':$('kg').value}
+   selectLift(next,true)
+   linkedSet={reps,previousKg:$('work').hidden?'':$('kg').value}
    $('kg').value=kg??''
    if(points.length>=2)render()
    return true
   },
   onClear(){
-   if(!linkedBench)return
-   $('kg').value=linkedBench.previousKg
-   linkedBench=null
+   if(!linkedSet)return
+   $('kg').value=linkedSet.previousKg
+   linkedSet=null
    if(!busy&&points.length>=2)render()
    else{
     // El análisis puede estar oculto tras cambiar de clip o recalibrar.
-    updateLinkedBench()
+    updateLinkedSet()
     for(const id of ['rows','stats'])$(id).replaceChildren()
    }
   },
   onDemo(){
-   if(busy||!linkedBench||!hevyPanel.isDemo())return false
-   if(!$('work').hidden&&!example&&!confirm(tr('¿Reemplazar el video actual por la prueba de banca?')))return false
-   loadVideo(null,true)
+   if(busy||!linkedSet||!hevyPanel.isDemo())return false
+   if(!$('work').hidden&&!example&&!confirm(tr('¿Reemplazar el video actual por el ejemplo de este ejercicio?')))return false
+   loadVideo()
    return true
   }
  })
  // vbt.js binds the profile after app.js has finished loading.
  if(hevyPanel.isDemo())window.addEventListener('DOMContentLoaded',()=>{
-  if(hevyPanel.isDemo())$('tabs').children[1].click()
+  if(hevyPanel.isDemo()&&hevyPanel.demoLift)selectLift(hevyPanel.demoLift,true)
  },{once:true})
 }
 
