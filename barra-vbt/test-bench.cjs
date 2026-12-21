@@ -77,6 +77,18 @@ assert.ok(Math.abs(slow[0].dist-.3)<=.002)
 // móvil recorta varios milímetros de la altura real en ese cuadro.
 const consecutive=bench([...fromChest,[18,10],[30,-20],[18,10],...toRack])
 assert.deepEqual(consecutive.map(r=>[r.a,r.b,r.reason]),[[102,120,undefined],[150,168,undefined]])
+// La siguiente bajada completa separa dos empujes, aunque el primero no
+// llegue al bloqueo. Su altura no debe convertirse en una referencia nueva.
+for(const height of [8,10]){
+ const rs=bench([...fromChest,[18,8],[12,8],[30,-20],[18,height],[12,height]])
+ assert.deepEqual(rs.map(r=>[r.a,r.b]),[[102,120],[162,180]])
+ assert.match(rs[0].reason,/Incompleta/)
+ assert.equal(!rs[1].reason,height===10)
+}
+// Una caída parcial y una nueva aceleración siguen en el mismo empuje.
+const failedThenResumed=bench([...fromChest,[18,8],[12,-5],[18,10],...toRack])
+assert.equal(failedThenResumed.length,1)
+assert.match(failedThenResumed[0].reason,/Reversión/)
 console.log('Banca: pausa antes del bloqueo y devolución al rack OK')
 
 // Ejercitar los mismos manejadores de revisión sin navegador.

@@ -23,7 +23,7 @@ async function trackFrames(stream){
    const n=chunk.copy(frame,used,k)
    k+=n;used+=n
    if(used<frame.length)continue
-   track??=tracker(frame,x,y,radius)
+   track??=tracker(frame,x,y,radius,true)
    points.push({t:points.length/30,...track(frame)})
    used=0
   }
