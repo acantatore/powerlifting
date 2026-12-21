@@ -226,6 +226,12 @@ if __name__ == "__main__":
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
+            page.goto(base + "/?demo=bench&lang=en")
+            expect(page.locator("#tabs .sel")).to_have_text("Bench press")
+            expect(page.locator("#hevy-set")).to_be_visible()
+            expect(page.locator("#hevy-set")).to_have_value("")
+            expect(page.locator("#hevy-notice")).to_have_attribute("href", "./privacy.html#en")
+            assert not errors, errors
             check_link(page, base)
             shots = os.getenv("BARRA_SHOTS")
             check_offline(page, base, Path(shots) if shots else None)

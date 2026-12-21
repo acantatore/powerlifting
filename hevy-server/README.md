@@ -1,6 +1,6 @@
 # Hevy para BARRA
 
-Servidor opcional para elegir una serie registrada y compararla con un video local. BARRA puede seguir funcionando como PWA estática sin esta integración. El servidor solo atiende `/api/hevy/`. El navegador analiza el video y nunca lo envía a estas rutas.
+Servidor opcional para elegir una serie registrada y compararla con un video local. BARRA puede seguir funcionando como PWA estática sin esta integración. El proceso sirve la PWA y atiende la API en `/api/hevy/` en el mismo origen. El navegador analiza el video y nunca lo envía a estas rutas.
 
 ## Prueba local sin credenciales
 
@@ -13,6 +13,22 @@ npm test
 ```
 
 Las pruebas levantan un servidor efímero en `127.0.0.1` y simulan las respuestas de Hevy en memoria. Verifican dos atletas, autorización y denegación, estado y PKCE, renovación concurrente, vencimiento, revocación, desconexión en curso, permisos, campos devueltos y protección del origen. No registran apps, llaman a Hevy ni requieren una cuenta.
+
+## Despliegue de BARRA en Railway
+
+El Dockerfile de la raíz instala dependencias con el lockfile, ejecuta Node 24 como usuario sin privilegios y escucha en el puerto asignado por Railway. El proceso sirve únicamente el shell de la PWA, el embed, los videos sintéticos y el aviso. La verificación `GET /healthz` indica si el servidor responde. No certifica el acceso a Hevy.
+
+| Configuración | Valor para la demo |
+| --- | --- |
+| `BARRA_ORIGIN` | `https://barra-vbt-production.up.railway.app` |
+| `PORT` | `8080` |
+| `PRIVACY_OWNER` y `PRIVACY_EMAIL` | Nombre y correo públicos del responsable, configurados en Railway |
+| Retorno registrado | `https://barra-vbt-production.up.railway.app/api/hevy/callback` |
+| Aviso | [Privacidad](https://barra-vbt-production.up.railway.app/privacy.html) |
+
+En modo de prueba sin credenciales, la PWA funciona y `GET /api/hevy/session` devuelve `available: false`. Para habilitar cuentas, configurá en el servicio las dos variables de OAuth juntas, después de registrar el retorno y revisar la privacidad. Evitá que se registren parámetros de retorno en la infraestructura. Con una configuración incompleta el proceso rechaza el arranque. El análisis local y la demo de datos ficticios no requieren acceso a Hevy.
+
+Después de publicar, comprobá la versión, el aviso, los enlaces de prueba y las solicitudes parciales de video. Desde la raíz ejecutá `npm test --prefix hevy-server` y `python tools/qa/test-mobile.py` para probar el mismo servidor con un proveedor simulado. El servicio usa una sola réplica con sesiones en memoria. Un reinicio obliga a volver a conectar. Para desactivar OAuth, quitá las dos variables de OAuth juntas y reiniciá.
 
 ## Preparar un entorno autorizado
 
@@ -30,9 +46,9 @@ Las pruebas levantan un servidor efímero en `127.0.0.1` y simulan las respuesta
 
 Usá el ID y secreto de la aplicación OAuth. Mantené los secretos fuera del repositorio, las imágenes de despliegue, los archivos públicos, las órdenes del shell y los registros. No se usa una clave personal. Si un secreto queda expuesto, rotalo en el portal y reiniciá el proceso con el nuevo valor.
 
-Desde `hevy-server/`, instalá con `npm ci --omit=dev --ignore-scripts` y ejecutá `npm start` como usuario sin privilegios. El servicio escucha en `127.0.0.1`. Usá **una sola instancia** en el mismo host que el proxy. Las sesiones se pierden al reiniciar.
+Desde `hevy-server/`, instalá con `npm ci --omit=dev --ignore-scripts` y ejecutá `npm start` como usuario sin privilegios. Fuera de Docker el servicio escucha por defecto en `127.0.0.1`. Usá **una sola instancia**. Las sesiones se pierden al reiniciar.
 
-## Proxy inverso
+## Proxy inverso opcional para alojamiento propio
 
 Ejemplo de nginx para adaptar a un servidor HTTPS con certificado válido. El directorio público contiene únicamente la copia de `barra-vbt/`. Mantené `hevy-server/` y los archivos de configuración fuera de esa raíz. No sirvas la raíz del repositorio.
 
@@ -78,7 +94,7 @@ Un 401 en `workouts` exige descartar los datos de Hevy y volver a conectar. El 4
 
 - **Inicio.** La [guía de autenticación](https://developers.hevy.com/authentication) fija los permisos al registrar la app. También enviamos `scope=read-workout` y rechazamos permisos explícitos distintos. Hevy puede omitir `scope` en la respuesta. Verificá los permisos en el portal y en el consentimiento. El servidor usa `oauth4webapi` con `state` aleatorio vinculado al navegador y PKCE S256. La guía no confirma que Hevy valide PKCE. Comprobá la compatibilidad en pruebas reales. Un intento vence a los diez minutos.
 - **Cuenta.** Hevy envía ID, usuario y foto de perfil al emitir los tokens. Se descartan. El servidor guarda en memoria solo las credenciales necesarias para la sesión y sus vencimientos. Una cookie de sesión opaca `__Host-barra-hevy`, con `Secure`, `HttpOnly` y `SameSite=Lax`, identifica al navegador y cambia al conectar. Las pestañas del mismo perfil comparten la cookie. Para aislar cuentas usá perfiles distintos.
-- **Lectura.** A pedido del atleta se consulta exclusivamente [GET /v1/workouts](https://developers.hevy.com/docs). De la respuesta pasan al navegador la fecha del entrenamiento, el título y el ID de plantilla de cada ejercicio, el índice, la carga en kg y las repeticiones de cada serie. El [esquema oficial](https://developers.hevy.com/openapi.json) admite cargas y repeticiones nulas. La preferencia personal de unidades requeriría otro permiso. La API no guarda páginas, copia el historial ni sincroniza en segundo plano. El cliente usa estos datos en memoria y los excluye de exportaciones y respaldos.
+- **Lectura.** A pedido del atleta se consulta exclusivamente [GET /v1/workouts](https://developers.hevy.com/docs). De la respuesta pasan al navegador la fecha del entrenamiento, el título y el ID de plantilla de cada ejercicio, el índice, el tipo de serie especial, la carga en kg y las repeticiones de cada serie. El [esquema oficial](https://developers.hevy.com/openapi.json) admite cargas y repeticiones nulas. La preferencia personal de unidades requeriría otro permiso. La API no guarda páginas, copia el historial ni sincroniza en segundo plano. El cliente usa estos datos en memoria y los excluye de exportaciones y respaldos.
 - **Vencimiento.** La sesión dura hasta dos horas desde la conexión. El token de acceso de Hevy dura normalmente una hora. Se renueva solo al pedir datos cerca del vencimiento, con una operación por sesión. El token de renovación se usa una vez. Ante un fallo de renovación, una respuesta 401/403 de Hevy, una desconexión o el vencimiento, se invalida la sesión y se cancelan las consultas pendientes. Cerrar la pestaña no avisa al servidor.
 - **Desconexión.** Al desconectar desde BARRA, se elimina el acceso de esa sesión. La guía no publica un endpoint para revocar toda la autorización en Hevy. Para quitarla también allí, entrá en el perfil de Hevy y abrí **Apps and AI plugins**. BARRA detecta esa revocación en la siguiente solicitud a Hevy. No hace consultas periódicas. El cliente debe descartar las series al desconectar, detectar la revocación o vencer la sesión.
 

@@ -1,8 +1,12 @@
 # BARRA · Hevy Labs
 
-**Borrador para Best Niche Solution** · Prueba reproducible para powerlifting. El envío, el registro OAuth y la publicación quedan pendientes.
+**Borrador para Best Niche Solution** · Prueba reproducible para powerlifting. El envío y la prueba con cuentas OAuth reales quedan pendientes.
 
 ## Probar sin cuenta
+
+[Abrir la demo en español](https://barra-vbt-production.up.railway.app/?demo=bench&lang=es) · [English demo](https://barra-vbt-production.up.railway.app/?demo=bench&lang=en)
+
+El enlace de demo abre un entrenamiento y un ejercicio ficticios. Elegí una de las dos series del mismo peso para comparar el video. El selector distingue las series de calentamiento, descendentes y al fallo si Hevy informa el tipo.
 
 Desde la raíz del repositorio, ejecutá `python -m http.server 8000 --bind 127.0.0.1 --directory barra-vbt` y abrí [BARRA local](http://127.0.0.1:8000/). También se puede usar la PWA instalada y lista sin conexión.
 
@@ -28,7 +32,7 @@ Las capturas provienen del modo de prueba en Chrome, con una pantalla emulada de
 | Trayectoria con pausa a 27 cm y caída | Revisión pendiente, sin sumar volumen |
 | Trayectoria de control y devolución al rack | 30 cm en 0,600 s · 0,500 m/s |
 
-Los cuadros se numeran desde cero a 30 Hz. La pérdida final entre los dos empujes es 33,33 %. La velocidad es una estimación vertical en 2D. La prueba de segmentación usa posiciones conocidas y la de video usa píxeles sintéticos. Falta [contrastar con videos reales autorizados](../../barra-vbt/README.md#validación) y una referencia independiente antes de afirmar precisión frente a un encoder.
+Los cuadros se numeran desde cero a 30 Hz. La pérdida final entre los dos empujes es 33,33 %. La velocidad es una estimación vertical en 2D. La prueba de segmentación usa posiciones conocidas y la de video usa píxeles sintéticos. La [validación de seguimiento](../../barra-vbt/README.md#validación) es independiente de la validación de precisión con un encoder. No se afirma equivalencia con ese instrumento.
 
 ## Prueba automatizada en Chrome
 
@@ -55,11 +59,13 @@ Para regenerar el clip usá `node tools/generate-bench-demo.cjs` con FFmpeg, lib
 
 **Why it matters** — A paused double can look like three lifts when a tracker counts the handoff. BARRA shows the logged count alongside confirmed and uncertain reps. Lifters can replay each press, adjust its boundaries, then compare vertical speed and velocity loss. The original workout stays unchanged.
 
-**Test with your account** — Open “Banca con Hevy”, select “Conectar Hevy” and approve workout read access. Choose “Cargar entrenamientos”, then a workout, bench press exercise and set. Open a side-view clip using “Elegir video”. Tap the top and bottom of the plate, confirm its diameter and review the results. “Desconectar” clears this session. For a reproducible example without personal data, choose “Probar sin cuenta”, select a 100 kg double and press “Cargar video de prueba”.
+**Try the sample** — Open the English demo. Pick the second 100 kg double and choose Load demo video. Compare the two presses. Change to the 225 lb triple to see how BARRA flags a mismatch. The clip is synthetic and uses a 45 cm plate.
+
+**Test with your account after OAuth activation** — Open Bench press with Hevy, select Connect Hevy and approve workout read access. Load workouts and select a workout, bench press exercise and set. Choose a local side-view video, mark the top and bottom of the plate, confirm its diameter and review the results. Disconnect clears this session.
 
 **Source** — [acantatore/powerlifting](https://github.com/acantatore/powerlifting). Usar la revisión final que corresponda al entorno de prueba.
 
-**Live URL** — Pendiente de un entorno HTTPS autorizado y verificado.
+**Live URL** — [BARRA](https://barra-vbt-production.up.railway.app/?lang=en) · [Privacy notice](https://barra-vbt-production.up.railway.app/privacy.html#en). Verificar con una cuenta externa antes del envío.
 
 ## Antes de enviar
 

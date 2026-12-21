@@ -4,6 +4,8 @@ Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, un
 
 ## Probar la banca con Hevy
 
+[Demo en español](https://barra-vbt-production.up.railway.app/?demo=bench&lang=es) · [English demo](https://barra-vbt-production.up.railway.app/?demo=bench&lang=en) · [Privacidad](https://barra-vbt-production.up.railway.app/privacy.html)
+
 Abrí **Banca con Hevy → Probar sin cuenta**. Elegí el entrenamiento, el ejercicio y una serie de 100 kg × 2. Tocá **Cargar video de prueba**. Los dos empujes deberían dar 0,50 y 0,33 m/s. La demo y el análisis manual funcionan sin servidor de cuentas.
 
 - [Demo para Hevy Labs, capturas y validación](docs/hevy-labs/README.md)

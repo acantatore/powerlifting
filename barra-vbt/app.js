@@ -702,7 +702,10 @@ if(window.BarraHevy&&$('hevy')){
    return true
   }
  })
- if(hevyPanel.isDemo())$('tabs').children[1].click()
+ // vbt.js binds the profile after app.js has finished loading.
+ if(hevyPanel.isDemo())window.addEventListener('DOMContentLoaded',()=>{
+  if(hevyPanel.isDemo())$('tabs').children[1].click()
+ },{once:true})
 }
 
 window.BARRA_I18N?.onChange(()=>{
