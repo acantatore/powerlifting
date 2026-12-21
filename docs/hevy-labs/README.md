@@ -1,6 +1,6 @@
 # BARRA · Hevy Labs
 
-**Borrador para Best Niche Solution** · Prueba reproducible para powerlifting. El envío y la prueba con cuentas OAuth reales quedan pendientes.
+**Borrador para Best Niche Solution** · El piloto de OAuth se verificó con una cuenta real. Faltan una segunda cuenta independiente y una prueba en un teléfono físico. La postulación sigue sin enviar.
 
 ## Probar sin cuenta
 
@@ -61,7 +61,7 @@ Para regenerar el clip usá `node tools/generate-bench-demo.cjs` con FFmpeg, lib
 
 **Try the sample** — Open the English demo. Pick the second 100 kg double and choose Load demo video. Compare the two presses. Change to the 225 lb triple to see how BARRA flags a mismatch. The clip is synthetic and uses a 45 cm plate.
 
-**Test with your account after OAuth activation** — Open Bench press with Hevy, select Connect Hevy and approve workout read access. Load workouts and select a workout, bench press exercise and set. Choose a local side-view video, mark the top and bottom of the plate, confirm its diameter and review the results. Disconnect clears this session.
+**Test with a pilot account** — Open Bench press with Hevy, select Connect Hevy and approve workout read access. Load workouts and select a workout, bench press exercise and set. Choose a local side-view video, mark the top and bottom of the plate, confirm its diameter and review the results. Disconnect clears this session.
 
 **Source** — [acantatore/powerlifting](https://github.com/acantatore/powerlifting). Usar la revisión final que corresponda al entorno de prueba.
 
@@ -69,8 +69,9 @@ Para regenerar el clip usá `node tools/generate-bench-demo.cjs` con FFmpeg, lib
 
 ## Antes de enviar
 
-- [ ] Completar el [registro y la configuración](../../hevy-server/README.md). Confirmar el permiso exclusivo `read-workout` en la app y el consentimiento. No compartir claves.
-- [ ] Publicar el aviso de privacidad del responsable con contacto, destinatarios, finalidad, base aplicable y retención. El panel de la app explica los datos, el borrado y el límite de dos horas.
-- [ ] Verificar HTTPS, retorno OAuth y acceso con dos cuentas de prueba distintas en navegadores separados. Probar denegación, vencimiento, desconexión y revocación desde Hevy. Verificar un teléfono físico. Mantener las filmaciones y los entrenamientos privados fuera del repositorio.
+- [x] Completar el [registro y la configuración](../../hevy-server/README.md). Verificar que el único permiso solicitado sea `read-workout`. Hevy también muestra usuario y foto en su consentimiento. El servidor descarta ambos.
+- [x] Publicar el [aviso de privacidad](https://barra-vbt-production.up.railway.app/privacy.html) con contacto, destinatarios, finalidad, base aplicable y retención.
+- [x] Probar en HTTPS con una cuenta real la cancelación, la autorización, el retorno, la paginación y la selección de series. Con el clip sintético se verificaron la coincidencia, la discrepancia y la revisión cuadro a cuadro. Al desconectar se vaciaron los selectores y la carga importada.
+- [ ] Repetir con otra cuenta en un navegador independiente y comprobar el aislamiento. Validar vencimiento y revocación desde Hevy durante el piloto. Probar un teléfono físico. Mantener las filmaciones y los entrenamientos privados fuera del repositorio.
 - [ ] Confirmar acceso para los jueces con sus propias cuentas. El [portal](https://developers.hevy.com/) admite hasta diez cuentas en pruebas. Consultar la revisión que corresponda antes de habilitar el acceso general.
 - [ ] Adjuntar tres capturas y la URL verificada al [formulario](https://developers.hevy.com/labs). Según las [bases](https://www.hevyapp.com/labs/rules/), el plazo termina el 17 de enero de 2027 a las 04:59 de Argentina. Revisar el [sitio del concurso](https://www.hevyapp.com/labs/) antes del envío.

@@ -668,7 +668,11 @@ function updateLinkedBench(){
  if(!linkedBench){line.textContent='';return}
  const confirmed=reps.length,doubtful=all.filter(r=>r.reason&&!r.excluded).length
  const recorded=linkedBench.reps
- line.textContent=(hevyPanel.isDemo()?tr('Prueba'):'Hevy')+' · '+(recorded??'—')+tr(' registradas · ')+confirmed+tr(' confirmadas · ')+doubtful+tr(' dudosas')
+ const countLabel=(n,one,many)=>(n??'—')+' '+tr(n===1?one:many)
+ line.textContent=[hevyPanel.isDemo()?tr('Prueba'):'Hevy',
+  countLabel(recorded,'registrada','registradas'),
+  countLabel(confirmed,'confirmada','confirmadas'),
+  countLabel(doubtful,'dudosa','dudosas')].join(' · ')
  hevyPanel.update({confirmed,doubtful})
 }
 if(window.BarraHevy&&$('hevy')){
