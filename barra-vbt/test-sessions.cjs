@@ -802,6 +802,39 @@ function buildDoc(spec) {
     assert.equal(JSON.parse(h.ls.getItem('barra.2.Sentadilla')).entries.length,2);
   });
 
+  await test('bench: pending candidates never enter history, CSV, recovery or the profile', async () => {
+    const { sb, els, adapter, ls } = loadVbt();
+    await settle();
+    sb.lift = 'Banca';
+    await els.newSession.onclick();
+    series(els, sb, 1, 0.5, 100);
+    const confirmed = sb.reps[0];
+    // Only a deliberate exclusion is eligible for restoration in history.
+    sb.all = [
+      { ...confirmed, reason: 'Sin descenso previo', mean: 1.2 },
+      confirmed,
+      { ...confirmed, excluded: true, mean: 0.4 },
+      { ...confirmed, reason: 'Edición manual', dist: -0.12, mean: -0.2 }
+    ];
+    assert.equal(sb.exportData().length, 2);
+    await els.saveSet.onclick();
+    const [set] = await adapter.all('sets');
+    const reps = await adapter.all('reps');
+    assert.deepEqual(reps.map(r => r.seq), [2, 3]);
+    assert.equal(reps[0].included, true);
+    assert.equal(reps[1].included, false);
+    assert.equal(set.n, 1);
+    const profile = JSON.parse(ls.getItem('barra.2.Banca')).entries[0];
+    assert.equal(profile.n, 1);
+    assert.equal(profile.best, 0.5);
+    const doc = await sb.BARRA_SESSIONS.createStore(adapter).exportAll(set.sessionId);
+    assert.equal(sb.BARRA_SESSIONS.toCSV(doc).trim().split('\r\n').length, 3);
+    await sb.BARRA_SESSIONS.restoreExcluded(adapter, set.sessionId);
+    const recovered = await adapter.all('reps');
+    assert.equal(recovered.filter(r => r.included).length, 2);
+    assert.ok(recovered.every(r => r.meanMs > 0 && r.meanMs <= 0.5));
+  });
+
   await test('same analysis cannot duplicate a successful save on a subsequent click', async () => {
     const {sb,els,adapter,ls}=loadVbt(); await settle();
     await els.newSession.onclick(); series(els,sb,2,0.5,190);
