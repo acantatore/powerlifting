@@ -1,42 +1,68 @@
-# BARRA · Hevy Labs
+# BARRA VBT 1.16.0 · Hevy Labs
 
-**Borrador para Best Niche Solution** · El piloto de OAuth se verificó con una cuenta real. La prueba de banca también pasó en un teléfono Android. Falta probar el aislamiento con una segunda cuenta. La postulación sigue sin enviar.
+**Best Niche Solution** · Submission draft
 
-## Probar sin cuenta
+## Application copy
 
-[Abrir la demo en español](https://barra-vbt-production.up.railway.app/?demo=bench&lang=es) · [English demo](https://barra-vbt-production.up.railway.app/?demo=bench&lang=en)
+**Project name** — BARRA VBT 1.16.0 · Bar speed for powerlifting
 
-El enlace abre la banca en un entrenamiento ficticio. También podés seleccionar [sentadilla](https://barra-vbt-production.up.railway.app/?demo=squat&lang=es) o [peso muerto](https://barra-vbt-production.up.railway.app/?demo=deadlift&lang=es). Elegí una de las dos series del mismo peso para comparar el video. El selector distingue las series de calentamiento, descendentes y al fallo si Hevy informa el tipo.
+**Category** — Best Niche Solution
 
-Desde la raíz del repositorio, ejecutá `python -m http.server 8000 --bind 127.0.0.1 --directory barra-vbt` y abrí [BARRA local](http://127.0.0.1:8000/). También se puede usar la PWA instalada y lista sin conexión.
+**Short description** — Pick a squat, bench press, or deadlift set from Hevy and review the bar speed of each rep using a side-view video on your phone. BARRA uses the selected set’s load and rep count, then shows mean ascent speed, range of motion, and velocity loss for each rep. The video is processed on your device.
 
-1. Abrí **Series de Hevy → Probar sin cuenta**. Elegí el entrenamiento ficticio, **Press de banca con pausa (barra)** y la segunda serie de 100 kg × 2. La primera tiene la misma carga y el mismo conteo. La app espera tu selección.
-2. Tocá **Cargar video de prueba**. El [clip de nueve segundos](../../barra-vbt/bench-demo.mp4) simula un despegue, dos repeticiones y la devolución. El disco viene calibrado a 45 cm.
-3. Revisá los dos empujes. Tocá la primera fila y adelantá un cuadro el inicio. Deben quedar una confirmada y una dudosa. Confirmá el ajuste o restaurá la detección original.
-4. Elegí la serie de 225 lb × 3. La sugerencia cambia a 102,06 kg. El video conserva dos repeticiones y la app indica que los conteos difieren.
-5. Salí de la prueba. Podés probar el mismo archivo desde **Elegir video** en banca de perfil. Marcá los bordes superior e inferior del disco en el cuadro inicial y confirmá los 45 cm. Para revisar el tramo sin rack, recortá desde 1,4 hasta 7,5 segundos y volvé a marcar el disco.
+**Why powerlifters use it** — A lifter can log a double in Hevy and see how much the second rep slowed down at the same weight. BARRA uses a different rep detector for each lift. It looks for the ascent out of the bottom of a squat, separates the bench press from the unrack and rerack, and tracks deadlifts from the floor. The lifter can replay a rep, adjust its boundaries frame by frame, and review uncertain reps before including them in the results. That makes it easier to compare sets and check them against a velocity or velocity-loss target.
 
-| Elegir una serie | Revisar la trayectoria | Comparar velocidades |
+**Hevy integration** — Optional OAuth with the `read-workout` permission. In a mixed workout, select a compatible barbell lift and a specific set to load its weight suggestion and compare the logged count with confirmed and uncertain video reps. Hevy workouts are read-only. The set picker also shows warm-up, drop, or failure tags when Hevy provides them. BARRA keeps imported set data in memory and excludes it from history, CSV exports, and backups. [English privacy notice][privacy]
+
+**Live app and source** — [BARRA in English][app] · [GitHub repository][repo] · [1.16.0 changes in PR #18][pr18]
+
+## Judge walkthrough
+
+### Try the three lifts without an account
+
+Each link opens **Hevy sets** with the same synthetic workout and the corresponding lift selected. Choose the set in the table, then tap **Load demo video**. Each clip has two ascents and a pre-calibrated 45 cm plate. Look for **Counts match** and **2 logged · 2 confirmed · 0 uncertain**. Read the two values in the **Mean m/s** column to see how rep speed changes within the set.
+
+| English demo | Set to select | Mean ascent speed, reps 1 → 2 | Change the set to test the mismatch |
+| --- | --- | --- | --- |
+| [Squat][squat] | Barbell squat · Set 1 · 150 kg × 2 | 0.50 → 0.37 m/s | Set 2 · 150 kg × 3 |
+| [Bench press][bench] | Paused bench press (barbell) · Set 2 · 100 kg × 2 | 0.50 → 0.33 m/s | Set 3 · 225 lb × 3 |
+| [Deadlift][deadlift] | Sumo deadlift · Set 1 · 180 kg × 2 | 0.50 → 0.37 m/s | Set 2 · 190 kg × 1 |
+
+1. **Compare the logged count.** Select the alternative set without reloading the video. The confirmed count stays at two and BARRA flags the difference. In bench press, the load suggestion also changes to 102.06 kg. The two 100 kg doubles appear as separate entries, so you can choose the exact set.
+2. **Review a rep.** Return to the bench double, tap the first results row, and tap **+1** under **Start**. The comparison changes to one confirmed and one uncertain rep. Tap **Confirm** to accept the edit or **Restore reps** to bring back the original detection.
+3. **Switch lifts in the same workout.** Use the **Lift** menu to switch from bench press to squat or deadlift. Choose a new set and load its clip. BARRA clears the previous set link and switches to the new analysis mode.
+
+### Try a workout from your Hevy account
+
+Judge-account access needs to be confirmed before submission. Once enabled for testing, open the [English live app][app] and choose **Hevy sets → Connect Hevy**. Approve read access, return to BARRA, tap **Load workouts**, then pick a workout, lift, and set.
+
+Tap **Choose video** and select a normal-speed, side-view clip of that set. Keep the full plate visible, mark its top and bottom in the calibration frame, confirm its diameter, and analyze. Compare the logged and confirmed counts, then open a rep from the results. Tap **Disconnect** and check that the imported set and its suggested load clear. You can still analyze a local video without Hevy.
+
+## Evidence and limitations
+
+| Select a set | Review the plate path | Compare rep speeds |
 | --- | --- | --- |
-| ![Serie sintética de 100 kg](01-serie.png) | ![Seguimiento del disco](02-video.png) | ![Resultados de las dos subidas](03-velocidad.png) |
+| ![Selecting a synthetic 100 kg bench set](01-serie.png) | ![Plate tracking and review](02-video.png) | ![Results for two bench ascents](03-velocidad.png) |
 
-Las capturas provienen del modo de prueba en Chrome, con una pantalla emulada de 390 × 844. No incluyen datos de atletas.
+These three bench screenshots show the synthetic demo in Chrome with a 390 × 844 emulated viewport. They contain no athlete data. The live English walkthrough above covers all three lifts.
 
-## Qué se comprueba
-
-| Señal de prueba | Resultado de referencia |
+| Reference check | Expected result |
 | --- | --- |
-| Video · primer empuje, cuadros 102–120 | 30 cm en 0,600 s · 0,500 m/s |
-| Video · segundo empuje, cuadros 177–204 | 30 cm en 0,900 s · 0,333 m/s |
-| Trayectoria con pausa a 27 cm y continuación | 30 cm en 0,900 s · 0,333 m/s |
-| Trayectoria con pausa a 27 cm y caída | Revisión pendiente, sin sumar volumen |
-| Trayectoria de control y devolución al rack | 30 cm en 0,600 s · 0,500 m/s |
+| Synthetic bench video, frames 102–120 and 177–204 | Two 30 cm ascents in 0.600 s and 0.900 s, with 33.33% final velocity loss |
+| Bench trajectory pauses at 27 cm and continues | One 30 cm ascent in 0.900 s at 0.333 m/s |
+| Bench trajectory pauses at 27 cm and drops | Needs review, excluded from volume |
+| Bench control trajectory and rerack | One 30 cm ascent in 0.600 s at 0.500 m/s |
+| Compressed synthetic deadlift video | Two 55 cm ascents in 1.10 s and 1.50 s |
 
-Los cuadros se numeran desde cero a 30 Hz. La pérdida final entre los dos empujes es 33,33 %. La velocidad es una estimación vertical en 2D. La prueba de segmentación usa posiciones conocidas y la de video usa píxeles sintéticos. La [validación de seguimiento](../../barra-vbt/README.md#validación) es independiente de la validación de precisión con un encoder. No se afirma equivalencia con ese instrumento.
+Bench frames are zero-indexed at 30 fps. The values are 2D estimates of vertical bar motion. The segmentation tests use known trajectories and the sample videos use synthetic pixels. Accuracy against an encoder on real lifts remains unvalidated. [Tracking validation](../../barra-vbt/README.md#validación)
 
-## Prueba automatizada en Chrome
+The HTTPS OAuth pilot passed with one real Hevy account. The bench workflow also passed on a physical Galaxy S26. The pilot covered cancellation, consent, return to BARRA, workout pagination, set selection, and disconnection. It also checked revocation from Hevy. Match, mismatch, and frame edits were checked with the synthetic clip.
 
-Requiere Node.js 22 o posterior, Python 3, Playwright para Python, OpenSSL y Chrome con H.264. Desde la raíz, en un entorno de pruebas, ejecutá
+## Reproduce the checks
+
+For the local demo, run `python -m http.server 8000 --bind 127.0.0.1 --directory barra-vbt` from the repository root and open `http://127.0.0.1:8000/?demo=bench&lang=en`. The same demo is available offline once the installed app shows **Ready offline**. For a manual bench calibration check, open the [nine-second bench clip](../../barra-vbt/bench-demo.mp4) with **Choose video**, mark the plate’s top and bottom, and confirm 45 cm. To check the section without rack movement, crop to 1.4–7.5 seconds and mark the plate again.
+
+The automated checks require Node.js 22+, Python 3, Playwright for Python, OpenSSL, and Chrome with H.264 support. Run from the repository root.
 
 ```sh
 npm ci --prefix hevy-server --ignore-scripts
@@ -45,33 +71,27 @@ python -m pip install playwright
 python tools/qa/test-mobile.py
 ```
 
-Si Chrome está en otra ruta, indicá el ejecutable en `CHROME_BIN`. Para regenerar las capturas, configurá `BARRA_SHOTS` con el directorio de salida. El servidor de prueba escucha en la interfaz local con un certificado efímero. El navegador intercepta el paso por Hevy y el servidor simula el canje de tokens y la lectura de entrenamientos. Se prueban la vuelta a la app, la paginación, la calibración táctil, la edición, el respaldo, el CSV y la desconexión. Después se corta la red del navegador, se recuperan dos sesiones del mismo día y se ejecutan los ejemplos de banca y sentadilla.
+The browser test simulates the OAuth provider and workout responses over local HTTPS. It covers return to the app, paging, touch calibration, editing, backups, CSV export, disconnection, and offline recovery of two sessions on the same day. It also runs all three synthetic examples offline. Set `CHROME_BIN` to use a specific Chrome binary or `BARRA_SHOTS` to regenerate the bench screenshots.
 
-Para regenerar el clip usá `node tools/generate-bench-demo.cjs` con FFmpeg, librsvg y libx264. Para el clip de peso muerto agregá el argumento `deadlift`. Si cambia un MP4, actualizá también la versión y la huella de la PWA.
+To rebuild the bench clip, run `node tools/generate-bench-demo.cjs` with FFmpeg, librsvg, and libx264. Add the `deadlift` argument to build the deadlift clip. If an MP4 changes, update the PWA version and cache fingerprint.
 
-## Texto para el formulario
+## Before submission
 
-**Project** — BARRA VBT · Bench press video review
+- [x] Register and configure the OAuth pilot with `read-workout` as its sole scope. Hevy also shows the username and avatar during consent. The server discards both. [Server setup](../../hevy-server/README.md)
+- [x] Publish the privacy notice and test the HTTPS pilot with one real account. [Privacy notice][privacy]
+- [ ] Repeat with a second real Hevy account in a separate browser and verify account isolation. Test live session expiry during the pilot. Keep private workout data and videos out of the repository.
+- [ ] Test squat and deadlift with real videos on a physical phone.
+- [ ] Confirm the judges can authorize BARRA with their own Hevy accounts. The test integration supports up to ten accounts. Check whether integration review is needed for wider access. [Developer Portal][portal] · [Rules][rules]
+- [ ] Confirm the live version and corresponding source revision, then prepare the live link and three screenshots for the form. The deadline is **January 16, 2027 at 11:59 p.m. PST / January 17 at 04:59 in Argentina**. [Official form][form] · [Hevy Labs][labs] · [Rules][rules]
 
-**Category** — Best Niche Solution
-
-**Short description** — Powerlifters can select a squat, bench press or deadlift set from Hevy and review bar speed from a side-view video on their phone. BARRA separates the press from the unrack and rerack. It flags uncertain attempts and keeps the video on the device.
-
-**Why it matters** — A paused double can look like three lifts when a tracker counts the handoff. BARRA shows the logged count alongside confirmed and uncertain reps. Lifters can replay each press, adjust its boundaries, then compare vertical speed and velocity loss. The original workout stays unchanged.
-
-**Try the sample** — Open the English demo. Pick the second 100 kg double and choose Load demo video. Compare the two presses. Change to the 225 lb triple to see how BARRA flags a mismatch. The clip is synthetic and uses a 45 cm plate.
-
-**Test with a pilot account** — Open **Hevy sets**, select Connect Hevy and approve workout read access. Load workouts and select a workout, lift and set. BARRA supports the squat, bench press and deadlift. Choose a local side-view video, mark the top and bottom of the plate, confirm its diameter and review the results. Disconnect clears this session.
-
-**Source** — [acantatore/powerlifting](https://github.com/acantatore/powerlifting). Usar la revisión final que corresponda al entorno de prueba.
-
-**Live URL** — [BARRA](https://barra-vbt-production.up.railway.app/?lang=en) · [Privacy notice](https://barra-vbt-production.up.railway.app/privacy.html#en). Verificar con una cuenta externa antes del envío.
-
-## Antes de enviar
-
-- [x] Completar el [registro y la configuración](../../hevy-server/README.md). Verificar que el único permiso solicitado sea `read-workout`. Hevy también muestra usuario y foto en su consentimiento. El servidor descarta ambos.
-- [x] Publicar el [aviso de privacidad](https://barra-vbt-production.up.railway.app/privacy.html) con contacto, destinatarios, finalidad, base aplicable y retención.
-- [x] Probar en HTTPS con una cuenta real la cancelación, la autorización, el retorno, la paginación y la selección de series. Con el clip sintético se verificaron la coincidencia, la discrepancia y la revisión cuadro a cuadro. Al desconectar se vaciaron los selectores y la carga importada. También se verificó la revocación desde Hevy.
-- [ ] Repetir con otra cuenta en un navegador independiente y comprobar el aislamiento. Validar el vencimiento durante el piloto y probar sentadilla y peso muerto en un teléfono físico. Mantener las filmaciones y los entrenamientos privados fuera del repositorio.
-- [ ] Confirmar acceso para los jueces con sus propias cuentas. El [portal](https://developers.hevy.com/) admite hasta diez cuentas en pruebas. Consultar la revisión que corresponda antes de habilitar el acceso general.
-- [ ] Adjuntar tres capturas y la URL verificada al [formulario](https://developers.hevy.com/labs). Según las [bases](https://www.hevyapp.com/labs/rules/), el plazo termina el 17 de enero de 2027 a las 04:59 de Argentina. Revisar el [sitio del concurso](https://www.hevyapp.com/labs/) antes del envío.
+[app]: https://barra-vbt-production.up.railway.app/?lang=en
+[squat]: https://barra-vbt-production.up.railway.app/?demo=squat&lang=en
+[bench]: https://barra-vbt-production.up.railway.app/?demo=bench&lang=en
+[deadlift]: https://barra-vbt-production.up.railway.app/?demo=deadlift&lang=en
+[privacy]: https://barra-vbt-production.up.railway.app/privacy.html#en
+[repo]: https://github.com/acantatore/powerlifting
+[pr18]: https://github.com/acantatore/powerlifting/pull/18
+[portal]: https://developers.hevy.com/
+[form]: https://form.typeform.com/to/CEbSAyiA
+[labs]: https://www.hevyapp.com/labs/
+[rules]: https://www.hevyapp.com/labs/rules/
