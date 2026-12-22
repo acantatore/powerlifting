@@ -53,11 +53,26 @@ def check_reps(page):
     values = page.evaluate("reps.map(r=>r.mean)")
     assert abs(values[0] - .5) < .04 and abs(values[1] - 1/3) < .04, values
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(page.locator("#ghost-current")).to_have_value("Rep 2")
+    expect(page.locator("#ghost-reference")).to_have_value("Rep 1")
+    expect(page.locator("#ghost .insight-note")).to_contain_text("+0,30 s")
+    page.click("#ghost-play")
+    expect(page.locator("#ghost-hide")).to_be_visible()
+    expect(page.locator("#interval")).to_contain_text("Tramo 2")
+    page.click("#ghost-hide")
+    expect(page.locator("#sticking button")).to_have_count(0)
+    page.click("#coachPreview")
+    expect(page.locator("#coachDownload")).to_be_enabled()
+    with page.expect_download() as card:
+        page.click("#coachDownload")
+    assert card.value.path().read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     # Sin carga, potencia, volumen ni intensidad en el CSV de un vínculo.
     for row in page.evaluate("exportData().slice(1)"):
         assert all(row.split(';')[i] == '' for i in (2, 8, 17, 19)), row
     page.locator("#rows tr").first.click()
     page.click("#aNext")
+    expect(page.locator("#ghost")).to_be_hidden()
+    expect(page.locator("#coachCard")).to_be_hidden()
     expect(page.locator("#hevy-doubtful")).to_have_text("1")
     expect(page.locator("#hevy-confirmed")).to_have_text("1")
     expect(page.locator("#linkedComparison")).to_contain_text("1 confirmada · 1 dudosa", timeout=1500)
@@ -180,11 +195,41 @@ def check_link(page, origin):
     expect(page.locator("#sessionName")).to_contain_text("Banca A")
     page.click("#saveSet")
     expect(page.locator("#sessionClock")).to_contain_text("1 serie")
+    expect(page.locator("#ghost-reference option")).to_have_count(1)
     language(page, "en")
     expect(page.locator("#sessionClock")).to_contain_text("1 set")
     expect(page.locator("#sessionName")).to_contain_text("Banca A")
     assert page.evaluate("exportData()[1].split(';').slice(0,3)") == ["Bench press", "Side view", "97.5"]
     print("OAuth simulado, paginación, clip local, revisión, respaldo y desconexión OK")
+
+
+def check_ghost_history(page):
+    # Cargar el mismo archivo como un análisis nuevo, sin cuenta ni conexión.
+    page.get_by_role("button", name="Banca", exact=True).click()
+    page.set_input_files("#file", ROOT / "barra-vbt/bench-demo.mp4")
+    screen = page.locator("#screen")
+    expect(screen).to_be_visible()
+    size = screen.bounding_box()
+    for y in (68, 248):
+        screen.tap(position={"x": 240*size["width"]/640, "y": y*size["height"]/480})
+    page.fill("#kg", "97.5")
+    page.click("#run")
+    reference = page.locator("#ghost-reference")
+    expect(reference).to_contain_text("Mejor local", timeout=30000)
+    reference.select_option(label="Mejor local")
+    page.click("#ghost-play")
+    expect(page.locator("#ghost-hide")).to_be_visible()
+    page.fill("#kg", "100")
+    expect(reference).not_to_contain_text("Mejor local")
+    expect(page.locator("#ghost-hide")).to_be_hidden()
+    page.fill("#kg", "97.5")
+    expect(reference).to_contain_text("Mejor local")
+    page.select_option("#variation", "pausa")
+    expect(reference).not_to_contain_text("Mejor local")
+    page.select_option("#variation", "")
+    expect(reference).to_contain_text("Mejor local")
+    page.click("#reset")
+    print("Ghost Rep con historial local, cambio de carga y variación sin conexión OK")
 
 
 def check_offline(page, origin, output):
@@ -219,6 +264,7 @@ def check_offline(page, origin, output):
     page.click("#finishSession")
     expect(page.locator("#activeWorkout")).to_be_hidden()
     print("Dos sesiones independientes en el mismo día y recuperación sin red OK")
+    check_ghost_history(page)
     page.click("#hevy-panel > summary")
     page.click("#hevy-try")
     choose(page)
@@ -266,6 +312,17 @@ def check_offline(page, origin, output):
         expect(page.locator("#hevy-description")).to_contain_text(title)
         expect(page.locator("#kg")).to_have_value(kg)
         expect(page.locator("#hevy-comparison")).to_contain_text("Counts match")
+        expect(page.locator("#ghost-play")).to_be_visible()
+        expect(page.locator("#coachPreview")).to_be_visible()
+        if lift == "Peso muerto":
+            marker = page.locator("#sticking button")
+            expect(marker).to_have_count(1)
+            expect(marker).to_have_attribute("data-rep", "2")
+            marker.click()
+            expect(page.locator("#interval")).to_contain_text("Segment 2")
+            page.wait_for_function("!v.seeking && v.currentTime > 4.5 && v.currentTime < 5.0")
+        else:
+            expect(page.locator("#sticking button")).to_have_count(0)
         language(page, "es")
     page.click("#hevy-disconnect")
     expect(page.locator("#kg")).to_have_value("")

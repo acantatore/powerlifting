@@ -1,0 +1,32 @@
+#ghost .ghost-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  gap: 12px;
+  margin-block: 12px;
+}
+#ghost label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--lime);
+  font-size: 14px;
+  font-weight: bold;
+}
+#ghost label + label { color: #60dbff }
+#ghost select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: #202225;
+  color: white;
+  cursor: pointer;
+  font: 16px Arial, sans-serif;
+}
+#ghost .ghost-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 12px;
+}

@@ -59,6 +59,12 @@
 #sessionHistory .row.wrap,#sessionHistory p,#sessionCompare p{margin:8px 0;font-size:14px}
 #effort #setNoteLabel{flex:1 1 160px}
 #effort #setNotes{width:100%}
+#insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px;align-items:start}
+.insight{min-width:0;background:#202325;border:1px solid var(--edge);border-radius:12px;padding:16px}
+.insight-title{font-size:18px;line-height:1.25;letter-spacing:-.4px;margin:0 0 10px;font-weight:700}
+.insight-note{color:#bfc5c4;font-size:14px;line-height:1.45;margin:8px 0;overflow-wrap:anywhere}
+.insight button{font-size:14px;padding:10px 12px;min-height:42px}
+.insight :is(button,select):focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 @media(max-width:580px){
  #activeWorkout{flex-basis:100%}
  #sessionFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -1,5 +1,6 @@
 // node test-bench-demo.cjs (requiere FFmpeg). Seguimiento del MP4 ya comprimido.
 const assert=require('node:assert/strict')
+require('./sticking.js')
 const {readFileSync}=require('node:fs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
@@ -61,6 +62,9 @@ async function analyze(){
  assert.equal(deadlift.length,240)
  const pulls=detect(deadlift,45/200/90,.14,false,false,true)
  assert.equal(pulls.length,2)
+ const slowdowns=pulls.map(rep=>BARRA_STICKING.detect(deadlift,.0025,rep))
+ assert.equal(slowdowns[0],null)
+ assert.ok(slowdowns[1] && Math.abs(slowdowns[1].cm-27.5)<3)
  for(const [i,r] of pulls.entries()){
   assert.ok(!r.reason,r.reason)
   assert.equal(r.t,[.8,4][i])

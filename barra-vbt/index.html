@@ -21,6 +21,8 @@ nav button{margin-left:auto}
 @media(max-width:480px){nav{gap:4px}nav .logo{font-size:17px;gap:3px}nav .logo svg{width:25px!important}nav button.plain{padding:5px;font-size:13px}nav button svg{display:none}#language{font-size:13px;padding:4px}.tabs button{min-width:0}}
 </style><link rel=stylesheet href="vbt.css">
 <link rel=stylesheet href="hevy.css">
+<link rel=stylesheet href="ghost.css">
+<link rel=stylesheet href="sticking.css">
 <header><nav><div class=logo><svg style="width:39px;height:35px;stroke:var(--lime);stroke-width:3" viewBox="0 0 36 30"><path d="M3 19l6-10m-2 15L18 5M12 15h13m-7 10L29 6m-2 15 6-10"/></svg>BARRA</div><button class=plain onclick="guide.showModal()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></svg>Cómo filmar</button><select id="language" aria-label="Idioma"><option value="es" lang="es">Español</option><option value="en" lang="en">English</option></select></nav></header>
 <div id=pwa-bar><span id=pwa-status class=pwa-status role=status></span><button id=pwa-install hidden>Instalar app</button><button id=pwa-update hidden>Actualizar</button><label class=pick>Restaurar respaldo<input id=pwa-restore type=file accept=application/json hidden></label><button id=pwa-backup>Respaldo</button></div>
 <main><h1>Velocidad de la barra</h1><p>Medí la velocidad, el recorrido y la pérdida de velocidad de cada serie.</p>
@@ -111,6 +113,11 @@ nav button{margin-left:auto}
 <div id=out class=box hidden><div class=spread><h2 id=title></h2><button id=csv>Descargar CSV</button></div><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Editar objetivos</button></div>
 <p id=linkedComparison hidden role=status></p>
 <small>Media en m/s y pérdida en % · La línea blanca marca el objetivo.</small><div id=bars></div><div id=summary></div>
+<div id="insights">
+  <section id="ghost" class="insight" hidden></section>
+  <section id="sticking" class="insight" hidden></section>
+  <section id="coach" class="insight" hidden></section>
+</div>
 <div class="row wrap" id=effort>
 <label>RPE de la serie<input id=rpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label>
 <label>Guardar en<select id=setDestination><option value=profile>Solo perfil</option></select></label>
@@ -125,4 +132,9 @@ nav button{margin-left:auto}
 <dialog id=guide><h2>Cómo filmar tu serie</h2><ol><li>Mantené la cámara fija y nivelada a la altura media del recorrido. Para perfil, apuntá perpendicular al disco. Para sentadilla a ¾ trasero, filmá en diagonal desde atrás, a unos 45° del perfil, con suficiente distancia y sin gran angular. Evitá la toma desde atrás de frente.</li><li>Usá buena luz, cámara fija y velocidad normal. Evitá zoom, cortes y cámara lenta. Si podés, grabá a 60 fps.</li><li>Mantené el disco entero visible y el centro despejado. Medí el diámetro exterior de tu disco.</li><li>Elegí el instante previo a la primera repetición. Marcá el borde superior y el inferior sobre una línea que cruce el centro. En ¾ trasero, tocá además el extremo derecho o izquierdo del óvalo, a media altura. Usá siempre la misma cara del disco. En esta vista la app exige una bajada previa para evitar contar la salida del rack. Verificá que la cruz siga el centro del óvalo durante la serie. El extremo de la manga puede quedar desplazado.</li></ol><button class=primary onclick="guide.close()">Entendido</button></dialog>
 <script src="i18n.js"></script>
 <script src="hevy.js"></script>
-<script src="app.js"></script><script src="sessions.js"></script><script src="idb.js"></script><script src="vbt.js"></script><script src="backup.js"></script><script src="pwa-config.js"></script><script src="pwa.js"></script></html>
+<script src="app.js"></script><script src="sessions.js"></script><script src="idb.js"></script><script src="vbt.js"></script>
+<script src="ghost.js"></script>
+<script src="sticking.js"></script>
+<script src="coach.js"></script>
+<script src="insights.js"></script>
+<script src="backup.js"></script><script src="pwa-config.js"></script><script src="pwa.js"></script></html>
