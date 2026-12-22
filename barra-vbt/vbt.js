@@ -227,7 +227,15 @@ $('saveSet').onclick=async()=>{
     excluidas por separado. El destino de SESIÓN se captura ACÁ, antes de
     cualquier await, para que un reintento no cambie de destino; el bloque se
     resuelve por lift en cada guardado (ver persistReviewedSet). */
- const rep=r=>({meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration})
+ const session=$('setDestination')?.value==='profile'?null:activeSession
+ function rep(r){
+  const data={meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration}
+  if(session && window.BARRA_GHOST){
+   const path=window.BARRA_GHOST.pathFor(r,points,scale)
+   if(path)data.pathCm=path
+  }
+  return data
+ }
  // Los candidatos sin confirmar no son exclusiones recuperables. Conservar
  // la numeración original aun si un tramo no llega al historial ni al CSV.
  const marked=all.flatMap((r,i)=>r.reason?[]:[{...rep(r),seq:i+1,included:reps.includes(r)}])
@@ -238,7 +246,6 @@ $('saveSet').onclick=async()=>{
   }
   return
  }
- const session=$('setDestination')?.value==='profile'?null:activeSession
  const choice=session&&$('blockChoice')?.value
  const replaceSetId=choice&&choice.startsWith('replace:')?choice.slice(8):null
  if(replaceSetId&&!confirm(ui('¿Reemplazar las mediciones de la serie elegida? Se conservará su lugar en el bloque y su vínculo con el perfil.')))return
@@ -423,7 +430,8 @@ function renderBlockChoices(){
  const select=$('blockChoice')
  if(!select)return
  const inSession=!!activeSession&&$('setDestination').value!=='profile'
- for(const id of ['setVariation','setNoteLabel','setBlock'])$(id).hidden=!inSession
+ $('setVariation').hidden=!inSession && (example || usingHevy() || !window.BARRA_INSIGHTS)
+ for(const id of ['setNoteLabel','setBlock'])$(id).hidden=!inSession
  const options=[['',ui('Agregar serie')],['new',ui('Iniciar otro bloque')]]
  const variation=$('variation').value||null
  for(const set of activeSets){
@@ -452,7 +460,10 @@ function displayActive(s,sets){
 }
 if(_ns){
  $('setDestination').onchange=renderBlockChoices
- $('variation').onchange=renderBlockChoices
+ $('variation').onchange=()=>{
+  renderBlockChoices()
+  window.BARRA_INSIGHTS?.refreshGhost()
+ }
  $('v')?.addEventListener?.('loadstart',()=>{
   $('setNotes').value=''
   $('blockChoice').value=''
@@ -473,6 +484,7 @@ async function refreshSessionUI(adapter){
  const [blocks,sets]=s?await Promise.all([adapter.all('blocks'),adapter.all('sets')]):[[],[]]
  if(version!==activeVersion)return
  displayActive(s,s?orderedSets(blocks,sets,s):[])
+ window.BARRA_INSIGHTS?.refreshGhost()
  if(historyVisible)await renderHistory(adapter)
 }
 async function refreshAfterSave(adapter,snap){

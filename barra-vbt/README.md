@@ -25,6 +25,16 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 3. Cargá el video y buscá el cuadro previo a la primera repetición. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
 4. Analizá la serie y comprobá que la cruz siga el centro del disco. Excluí las detecciones incorrectas antes de guardar la serie o exportar el CSV.
 
+## Revisar y compartir una serie en 1.17.0
+
+Para probar las tres herramientas juntas, elegí **Peso muerto → Series de Hevy → Probar sin cuenta**, seleccioná la serie de **180 kg × 2** y tocá **Cargar video de prueba**. En el segundo tirón simulado la barra se frena aproximadamente a media altura y vuelve a acelerar. Los dos tirones recorren 55 cm en 1,10 s y 1,50 s.
+
+- **Ghost Rep**. Elegí la repetición del video y la referencia. Tocá **Ver comparación** para superponer el disco celeste sobre la subida. Ambas trayectorias arrancan en el mismo punto y avanzan al mismo ritmo de reproducción. Si la referencia termina antes, el disco celeste queda en su posición final. Las diferencias de velocidad media y tiempo se calculan como video menos referencia.
+- **Sticking Point**. Tocá el resultado de una repetición para ir al cuadro marcado en naranja. La altura se mide desde el comienzo de la subida y el tiempo desde el inicio del video. Es una estimación 2D del mínimo de velocidad entre una desaceleración y una recuperación. El detector suaviza la señal en ventanas de 200 ms, busca entre el 10 y el 90 % del recorrido y descarta señales cortas, con pérdida de seguimiento o sin recuperación clara. Falta validarlo con levantamientos reales.
+- **Coach Card**. Abrí **Vista previa** para revisar las subidas, velocidades medias y pérdida final de las repeticiones confirmadas. Descargá el PNG o tocá **Compartir** si el navegador admite compartir archivos. La tarjeta identifica las simulaciones y los análisis parciales. Incluye la carga manual cuando está disponible y omite la carga de series vinculadas, los datos de Hevy y las imágenes del video.
+
+Para comparar con **Mejor local**, guardá el análisis con **Sesión y perfil** o **Solo sesión**. En un video propio sin vínculo con Hevy, ingresá la misma carga y elegí la misma variación, ejercicio y vista. La referencia es la repetición incluida más rápida con una trayectoria válida en otra serie guardada. Las sesiones nuevas y sus respaldos guardan coordenadas relativas en centímetros a 30 Hz. Las series antiguas sin trayectoria y los resúmenes de **Solo perfil** siguen disponibles para consultar sus métricas.
+
 ## Sesiones y perfil local
 
 1. Tocá **Nueva sesión** antes de entrenar o desde el resultado del primer video. Podés cargar una fecha anterior, título y notas. El reloj muestra la sesión activa y la cantidad de series. La app ofrece reanudarla o terminarla antes de crear otra.
@@ -108,7 +118,7 @@ Tocá **Compartir → Agregar a pantalla de inicio**. iOS no muestra botón de i
 
 ### Qué se guarda y qué no
 
-El service worker precachea la versión del *shell* (HTML, JS, CSS, manifest, íconos y los dos videos sintéticos). Los videos que elegís, los cuadros decodificados, las URLs `blob:` y las exportaciones CSV quedan fuera de la caché y nunca se persisten por defecto. La ruta de embed (`/embed/`) no se cachea ni recibe el fallback de navegación.
+El service worker precachea la versión del *shell* (HTML, JS, CSS, manifest, íconos y los tres videos sintéticos). Los videos que elegís, los cuadros decodificados, las URLs `blob:` y las exportaciones CSV quedan fuera de la caché y nunca se persisten por defecto. La ruta de embed (`/embed/`) no se cachea ni recibe el fallback de navegación.
 
 ### Respaldo y restauración
 
@@ -129,6 +139,7 @@ Una actualización se descarga en segundo plano y queda en espera; la app la apl
 
 Desde `barra-vbt/` usá Node.js 22 o más reciente. Las pruebas de video requieren FFmpeg.
 
+- `node test-ghost.cjs`, `node test-sticking.cjs` y `node test-coach.cjs` cubren las tres herramientas de revisión. La prueba móvil también verifica el historial local, la descarga de PNG y la navegación al punto de desaceleración sin conexión.
 - `node test-sessions.cjs` cubre operaciones, migraciones y respaldos. Para probar la interfaz con IndexedDB real, ejecutá `node test-session-ui.cjs` con Playwright disponible para Node y Chromium instalado. La variable `CHROME_PATH` permite indicar el ejecutable.
 - `node test-bench.cjs` y `node test-bench-demo.cjs` cubren la segmentación y el seguimiento sobre píxeles.
 - `node test-deadlift.cjs` prueba el seguimiento del disco, el despegue, las pausas, la vuelta al piso y los motivos de revisión.

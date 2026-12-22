@@ -80,6 +80,7 @@ function demoTitle(){return tr('Ejemplo simulado · ')+tr(viewName())+' · '+tr(
 let videoRequest=0
 async function loadVideo(f){
  if(busy)return
+ window.BARRA_INSIGHTS?.clear()
  const request=++videoRequest
  if(url)URL.revokeObjectURL(url)
  url=null
@@ -129,6 +130,7 @@ v.onloadeddata=()=>{
 }
 function resetVideo(){
  videoRequest++
+ window.BARRA_INSIGHTS?.clear()
  closeReview()
  hevyPanel?.update(null)
  if(linkedSet)linkedSet.previousKg=''
@@ -146,7 +148,10 @@ window.BARRA_RESET=()=>new Promise(ok=>{
  const wait=()=>{if(busy)return setTimeout(wait,40);resetVideo();ok()}
  wait()
 })
-function resetMarks(){closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()}
+function resetMarks(){
+ window.BARRA_INSIGHTS?.clear()
+ closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()
+}
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
@@ -169,6 +174,10 @@ function draw(p){
   else ctx.ellipse(x,y,Math.abs(marks[2][0]-center()[0]),r,0,0,Math.PI*2)
  }else ctx.arc(x,y,r,0,7)
  ctx.stroke();ctx.beginPath();ctx.moveTo(x-10,y);ctx.lineTo(x+10,y);ctx.moveTo(x,y-10);ctx.lineTo(x,y+10);ctx.stroke()
+ if(!busy && !$('out').hidden){
+  window.BARRA_GHOST?.draw(ctx,v.currentTime)
+  window.BARRA_STICKING?.draw(ctx,v.currentTime)
+ }
 }
 canvas.onclick=e=>{
  if(busy||v.seeking||(points.length&&!remark))return
@@ -312,6 +321,7 @@ async function run(preview=false,resumeAt=null){
  const end=Math.min(start+(preview?1:90),trimEnd??+$('seek').max)
  if(end-start<.3)return msg('Elegí un inicio anterior al fin de la serie.')
  lock(true);halt=false;warning='';remark=false;recovery=null
+ window.BARRA_INSIGHTS?.clear()
  $('resume').hidden=$('out').hidden=true
  try{
   const track=tracker(frame(),x,y,r,lift==='Peso muerto'||lift==='Banca')
@@ -639,6 +649,7 @@ function render(notify=true){
  })
  showMetrics(m)
  updateLinkedSet()
+ window.BARRA_INSIGHTS?.render()
  const pending=all.some(r=>r.reason&&!r.excluded)
  const note=!all.length?tr('No se detectaron subidas suficientes. Revisá la escala y el encuadre.'):
   pending?tr('Los tramos en naranja quedan fuera del guardado y del CSV. Revisalos antes de guardar.'):''
