@@ -103,7 +103,7 @@ function refresh(){
  persist();profile();if(points.length&&!busy)render()
 }
 for(let id of ['goal','limit','rm','mvt','kg'])$(id).oninput=refresh
-$('edit').onclick=()=>{$('config').open=true;$('config').scrollIntoView({behavior:'smooth'})}
+$('edit').onclick=()=>{$('settings')?.showModal();$('config').open=true;$('config').scrollIntoView({behavior:'smooth'})}
 function save(e){
  /* Si persist falla (p. ej. cuota agotada) se deshace el append in-memory:
     el perfil no debe conservar una entrada que no quedó en el storage. */
@@ -230,7 +230,7 @@ $('saveSet').onclick=async()=>{
  const session=$('setDestination')?.value==='profile'?null:activeSession
  function rep(r){
   const data={meanMs:r.mean,peakMs:r.peak,startS:r.t,travelCm:r.dist*100,durationS:r.duration}
-  if(session && window.BARRA_GHOST){
+  if(session && window.BARRA_INSIGHTS?.enabled){
    const path=window.BARRA_GHOST.pathFor(r,points,scale)
    if(path)data.pathCm=path
   }
@@ -430,7 +430,7 @@ function renderBlockChoices(){
  const select=$('blockChoice')
  if(!select)return
  const inSession=!!activeSession&&$('setDestination').value!=='profile'
- $('setVariation').hidden=!inSession && (example || usingHevy() || !window.BARRA_INSIGHTS)
+ $('setVariation').hidden=!inSession && (example || usingHevy() || !window.BARRA_INSIGHTS?.enabled)
  for(const id of ['setNoteLabel','setBlock'])$(id).hidden=!inSession
  const options=[['',ui('Agregar serie')],['new',ui('Iniciar otro bloque')]]
  const variation=$('variation').value||null
@@ -883,6 +883,8 @@ function extra(m,i){
  return [fmt(m.loss[i]),m.goal?fmt(v-m.goal):'—',m.kg?Math.round(m.kg*9.81*v):'—']
 }
 function showMetrics(m){
+ const more=$('extraStats')
+ more?.replaceChildren()
  $('stats').replaceChildren();$('bars').replaceChildren()
  $('saveSet').disabled=!!(usingHevy()||example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
  $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.'):example?ui('El ejemplo no se guarda en el perfil.'):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga total para ver potencia y guardar la serie.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
@@ -890,11 +892,19 @@ function showMetrics(m){
  let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui('Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
  if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media¹'),Math.round(m.kg*9.81*m.mean)+' W'])
  if(m.intensity)list.push([ui('Carga / 1RM'),fmt(m.intensity)+' %'])
- $('stats').innerHTML=list.map(([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>').join('')
+ const stat=([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>'
+ if(more){
+  $('stats').innerHTML=[list[0],list[1],list[3]].map(stat).join('')
+  more.innerHTML=[list[2],...list.slice(4)].map(stat).join('')
+ }else $('stats').innerHTML=list.map(stat).join('')
  let max=Math.max(m.best,m.goal||0)*1.05
  reps.forEach((r,i)=>{
- let el=document.createElement('div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
+ let el=document.createElement(more?'button':'div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
  el.innerHTML='<b>'+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',globalThis.BARRA_I18N?.decimal??',')+' %</span>'
+ if(more){
+  el.setAttribute('aria-label',ui('Reproducir')+' · '+(i+1)+' · '+fmt(r.mean)+' m/s · '+fmt(m.loss[i])+' %')
+  el.onclick=()=>playRep(r)
+ }
  $('bars').append(el)
  })
  $('summary').textContent=(m.goal?m.hit+ui(' de ')+m.n+ui(m.hit===1?' alcanzó ':' alcanzaron ')+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.':ui('No alcanzaste el límite del ')+m.limit+' %.'):'')

@@ -4,6 +4,9 @@
   const ghost = $('ghost')
   const sticking = $('sticking')
   const coach = $('coach')
+  const advanced = $('advanced')
+  const key = 'barra.advanced'
+  try { advanced.checked = localStorage.getItem(key) === '1' } catch {}
   let historyRequest = 0
   let database
   let reference = null
@@ -74,7 +77,7 @@
 
   async function refreshGhost(reload = true) {
     const request = ++historyRequest
-    if (busy || $('out').hidden || !reps.length || !points.length) return
+    if (!advanced.checked || busy || $('out').hidden || !reps.length || !points.length) return
     const state = {...context(), root: ghost}
     const saved = reviewSource === all ? lastSnap : null
     const variation = $('variation').value || activeSession?.variation || null
@@ -103,7 +106,7 @@
 
   function render() {
     renderBlockChoices()
-    if (!reps.length) {
+    if (!advanced.checked || !reps.length) {
       clear()
     } else {
       const state = context()
@@ -114,5 +117,9 @@
     redraw()
   }
 
-  window.BARRA_INSIGHTS = {clear, render, refreshGhost}
+  advanced.onchange = () => {
+    try { localStorage.setItem(key, advanced.checked ? '1' : '0') } catch {}
+    if (!$('out').hidden) render()
+  }
+  window.BARRA_INSIGHTS = {clear, render, refreshGhost, get enabled() { return advanced.checked }}
 })()

@@ -4,7 +4,7 @@ Aplicación web para analizar sentadilla, press de banca y peso muerto desde un 
 
 ## Idioma
 
-Elegí **Español** o **English** en la barra superior. La app arranca en español y recuerda la elección en este navegador. En la vista integrada, el idioma se conserva solo mientras está abierto el iframe. Los dos idiomas están disponibles sin conexión en la PWA.
+Elegí **Español** o **English** en **Ajustes** (arriba a la derecha) o en la barra superior de la vista integrada. La app arranca en español y recuerda la elección en este navegador. En la vista integrada, el idioma se conserva solo mientras está abierto el iframe. Los dos idiomas están disponibles sin conexión en la PWA.
 
 Cambiar de idioma conserva el video, las marcas, las repeticiones revisadas, la sesión y la selección de Hevy. El CSV de análisis usa los encabezados y decimales del idioma elegido. Los respaldos, los identificadores del protocolo y el formato del CSV de sesiones se mantienen compatibles.
 
@@ -21,11 +21,13 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 ## Analizar una serie
 
 1. Filmá de perfil con cámara fija, sin cámara lenta y con el disco entero visible.
-2. Elegí el ejercicio y configurá el objetivo de velocidad y el límite de pérdida.
-3. Cargá el video y buscá el cuadro previo a la primera repetición. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
-4. Analizá la serie y comprobá que la cruz siga el centro del disco. Excluí las detecciones incorrectas antes de guardar la serie o exportar el CSV.
+2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Ver ejemplo**. Los objetivos de velocidad y pérdida se pueden cambiar en **Ajustes → Objetivos VBT**.
+3. Para sentadilla, elegí el ángulo después de cargar el video. Buscá el cuadro previo a la primera repetición. Si necesitás acortar el clip, abrí **Recortar y previsualizar**. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
+4. Confirmá el diámetro para analizar. Tocá la barra de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y detalle por repetición** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
 
-## Revisar y compartir una serie en 1.17.0
+## Análisis avanzado
+
+En la interfaz 1.18.0, **Ajustes → Análisis avanzado** habilita las tres herramientas de la 1.17.0. La preferencia empieza desactivada y se recuerda en el navegador. Las series guardadas con la opción apagada conservan sus métricas, pero no agregan una trayectoria para usar como referencia de Ghost Rep. Las referencias anteriores siguen disponibles al reactivar la opción.
 
 Para probar las tres herramientas juntas, elegí **Peso muerto → Series de Hevy → Probar sin cuenta**, seleccioná la serie de **180 kg × 2** y tocá **Cargar video de prueba**. En el segundo tirón simulado la barra se frena aproximadamente a media altura y vuelve a acelerar. Los dos tirones recorren 55 cm en 1,10 s y 1,50 s.
 
@@ -96,9 +98,9 @@ Verificá la URL antes de instalar. Abrí la aplicación servida por HTTPS. La v
 **2. Instalar desde el teléfono**
 
 1. En Chrome actualizado, abrí la URL HTTPS de BARRA con conexión.
-2. Tocá **Instalar app** en la barra superior. Si no aparece, tocá el menú de Chrome (⋮) → **Agregar a pantalla de inicio** → **Instalar** o **Instalar aplicación**. El texto puede variar con la versión de Chrome.
+2. Tocá **Instalar app** en **Ajustes**. Si no aparece, tocá el menú de Chrome (⋮) → **Agregar a pantalla de inicio** → **Instalar** o **Instalar aplicación**. El texto puede variar con la versión de Chrome.
 3. Confirmá y buscá el ícono BARRA en la pantalla de inicio o en el lanzador de aplicaciones.
-4. Esperá el estado **Listo sin conexión**. Aparece recién cuando el service worker controla la página y todos los archivos necesarios están en caché. Si quedó incompleto, abrí nuevamente con conexión y esperá a que termine.
+4. En **Ajustes**, esperá el estado **Listo sin conexión**. Aparece recién cuando el service worker controla la página y todos los archivos necesarios están en caché. Si quedó incompleto, abrí nuevamente con conexión y esperá a que termine.
 
 **3. Comprobar que funciona en el gimnasio sin internet**
 
@@ -122,7 +124,7 @@ El service worker precachea la versión del *shell* (HTML, JS, CSS, manifest, í
 
 ### Respaldo y restauración
 
-Los botones **Respaldo** y **Restaurar respaldo** de la barra superior exportan e importan los perfiles, sesiones, bloques, series y repeticiones como un JSON versionado. La importación también admite perfiles de la versión 1. La restauración valida el formato antes de escribir y, si hay claves existentes, pide confirmación antes de reemplazarlas. Sirve para pasar el historial entre dispositivos o contextos de almacenamiento.
+Los botones **Respaldo** y **Restaurar respaldo** de **Ajustes** exportan e importan los perfiles, sesiones, bloques, series y repeticiones como un JSON versionado. La importación también admite perfiles de la versión 1. La restauración valida el formato antes de escribir y, si hay claves existentes, pide confirmación antes de reemplazarlas. Sirve para pasar el historial entre dispositivos o contextos de almacenamiento.
 
 ### Actualizaciones
 

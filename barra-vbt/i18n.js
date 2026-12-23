@@ -2,6 +2,19 @@
 (() => {
   'use strict'
   const english = {
+    "Diámetro (cm)": "Diameter (cm)",
+    "Ajustes": "Settings",
+    "Análisis avanzado": "Advanced analysis",
+    "Aplicación y respaldos": "App and backups",
+    "El video se procesa en tu dispositivo.": "Video is processed on your device.",
+    "Recortar y previsualizar": "Trim and preview",
+    "Ver resultados": "View results",
+    "Ver video": "View video",
+    "Ejemplo simulado": "Simulated example",
+    "Tocá una repetición para verla en el video.": "Tap a rep to replay it.",
+    "La línea blanca marca el objetivo.": "The white line marks your target.",
+    "Recorrido y detalle por repetición": "Bar path and rep details",
+    "Otro video": "New video",
     "Barra · Análisis de velocidad": "BARRA · Bar speed analysis",
     "Cómo filmar": "Filming tips",
     "Instalar app": "Install app",
