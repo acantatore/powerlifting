@@ -141,6 +141,85 @@ def check_simple_view(page, origin):
     print("Vista simple, objetivos y análisis avanzado opcional OK")
 
 
+def check_oauth_preserves_work(page, origin):
+    outcome = ""
+
+    def authorize(route):
+        params = parse_qs(urlparse(route.request.url).query)
+        if outcome == "closed":
+            route.fulfill(body="Hevy")
+            return
+        result = urlencode({"state": params["state"][0], **callback_params[outcome]})
+        route.fulfill(status=302, headers={"Location": origin + "/api/hevy/callback?" + result})
+
+    callback_params = {
+        "denied": {"error": "access_denied"},
+        "error": {"error": "server_error"},
+        "connected": {"code": "fixture-code"},
+    }
+    pattern = "https://hevy.com/oauth/authorize**"
+    page.context.route(pattern, authorize)
+    page.goto(origin + "/?lang=es")
+    page.wait_for_function("navigator.serviceWorker.controller !== null")
+    page.set_input_files("#file", ROOT / "barra-vbt/demo.mp4")
+    screen = page.locator("#screen")
+    expect(screen).to_be_visible()
+    size = screen.bounding_box()
+    for y in (16, 196):
+        screen.tap(position={"x": size["width"]/2, "y": y*size["height"]/480})
+    page.fill("#diam", "44")
+    page.fill("#kg", "150")
+    page.click("#run")
+    expect(page.locator("#out")).to_be_visible(timeout=30000)
+    with page.expect_download():
+        page.evaluate("$('csv').click()")
+    assert not page.evaluate("unsaved")
+    state = "() => [v.currentSrc, marks, points, all, configValues(), $('diam').value, exportData()]"
+    before = page.evaluate(state)
+    page.click("#hevy-panel > summary")
+    for outcome, notice in [
+        ("closed", "todavía no está confirmada"),
+        ("denied", "Cancelaste la autorización"),
+        ("error", "Falló la autorización"),
+        ("connected", "Conexión lista"),
+    ]:
+        page.click("#hevy-connect")
+        expect(page.locator("#hevy-authorize")).to_be_visible()
+        if outcome == "connected":
+            # La nueva versión se activa en otra pestaña durante la autorización.
+            page.evaluate("navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        with page.context.expect_page() as opened:
+            page.click("#hevy-authorize")
+        authorization = opened.value
+        if outcome == "closed":
+            authorization.close()
+            page.click("#hevy-verify")
+        else:
+            expect(authorization.locator("#hevy-return")).to_be_visible()
+            expect(authorization.locator("#hevy-status")).to_contain_text(notice)
+            authorization.close()
+        expect(page.locator("#hevy-status")).to_contain_text(notice)
+        if outcome == "connected":
+            # Cuando la pestaña original vuelve a estar visible ya recibió el
+            # resultado de OAuth. La recarga pendiente tiene que seguir en espera.
+            assert not page.evaluate("hevyPanel.isAuthorizing()")
+            assert page.evaluate("BARRA_UNSAVED_WORK()")
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        if outcome == "closed":
+            page.click("#hevy-cancel")
+        assert page.url == origin + "/?lang=es"
+        assert page.evaluate(state) == before
+        expect(page.locator("#out")).to_be_visible()
+    page.click("#hevy-load")
+    choose(page)
+    expect(page.locator("#hevy-confirmed")).to_have_text("2")
+    page.click("#hevy-disconnect")
+    expect(page.locator("#hevy-status")).to_contain_text("desconectado")
+    assert page.evaluate(state) == before
+    page.context.unroute(pattern, authorize)
+    print("OAuth en otra pestaña conserva video, calibración y resultados ante éxito, rechazo, error o cierre")
+
+
 def check_link(page, origin):
     # Interceptar el salto al proveedor y volver al callback HTTP real de BARRA.
     def authorize(route):
@@ -400,6 +479,7 @@ if __name__ == "__main__":
             expect(page.locator("#hevy-notice")).to_have_attribute("href", "./privacy.html#en")
             assert not errors, errors
             check_simple_view(page, base)
+            check_oauth_preserves_work(page, base)
             check_link(page, base)
             shots = os.getenv("BARRA_SHOTS")
             check_offline(page, base, Path(shots) if shots else None)

@@ -24,7 +24,7 @@ const fixture = {
   ]
 }
 
-function harness({ query = '', accept = true, unsaved = false, confirm = true, replies = [] } = {}) {
+function harness({ query = '', accept = true, keepWork = false, busy = false, replies = [] } = {}) {
   const nodes = {}, requests = [], selected = [], notifications = [], navigation = [], events = {}
   const timers = new Set()
   let clears = 0, demos = 0, channel
@@ -36,7 +36,8 @@ function harness({ query = '', accept = true, unsaved = false, confirm = true, r
       for (const [, name] of html.matchAll(/id="hevy-([a-z-]+)"/g)) {
         nodes[name] = {
           value: '', textContent: '', hidden: false, disabled: false, options: [],
-          replaceChildren(...options) { this.options = options }
+          replaceChildren(...options) { this.options = options },
+          removeAttribute(name) { delete this[name] }
         }
       }
     }
@@ -50,8 +51,7 @@ function harness({ query = '', accept = true, unsaved = false, confirm = true, r
       constructor() { channel = this }
       postMessage(message) { notifications.push(message) }
     },
-    BARRA_UNSAVED_WORK: () => unsaved,
-    confirm: () => confirm
+    BARRA_BUSY: () => busy
   }
   async function fetch(path, options) {
     requests.push({ path, ...options })
@@ -68,7 +68,8 @@ function harness({ query = '', accept = true, unsaved = false, confirm = true, r
   const ui = window.BarraHevy.mount({
     onSelect(value) { selected.push(value); return accept },
     onClear() { clears++ },
-    onDemo() { demos++; return accept }
+    onDemo() { demos++; return accept },
+    keepWork: () => keepWork
   })
   function click(name) {
     assert.ok(!nodes[name].hidden && !nodes[name].disabled, 'Botón inaccesible: ' + name)
@@ -257,19 +258,54 @@ test('Si se empieza una prueba durante la verificación, la cuenta no invade la 
   assert.equal(h.requests.length, 1)
 })
 
-test('Redirección solo a Hevy y con confirmación si se perdería trabajo', async () => {
-  const url = 'https://hevy.com/oauth/authorize?state=ejemplo&scope=read-workout'
-  for (const [target, unsaved, allowed] of [
-    [url, false, true], [url, true, false],
-    [url.replace('hevy.com', 'hevy.com.example'), false, false],
-    [url + '&scope=extra', false, false]
+const authUrl = 'https://hevy.com/oauth/authorize?state=ejemplo&scope=read-workout'
+
+test('Redirección solo a Hevy. Con trabajo abierto se ofrece una pestaña aparte', async () => {
+  for (const [target, keepWork, valid] of [
+    [authUrl, false, true], [authUrl, true, true],
+    [authUrl.replace('hevy.com', 'hevy.com.example'), true, false],
+    [authUrl + '&scope=extra', false, false]
   ]) {
-    const h = harness({ replies: [disconnected, { url: target }], unsaved, confirm: false })
+    const h = harness({ replies: [disconnected, { url: target }], keepWork })
     await h.click('connect')
-    assert.deepEqual(h.navigation, allowed ? [url] : [])
+    assert.deepEqual(h.navigation, valid && !keepWork ? [authUrl] : [])
+    assert.equal(h.nodes.authorization.hidden, !valid || !keepWork)
+    assert.equal(h.nodes.authorize.href, valid && keepWork ? authUrl : undefined)
     assert.equal(h.requests[1].method, 'POST')
     assert.equal(h.requests[1].path, './api/hevy/connect')
   }
+})
+
+test('Al autorizar en otra pestaña se espera al análisis y se permite verificar sin el canal', async () => {
+  const h = harness({ keepWork: true, busy: true, replies: [
+    disconnected, { url: authUrl }, disconnected, connected
+  ] })
+  await h.click('connect')
+  let prevented = false
+  h.nodes.authorize.onclick({ preventDefault() { prevented = true } })
+  assert.ok(prevented)
+  assert.match(h.nodes.status.textContent, /termine el análisis/)
+  await h.click('verify')
+  assert.match(h.nodes.status.textContent, /todavía no está confirmada/)
+  await h.click('verify')
+  assert.equal(h.nodes.load.hidden, false)
+  assert.equal(h.nodes.authorize.href, undefined)
+  h.channel.onmessage({ data: 'oauth:connected' })
+  assert.equal(h.nodes.load.hidden, false)
+  assert.deepEqual(h.requests.map(r => r.path), [
+    './api/hevy/session', './api/hevy/connect', './api/hevy/session', './api/hevy/session'
+  ])
+})
+
+test('Cerrar la autorización y seguir sin Hevy permite volver a conectar', async () => {
+  const h = harness({ keepWork: true, replies: [disconnected, { url: authUrl }, disconnected, { url: authUrl }] })
+  await h.click('connect')
+  h.click('cancel')
+  assert.equal(h.nodes.authorize.href, undefined)
+  assert.match(h.nodes.status.textContent, /seguir con tu video/)
+  h.channel.onmessage({ data: 'oauth:denied' })
+  await h.click('connect')
+  assert.equal(h.nodes.authorize.href, authUrl)
 })
 
 test('El retorno elimina el indicador y valida la sesión, sin pedir entrenamientos', async () => {
@@ -286,6 +322,7 @@ test('El retorno elimina el indicador y valida la sesión, sin pedir entrenamien
   await tick()
   assert.equal(h.nodes.load.hidden, false)
   assert.equal(h.requests.length, 1)
+  assert.deepEqual(h.notifications, ['oauth:connected'])
 })
 
 test('Sin servidor y con el análisis ocupado siguen disponibles el flujo manual y la prueba', async () => {
