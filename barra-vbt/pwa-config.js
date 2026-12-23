@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.17.0';
+  const APP_VERSION = '1.18.0';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
@@ -35,6 +35,7 @@
     './pwa-config.js',
     './sw.js',
     './vbt.css',
+    './simple.css',
     './manifest.webmanifest',
     './icons/icon-192.png',
     './icons/icon-512.png',

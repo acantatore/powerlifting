@@ -16,12 +16,16 @@ function selectLift(next,fromHevy=false){
  lift=next
  $('views').hidden=lift!=='Sentadilla'
  loadProfile()
- for(const tab of $('tabs').children)tab.classList.toggle('sel',tab.dataset.lift===lift)
+ for(const tab of $('tabs').children){
+  tab.classList.toggle('sel',tab.dataset.lift===lift)
+  tab.setAttribute('aria-pressed',tab.dataset.lift===lift)
+ }
  if(points.length>=2)calculate()
 }
 ;['Sentadilla','Banca','Peso muerto'].forEach((n,i)=>{
  let b=document.createElement('button')
  b.dataset.lift=n
+ b.setAttribute('aria-pressed',i===0)
  b.innerHTML=icon(['M3 8h22M6 5v6m16-6v6M14 5a2 2 0 1 0-.1 0M10 8l-2 5 5 4-6 2-2 6m8-8 7 2 2 6M18 8l2 5-7 4','M2 19h23M5 19v6m17-6v6M4 15a2 2 0 1 0 .1 0M8 16h11l6 7M11 16V6M5 6h13M7 3v6m9-6v6','M19 7a2.5 2.5 0 1 0-.1 0M16 9l-8 5 5 4-2 7m5-16 1 11M3 20h22M6 17v6m16-6v6'][i])+n
  b.onclick=()=>selectLift(n)
  if(!i)b.className='sel';$('tabs').append(b)
@@ -119,6 +123,10 @@ v.onloadeddata=()=>{
  canvas.width=Math.round(k*v.videoWidth);canvas.height=Math.round(k*v.videoHeight)
  $('seek').max=Math.max(0,v.duration-.01);$('work').hidden=false;$('drop').hidden=true;$('tips').hidden=true
  trimStart=trimEnd=null
+ if($('trimming')){
+  $('trimming').open=$('breakdown').open=false
+  $('work').scrollIntoView({block:'start'})
+ }
  resetMarks()
  if(example){
   $('fileName').textContent=demoTitle()
@@ -351,7 +359,13 @@ async function run(preview=false,resumeAt=null){
  }else msg(warning||'Análisis completo. Deslizá el control para revisar el seguimiento.')
  lock(false)
  draw()
- if(points.length>=2)calculate()
+ if(points.length>=2){
+  calculate()
+  if($('breakdown')&&!$('out').hidden){
+   $('out').focus({preventScroll:true})
+   $('out').scrollIntoView({block:'start'})
+  }
+ }
 }
 $('preview').onclick=()=>run(true)
 $('run').onclick=()=>run()
@@ -655,7 +669,12 @@ function render(notify=true){
   pending?tr('Los tramos en naranja quedan fuera del guardado y del CSV. Revisalos antes de guardar.'):''
  $('note').textContent=[messageText(warning),note].filter(Boolean).join(' ')
  $('csv').disabled=!reps.length;$('restore').hidden=all.length===original.length&&all.every((r,i)=>r===original[i])
- let c=$('chart'),w=c.width=c.clientWidth*2,h=c.height=320,g=c.getContext('2d')
+ if($('breakdown')){
+  $('simulated').hidden=!example
+  $('goalKey').hidden=!m.goal
+  if(pending)$('breakdown').open=true
+ }
+ let c=$('chart'),w=c.width=(c.clientWidth||$('bars').clientWidth)*2,h=c.height=320,g=c.getContext('2d')
  let heights=points.map(p=>100*scale*(points[0].y-p.y)),lo=Math.floor(Math.min(...heights)),hi=Math.max(lo+1,Math.ceil(Math.max(...heights)))
  let Y=z=>30+(hi-z)/(hi-lo)*245,X=i=>78+i*(w-100)/(points.length-1)
  g.font='24px Arial';g.fillStyle='#bbb';g.strokeStyle='#393c40'
@@ -731,7 +750,7 @@ if(window.BarraHevy&&$('hevy')){
    else{
     // El análisis puede estar oculto tras cambiar de clip o recalibrar.
     updateLinkedSet()
-    for(const id of ['rows','stats'])$(id).replaceChildren()
+    for(const id of ['rows','stats','extraStats'])$(id).replaceChildren()
    }
   },
   onDemo(){

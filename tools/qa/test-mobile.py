@@ -39,7 +39,9 @@ def choose(page, index="0"):
 
 
 def language(page, code):
+    page.click("#openSettings")
     page.select_option("#language", code)
+    page.click("#closeSettings")
     expect(page.locator("html")).to_have_attribute("lang", code)
     expect(page.locator("#language")).to_have_attribute("aria-label", "Language" if code == "en" else "Idioma")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -53,6 +55,13 @@ def check_reps(page):
     values = page.evaluate("reps.map(r=>r.mean)")
     assert abs(values[0] - .5) < .04 and abs(values[1] - 1/3) < .04, values
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#openSettings")
+    if not page.is_checked("#advanced"):
+        expect(page.locator("#ghost")).to_be_hidden()
+        expect(page.locator("#coach")).to_be_hidden()
+        expect(page.locator("#sticking")).to_be_hidden()
+        page.check("#advanced")
+    page.click("#closeSettings")
     expect(page.locator("#ghost-current")).to_have_value("Rep 2")
     expect(page.locator("#ghost-reference")).to_have_value("Rep 1")
     expect(page.locator("#ghost .insight-note")).to_contain_text("+0,30 s")
@@ -69,6 +78,9 @@ def check_reps(page):
     # Sin carga, potencia, volumen ni intensidad en el CSV de un vínculo.
     for row in page.evaluate("exportData().slice(1)"):
         assert all(row.split(';')[i] == '' for i in (2, 8, 17, 19)), row
+    page.locator("#bars .speed").first.click()
+    expect(page.locator("#interval")).to_contain_text("Tramo 1")
+    page.click("#breakdown > summary")
     page.locator("#rows tr").first.click()
     page.click("#aNext")
     expect(page.locator("#ghost")).to_be_hidden()
@@ -94,6 +106,39 @@ def check_reps(page):
     expect(page.locator("#hevy-confirmed")).to_have_text("2")
     expect(page.locator("#linkedComparison")).to_contain_text("2 confirmadas · 0 dudosas")
     page.click("#restore")
+
+
+def check_simple_view(page, origin):
+    page.goto(origin + "/?lang=es")
+    expect(page.locator("#demo")).to_be_visible()
+    expect(page.locator("#views")).to_be_hidden()
+    expect(page.locator("#pwa-backup")).to_be_hidden()
+    expect(page.locator("#advanced")).not_to_be_checked()
+    page.click("#demo")
+    expect(page.locator("#out")).to_be_visible(timeout=30000)
+    expect(page.locator("#stats > div")).to_have_count(3)
+    expect(page.locator("#bars button")).to_have_count(2)
+    expect(page.locator("#chart")).to_be_hidden()
+    expect(page.locator("#coach")).to_be_hidden()
+    assert page.locator("#out").bounding_box()["y"] < 30
+    page.click("#edit")
+    expect(page.locator("#goal")).to_be_visible()
+    page.check("#advanced")
+    page.click("#closeSettings")
+    expect(page.locator("#coachPreview")).to_be_visible()
+    page.click("#openSettings")
+    page.uncheck("#advanced")
+    page.click("#closeSettings")
+    expect(page.locator("#coach")).to_be_hidden()
+    expect(page.locator("#ghost")).to_be_hidden()
+    page.click("#breakdown > summary")
+    expect(page.locator("#chart")).to_be_visible()
+    assert page.evaluate("$('chart').width > 0")
+    page.click("#another")
+    expect(page.locator("#drop")).to_be_visible()
+    expect(page.locator("#out")).to_be_hidden()
+    expect(page.locator("#newSession")).to_be_visible()
+    print("Vista simple, objetivos y análisis avanzado opcional OK")
 
 
 def check_link(page, origin):
@@ -171,8 +216,10 @@ def check_link(page, origin):
     check_reps(page)
     expect(page.locator("#hevy-comparison")).to_contain_text("difiere")
     page.evaluate("document.getElementById('saveSet').onclick()")
+    page.click("#openSettings")
     with page.expect_download() as download:
         page.click("#pwa-backup")
+    page.click("#closeSettings")
     state = download.value.path().read_text() + page.evaluate("JSON.stringify(localStorage)")
     for marker in ("137.25", "137.5", "private-workout", "Bench Press", "fake-access", "discard-"):
         assert marker not in state, marker
@@ -352,6 +399,7 @@ if __name__ == "__main__":
             expect(page.locator("#hevy-set")).to_have_value("")
             expect(page.locator("#hevy-notice")).to_have_attribute("href", "./privacy.html#en")
             assert not errors, errors
+            check_simple_view(page, base)
             check_link(page, base)
             shots = os.getenv("BARRA_SHOTS")
             check_offline(page, base, Path(shots) if shots else None)
