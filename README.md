@@ -1,5 +1,17 @@
 # powerlifting
 
+## TL;DR · Probá BARRA en 3 pasos
+
+¿En cuál de las dos sentadillas subió más rápido la barra? Podés descubrirlo sin instalar nada, crear una cuenta ni grabarte.
+
+1. [**Abrí BARRA**](https://barra-vbt-production.up.railway.app/?lang=es) en el celular o la computadora. **Sentadilla** ya está seleccionada.
+2. Tocá **Ver ejemplo** junto a **Elegir video**. BARRA analiza un video simulado automáticamente.
+3. Cuando termine, bajá hasta **Velocidad por repetición**. Cada fila corresponde a una subida. Cuanto más larga es la barra, más rápida fue.
+
+En este ejemplo, **la primera fue más rápida**. La barra subió a unos **0,50 m/s** (medio metro por segundo) en la primera y **0,37 m/s** en la segunda.
+
+## Sobre el proyecto
+
 Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, una aplicación web que mide la velocidad de la barra en sentadilla, press de banca y peso muerto a partir de un video. No requiere dependencias externas: se puede usar en el navegador o instalar como una PWA en Android e iOS. El video se procesa por completo en el dispositivo.
 
 ## Series de Hevy
