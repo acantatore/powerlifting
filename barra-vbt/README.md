@@ -49,7 +49,9 @@ Si falla la escritura, revisá los guardados pendientes antes de volver a analiz
 
 ## Series de Hevy
 
-Abrí **Series de Hevy → Conectar Hevy** antes de abrir un video. El retorno desde Hevy recarga la página. Para usar una cuenta hace falta el [servidor opcional](../hevy-server/README.md). **Probar sin cuenta** permite [probar los tres movimientos](../README.md#series-de-hevy) incluso sin red después de instalar la PWA.
+Abrí **Series de Hevy → Conectar Hevy**. Si ya cargaste un video, elegí **Autorizar en otra pestaña** y volvé a la pestaña original para retomar el video, la calibración y los resultados. Si la conexión no aparece al volver, tocá **Comprobar autorización**. Si cancelaste o falló, podés reintentar o seguir con la carga manual. El video y el análisis en curso quedan en memoria en la pestaña original. Si el navegador la recarga al volver, conectá Hevy antes de cargar el video.
+
+Para usar una cuenta hace falta el [servidor opcional](../hevy-server/README.md). **Probar sin cuenta** permite [probar los tres movimientos](../README.md#series-de-hevy) incluso sin red después de instalar la PWA.
 
 Pedí los entrenamientos y elegí el ejercicio y la serie. En una sesión mixta aparecen todos los movimientos compatibles. El análisis se adapta al elegir la serie y al cambiar de pestaña se quita el vínculo anterior. La fecha, el ejercicio y la posición ayudan a distinguir series de igual carga.
 

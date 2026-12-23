@@ -4,7 +4,7 @@ Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, un
 
 ## Series de Hevy
 
-En [BARRA](https://barra-vbt-production.up.railway.app/?lang=es) abrí **Series de Hevy**. Conectá tu cuenta antes de abrir el video o elegí **Probar sin cuenta**. Seleccioná el entrenamiento, el ejercicio y la serie. BARRA activa el movimiento correspondiente y sugiere la carga. La comparación es de solo lectura.
+En [BARRA](https://barra-vbt-production.up.railway.app/?lang=es) abrí **Series de Hevy**. Conectá tu cuenta o elegí **Probar sin cuenta**. Si ya cargaste un video, autorizá Hevy en otra pestaña y volvé a la original. Seleccioná el entrenamiento, el ejercicio y la serie. BARRA activa el movimiento correspondiente y sugiere la carga. La comparación es de solo lectura.
 
 Para probar sin cuenta, abrí una de las demos, elegí la primera serie y tocá **Cargar video de prueba**. Los tres ejemplos son sintéticos y tienen dos repeticiones con un disco de 45 cm.
 

@@ -707,7 +707,7 @@ window.BARRA_SNAPSHOT=()=>window.BARRA_SNAPSHOT_MODULE.buildSnapshot(reps,config
 /* pwa.js lo usa para no activar una actualización durante un análisis o con
    trabajo sin guardar (video cargado, calificación o series no guardadas). */
 window.BARRA_BUSY=()=>busy
-window.BARRA_UNSAVED_WORK=()=>unsaved||busy
+window.BARRA_UNSAVED_WORK=()=>unsaved||busy||hevyPanel?.isAuthorizing()===true
 window.BARRA_MARK_SAVED=()=>{unsaved=false}
 window.BARRA_MARK_DIRTY=()=>{unsaved=true}
 
@@ -730,6 +730,7 @@ function updateLinkedSet(){
 if(window.BarraHevy&&$('hevy')){
  hevyPanel=window.BarraHevy.mount({
   activeLift:()=>lift,
+  keepWork:()=>unsaved||busy||v.hasAttribute('src'),
   onSelect({lift:next,kg,reps}){
    if(busy)return false
    if(next!==lift&&!example&&!$('work').hidden&&points.length>=2){

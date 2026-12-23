@@ -111,7 +111,7 @@
     return data
   }
 
-  function mount({ onSelect, onClear, onDemo, activeLift }) {
+  function mount({ onSelect, onClear, onDemo, activeLift, keepWork }) {
     const root = document.getElementById('hevy')
     const el = name => document.getElementById('hevy-' + name)
     root.innerHTML = `
@@ -131,6 +131,15 @@
           <button type="button" id="hevy-disconnect" hidden>Desconectar</button>
         </div>
         <p id="hevy-status" role="status"></p>
+        <div id="hevy-authorization" hidden>
+          <p>Dejá abierta esta pestaña para conservar el video y el análisis. Si tu navegador la recarga al volver, conectá Hevy antes de cargar el video.</p>
+          <div class="row">
+            <a id="hevy-authorize" target="_blank" rel="noopener noreferrer">Autorizar en otra pestaña</a>
+            <button type="button" id="hevy-verify">Comprobar autorización</button>
+            <button type="button" id="hevy-cancel">Seguir sin Hevy</button>
+          </div>
+        </div>
+        <p id="hevy-return" hidden>Si ya tenías un video abierto, volvé a la pestaña original de BARRA para continuar.</p>
         <div id="hevy-browser" hidden>
           <div class="row" id="hevy-pages" hidden>
             <button type="button" id="hevy-prev">Anterior</button>
@@ -174,7 +183,7 @@
       emptyText = message
       el('empty').textContent = t(message)
     }
-    let mode = 'idle', pending = '', request = null
+    let mode = 'idle', pending = '', request = null, authorizing = false
     let expiresAt = 0, expiryTimer
     let page = 0, pages = 0, rows = [], linked = null
     const isDemo = () => mode === 'demo'
@@ -185,8 +194,10 @@
       const idle = mode === 'idle'
       el('badge').textContent = isDemo() ? t('Prueba sin cuenta') : linked ? t('Serie ') + (linked.index + 1) + ' · ' + linked.load :
         mode === 'live' ? t('Conectado') : mode === 'retry' ? t('Desconexión pendiente') : t('Opcional')
-      el('intro').hidden = el('connect').hidden = el('try').hidden = !idle
+      el('intro').hidden = el('connect').hidden = el('try').hidden = !idle || authorizing
       el('connect').disabled = !!pending
+      el('authorization').hidden = !authorizing
+      el('verify').disabled = !!pending
       el('disconnect').hidden = idle
       el('disconnect').textContent = isDemo() ? t('Salir de la prueba') : mode === 'retry' ? t('Reintentar desconexión') : t('Desconectar')
       el('disconnect').disabled = pending === 'disconnect'
@@ -321,9 +332,15 @@
       controls()
     }
 
+    function clearAuthorization() {
+      authorizing = false
+      el('authorize').removeAttribute('href')
+    }
+
     function forget(message = '') {
       request?.abort()
       clearTimeout(expiryTimer)
+      clearAuthorization()
       expiresAt = 0
       request = null
       pending = ''
@@ -345,14 +362,19 @@
     window.addEventListener('visibilitychange', checkExpiry)
     window.addEventListener('pagehide', () => forget())
 
-    // Solo se envía una invalidación entre pestañas, nunca datos de la cuenta.
+    // Solo se envían avisos de cambio de sesión, sin datos de la cuenta.
+    const outcomes = ['connected', 'denied', 'error']
     let channel
     try {
       if (window.BroadcastChannel) channel = new window.BroadcastChannel('barra-hevy')
     } catch { /* Contexto sin permisos para usar el canal. */ }
     if (channel) {
-      channel.onmessage = () => {
-        if (mode === 'live' || pending === 'connect') forget('La conexión cambió en otra pestaña. Volvé a conectar para continuar.')
+      channel.onmessage = ({ data }) => {
+        const outcome = outcomes.find(value => data === 'oauth:' + value)
+        if (outcome && authorizing) connect(outcome)
+        else if (data === 'reset' && (mode === 'live' || pending === 'connect')) {
+          forget('La conexión cambió en otra pestaña. Volvé a conectar para continuar.')
+        }
       }
     }
 
@@ -385,7 +407,7 @@
       }
     }
 
-    function connect(callback) {
+    function connect(callback, returning = false) {
       status('Comprobando conexión…')
       return run('connect', async signal => {
         const start = Date.now()
@@ -401,23 +423,32 @@
           expiresAt = start + 1000 * Math.min(count(session.expires_in) ?? maxSeconds, maxSeconds)
           if (expiresAt <= Date.now()) return forget(expired)
           expiryTimer = setTimeout(() => forget(expired), expiresAt - Date.now())
+          clearAuthorization()
           mode = 'live'
-          if (callback === 'connected') channel?.postMessage('reset')
+          if (returning && callback === 'connected') channel?.postMessage('oauth:connected')
           status(notice || 'Conexión lista. Cargá los entrenamientos recientes para elegir tu serie.')
           return
         }
         if (callback) {
+          if (callback === 'verify') {
+            status('La autorización todavía no está confirmada. Si cerraste Hevy, podés seguir sin conectar o volver a intentarlo.')
+            return
+          }
+          clearAuthorization()
           status(notice || 'No se pudo verificar la sesión. Volvé a conectar.')
           return
         }
         const auth = new URL((await api('connect', signal, 'POST')).url)
         if (auth.origin !== 'https://hevy.com' || auth.pathname !== '/oauth/authorize' || auth.username || auth.password ||
             auth.searchParams.getAll('scope').join(' ') !== 'read-workout') throw new Error(t('Autorización inválida'))
-        if (window.BARRA_UNSAVED_WORK?.() && !window.confirm(t('Para autorizar Hevy vas a salir de BARRA y perder el trabajo sin guardar. ¿Continuar?'))) {
-          status('Conexión cancelada. Conservaste el trabajo local.')
-          return
+        channel?.postMessage('reset')
+        if (keepWork?.()) {
+          authorizing = true
+          el('authorize').href = auth.href
+          status('')
+        } else {
+          window.location.assign(auth.href)
         }
-        window.location.assign(auth.href)
       })
     }
 
@@ -446,6 +477,16 @@
     }
 
     el('connect').onclick = () => connect()
+    el('authorize').onclick = event => {
+      if (window.BARRA_BUSY?.()) {
+        event.preventDefault()
+        status('Esperá a que termine el análisis antes de abrir Hevy.')
+        return
+      }
+      status('Cuando termines en Hevy, volvé acá. Si hace falta, tocá Comprobar autorización.')
+    }
+    el('verify').onclick = () => connect('verify')
+    el('cancel').onclick = () => forget('Podés seguir con tu video y conectar Hevy más tarde.')
     el('load').onclick = () => load(1)
     el('prev').onclick = () => load(page - 1)
     el('next').onclick = () => load(page + 1)
@@ -483,16 +524,18 @@
     const url = new URL(window.location.href)
     const callback = url.searchParams.get('hevy')
     const demoLift = demos.get(url.searchParams.get('demo'))
-    if (['connected', 'denied', 'error'].includes(callback)) {
+    if (outcomes.includes(callback)) {
       url.searchParams.delete('hevy')
       window.history.replaceState(window.history.state, '', url.href)
       el('panel').open = true
-      connect(callback)
+      el('return').hidden = false
+      if (callback !== 'connected') channel?.postMessage('oauth:' + callback)
+      connect(callback, true)
     } else if (demoLift) {
       el('panel').open = true
       startDemo(demoLift)
     }
-    return { update, clear, isLinked, isDemo, demoLift, changeLift }
+    return { update, clear, isLinked, isDemo, demoLift, changeLift, isAuthorizing: () => authorizing }
   }
 
   window.BarraHevy = { mount }
