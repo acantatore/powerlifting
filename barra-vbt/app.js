@@ -704,10 +704,11 @@ $('csv').onclick=()=>{
 window.BARRA_HAS_REPS=()=>reps.length>0
 window.BARRA_SNAPSHOT=()=>window.BARRA_SNAPSHOT_MODULE.buildSnapshot(reps,configValues(),
   {lift:({'Sentadilla':'squat','Banca':'bench_press','Peso muerto':'deadlift'})[lift]||'squat',view:rearView?'rear_three_quarter':'side',rearView,diamCm:Number($('diam').value),example,warning})
-/* pwa.js lo usa para no activar una actualización durante un análisis o con
-   trabajo sin guardar (video cargado, calificación o series no guardadas). */
+/* Exportar o guardar los resultados no quita el video ni la revisión abierta. */
+function hasVideoWork(){return unsaved||busy||v.hasAttribute('src')}
+/* pwa.js pospone las actualizaciones mientras haya trabajo o una autorización abierta. */
 window.BARRA_BUSY=()=>busy
-window.BARRA_UNSAVED_WORK=()=>unsaved||busy||hevyPanel?.isAuthorizing()===true
+window.BARRA_UNSAVED_WORK=()=>hasVideoWork()||hevyPanel?.isAuthorizing()===true
 window.BARRA_MARK_SAVED=()=>{unsaved=false}
 window.BARRA_MARK_DIRTY=()=>{unsaved=true}
 
@@ -730,7 +731,7 @@ function updateLinkedSet(){
 if(window.BarraHevy&&$('hevy')){
  hevyPanel=window.BarraHevy.mount({
   activeLift:()=>lift,
-  keepWork:()=>unsaved||busy||v.hasAttribute('src'),
+  keepWork:hasVideoWork,
   onSelect({lift:next,kg,reps}){
    if(busy)return false
    if(next!==lift&&!example&&!$('work').hidden&&points.length>=2){

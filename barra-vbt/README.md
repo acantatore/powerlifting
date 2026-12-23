@@ -130,7 +130,7 @@ Los botones **Respaldo** y **Restaurar respaldo** de **Ajustes** exportan e impo
 
 ### Actualizaciones
 
-Una actualización se descarga en segundo plano y queda en espera; la app la aplica cuando está inerte (no durante un análisis). Si algo falla, la versión anterior sigue disponible sin conexión.
+Una actualización se descarga en segundo plano y queda en espera mientras haya un video abierto, incluso después de exportar los resultados. Cerrá el video para aplicar la actualización. Si algo falla, la versión anterior sigue disponible sin conexión.
 
 ### Notas de despliegue y dispositivos
 

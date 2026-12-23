@@ -160,6 +160,7 @@ def check_oauth_preserves_work(page, origin):
     pattern = "https://hevy.com/oauth/authorize**"
     page.context.route(pattern, authorize)
     page.goto(origin + "/?lang=es")
+    page.wait_for_function("navigator.serviceWorker.controller !== null")
     page.set_input_files("#file", ROOT / "barra-vbt/demo.mp4")
     screen = page.locator("#screen")
     expect(screen).to_be_visible()
@@ -172,7 +173,7 @@ def check_oauth_preserves_work(page, origin):
     expect(page.locator("#out")).to_be_visible(timeout=30000)
     with page.expect_download():
         page.evaluate("$('csv').click()")
-    assert not page.evaluate("BARRA_UNSAVED_WORK()")
+    assert not page.evaluate("unsaved")
     state = "() => [v.currentSrc, marks, points, all, configValues(), $('diam').value, exportData()]"
     before = page.evaluate(state)
     page.click("#hevy-panel > summary")
@@ -183,6 +184,10 @@ def check_oauth_preserves_work(page, origin):
         ("connected", "Conexión lista"),
     ]:
         page.click("#hevy-connect")
+        expect(page.locator("#hevy-authorize")).to_be_visible()
+        if outcome == "connected":
+            # La nueva versión se activa en otra pestaña durante la autorización.
+            page.evaluate("navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
         with page.context.expect_page() as opened:
             page.click("#hevy-authorize")
         authorization = opened.value
@@ -194,6 +199,12 @@ def check_oauth_preserves_work(page, origin):
             expect(authorization.locator("#hevy-status")).to_contain_text(notice)
             authorization.close()
         expect(page.locator("#hevy-status")).to_contain_text(notice)
+        if outcome == "connected":
+            # Cuando la pestaña original vuelve a estar visible ya recibió el
+            # resultado de OAuth. La recarga pendiente tiene que seguir en espera.
+            assert not page.evaluate("hevyPanel.isAuthorizing()")
+            assert page.evaluate("BARRA_UNSAVED_WORK()")
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         if outcome == "closed":
             page.click("#hevy-cancel")
         assert page.url == origin + "/?lang=es"

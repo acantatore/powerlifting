@@ -22,9 +22,8 @@
   let hadController = false;   /* ¿ya había un worker controlando antes? */
   let pendingReload = false;   /* llegó una actualización con la app ocupada */
 
-  /* Trabajo sin guardar: además del loop de análisis, un video cargado, una
-     calificación o una serie no guardada. Un reload automático sólo cuando no
-     quede nada por guardar/exportar/descartar. */
+  /* La recarga espera a que se cierre el video, incluso después de exportar
+     los resultados. También espera al análisis y la autorización de Hevy. */
   const hasUnsavedWork = () => !!(self.BARRA_UNSAVED_WORK
     ? BARRA_UNSAVED_WORK()
     : (self.BARRA_BUSY && BARRA_BUSY()));
