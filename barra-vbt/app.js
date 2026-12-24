@@ -78,7 +78,7 @@ function msg(value){
  $('msg').textContent=messageText(value)
 }
 function messageText(value){
- return value.split(' · ').map(part=>part.replace(/^(Vista previa|Analizando)( .*)$/,(_,label,progress)=>tr(label)+progress)).map(tr).join(' · ')
+ return value.split(' · ').map(part=>part.replace(/^(Vista previa|Analizando)( \d+ %)$/,(_,label,progress)=>tr(label)+progress)).map(tr).join(' · ')
 }
 function demoTitle(){return tr('Ejemplo simulado · ')+tr(viewName())+' · '+tr('2 repeticiones')}
 let videoRequest=0
@@ -219,9 +219,34 @@ function seek(t){return new Promise((ok,fail)=>{
  let done=()=>{clearTimeout(timer);ok()},timer=setTimeout(()=>{v.removeEventListener('seeked',done);fail()},6000)
  v.addEventListener('seeked',done,{once:true});v.currentTime=t
 })}
-function lock(on){
+// The embedded analyzer uses a text status instead of the standalone progress bar.
+let progressLabel=''
+function updateProgress(percent){
+ const bar=$('progress')
+ if(!bar)return msg(progressLabel+' '+percent+' %')
+ if(bar.value===percent && $('percent').textContent)return
+ bar.value=percent
+ $('percent').textContent=percent+'%'
+}
+function updateActiveLift(){
+ const load=$('kg')
+ const suffix=load.value&&load.checkValidity()?' · '+load.value+' kg':''
+ $('activeLift').textContent=tr(lift)+(example?' · '+tr('Ejemplo'):suffix)
+ $('activeAngle').textContent=tr(viewName())+' · '+$('diam').value+' cm'
+ $('progressLabel').textContent=tr(progressLabel)
+}
+function lock(on,preview=false){
  busy=on;$('rear').disabled=$('side').disabled=on;for(let id of ['clear','reset','seek','back','next','diam','preview','setStart','setEnd','whole'])$(id).disabled=on
  $('stop').hidden=!on;$('run').hidden=on
+ if(on)progressLabel=preview?'Vista previa':'Analizando'
+ if($('analysisProgress')){
+  $('analysisProgress').hidden=$('activeLift').hidden=$('activeAngle').hidden=!on
+  $('msg').hidden=on
+  if(on){
+   updateActiveLift()
+   updateProgress(0)
+  }
+ }
  if(window.BARRA_ONPHASE)window.BARRA_ONPHASE(on?'analyzing':'phase-done')
 }
 $('stop').onclick=()=>halt=true
@@ -328,7 +353,7 @@ async function run(preview=false,resumeAt=null){
  }
  const end=Math.min(start+(preview?1:90),trimEnd??+$('seek').max)
  if(end-start<.3)return msg('Elegí un inicio anterior al fin de la serie.')
- lock(true);halt=false;warning='';remark=false;recovery=null
+ lock(true,preview);halt=false;warning='';remark=false;recovery=null
  window.BARRA_INSIGHTS?.clear()
  $('resume').hidden=$('out').hidden=true
  try{
@@ -339,7 +364,7 @@ async function run(preview=false,resumeAt=null){
    await seek(t)
    const p={t,...track(frame())}
    points.push(p);draw(p)
-   msg((preview?'Vista previa':'Analizando')+' '+Math.round(100*(t-start)/(end-start))+' % · Verificá que la cruz siga el centro.')
+   updateProgress(Math.round(100*(t-start)/(end-start)))
   }
   if(halt)warning='Análisis detenido. Los datos son parciales.'
   else if(!preview&&end<(trimEnd??v.duration)-.02)warning='Se analizaron los primeros 90 segundos del tramo.'
@@ -355,8 +380,8 @@ async function run(preview=false,resumeAt=null){
  if(preview){
   points=[]
   try{await seek(start)}catch{warning='No se pudo volver al inicio.'}
-  msg(warning||'Vista previa completa. Verificá el diámetro antes de analizar.')
- }else msg(warning||'Análisis completo. Deslizá el control para revisar el seguimiento.')
+  msg(warning||'Vista previa lista. Revisá el diámetro.')
+ }else msg(warning||'Análisis completo.')
  lock(false)
  draw()
  if(points.length>=2){
@@ -756,6 +781,7 @@ if(window.BarraHevy&&$('hevy')){
    if(!linkedSet)return
    $('kg').value=linkedSet.previousKg
    linkedSet=null
+   if(busy)updateActiveLift()
    if(!busy&&points.length>=2)render()
    else{
     // El análisis puede estar oculto tras cambiar de clip o recalibrar.
@@ -780,7 +806,8 @@ window.BARRA_I18N?.onChange(()=>{
  $('tips').querySelector('b').textContent=tr(rearView?'Filmá a ¾ trasero':'Filmá de perfil')
  if(example)$('fileName').textContent=demoTitle()
  if($('error').textContent)$('error').textContent=tr('No se pudo abrir el video. Probá exportarlo como MP4 con H.264.')
- msg(currentMessage)
+ if(busy && $('progress'))updateActiveLift()
+ else msg(currentMessage)
  showDiameter()
  if(v.readyState)showRange()
  if(!$('out').hidden)render(false)

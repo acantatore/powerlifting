@@ -47,12 +47,16 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <div id=drop><button id=pickVideo aria-labelledby=pickLabel aria-describedby=videoPrivacy onclick="file.click()"><svg id=art viewBox="0 0 500 300" aria-hidden=true></svg><span id=pickLabel class=primary><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Elegir video</span><small id=videoPrivacy>El video queda en tu dispositivo.</small></button><button id=demo class=menuRow><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Ver ejemplo</button></div><input hidden type=file accept="video/*" id=file>
 <p id=error role=alert></p>
 <section id=hevy aria-label="Series de Hevy"></section>
-<div id=work hidden class=box><div class=spread><b id=fileName></b><button id=reset>Cambiar video</button></div>
-<section id=views><div class="row"><b>Ángulo</b><button id=side aria-pressed=true>Perfil</button><button id=rear aria-pressed=false>¾ trasero</button></div>
-<div id=rearHelp hidden><svg viewBox="0 0 80 92" aria-hidden="true"><ellipse cx="39" cy="46" rx="25" ry="37"/><path d="M39 9v74M14 46h50" stroke-dasharray="3 5"/><g fill="currentColor"><circle cx="39" cy="9" r="4"/><circle cx="39" cy="83" r="4"/><circle cx="64" cy="46" r="4"/></g></svg>
-<small>Filmá en diagonal desde atrás. Con la barra fuera del rack, marcá arriba, abajo y un lado del mismo disco grande. Usá su diámetro real. La perspectiva puede alterar la velocidad.</small></div></section>
-<video id=v muted playsinline hidden preload=auto></video><p id=msg role=status></p><div id=scene><canvas id=screen></canvas></div>
-<div class=row><button id=back aria-label="Retroceder">−</button><input id=seek type=range min=0 step=.001 value=0 aria-label="Tiempo"><button id=next aria-label="Avanzar">+</button><small id=time></small></div>
+<div id=work hidden class=box><div class="spread videoHeading"><b id=fileName></b><b id=activeLift hidden></b><button id=reset>Cambiar video</button></div>
+<section id=views><small id=activeAngle hidden></small><div class="row"><b>Ángulo</b><button id=side aria-pressed=true>Perfil</button><button id=rear aria-pressed=false>¾ trasero</button></div>
+</section>
+<video id=v muted playsinline hidden preload=auto></video><p id=msg role=status></p>
+<div id=analysisProgress hidden>
+  <label for=progress id=progressLabel></label>
+  <progress id=progress value=0 max=100></progress>
+  <span id=percent aria-hidden=true></span>
+</div><div id=scene><canvas id=screen></canvas></div>
+<div class=row id=timeline><button id=stop hidden><svg viewBox="0 0 24 24" aria-hidden=true><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Detener</button><button id=back aria-label="Retroceder">−</button><input id=seek type=range min=0 step=.001 value=0 aria-label="Tiempo"><button id=next aria-label="Avanzar">+</button><small id=time></small></div>
 <div id=review hidden>
  <b id=interval></b><p id=reason></p>
  <div class="row wrap"><button id=playRep>Reproducir</button><button id=include></button><button id=exclude>Excluir</button></div>
@@ -62,10 +66,10 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 </div>
 <details id=trimming><summary>Recortar y previsualizar</summary><div id=trim class="row wrap"><button id=setStart>Marcar inicio</button><button id=setEnd>Marcar fin</button><button id=whole>Todo el video</button><small id=range></small></div>
 
-<div class="row wrap"><button id=preview>Previsualizar 1 s</button></div></details><div><button id=resume hidden>Remarcar centro y continuar</button></div>
+<div class="row wrap"><button id=preview>Previsualizar 1 s</button></div><small id=timing>Máximo 90 s a velocidad normal.</small></details><div><button id=resume hidden>Remarcar centro y continuar</button></div>
 <div class="row wrap" id=measure><label>Diámetro (cm)<input id=diam type=number value=45 min=5 max=100 step=any></label><label>Carga (kg)<input type=number id=kg autocomplete=off min=1 max=1500 step=any placeholder="Opcional"></label></div>
-<div class="row wrap" id=analysisActions><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button><button id=stop hidden>Detener</button></div>
-<button id=toResults class=primary onclick="out.focus({preventScroll:true});out.scrollIntoView()">Ver resultados</button><small id=timing>Hasta 90 s desde el inicio elegido, a velocidad normal.</small><canvas id=zoom width=320 height=110 hidden style="max-width:100%"></canvas></div>
+<div class="row wrap" id=analysisActions><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button></div>
+<button id=toResults class=primary onclick="out.focus({preventScroll:true});out.scrollIntoView()">Ver resultados</button><canvas id=zoom width=320 height=110 hidden style="max-width:100%"></canvas></div>
 <div id=resultsPage>
 <div id=out class=box hidden tabindex="-1" aria-labelledby="title"><div class=spread><h2 id=title></h2><button class=plain onclick="work.scrollIntoView()">Ver video</button></div><small id=simulated hidden>Ejemplo · No se guarda</small><p id=note role=status></p><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Editar objetivos</button></div>
 <p id=linkedComparison hidden role=status></p>
@@ -133,7 +137,8 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 </form></dialog>
 </section>
 </div></main>
-<dialog id=guide><h2>Cómo filmar tu serie</h2><div class=tip id=tips></div><ol><li>Fijá el celular a media altura, de frente al disco. Para sentadilla a ¾, filmá a 45° desde atrás, sin gran angular.</li><li>Usá buena luz y velocidad normal. Si podés, grabá a 60 fps, sin zoom ni cortes.</li><li>Mostrá todo el disco y medí su diámetro exterior.</li><li>Antes de la primera repetición, marcá arriba y abajo del disco. A ¾, sumá un lateral a media altura después de salir del rack. Hacé la bajada completa y comprobá que la cruz siga el centro.</li></ol><button class=primary onclick="guide.close()">Entendido</button></dialog>
+<dialog id=guide><h2>Cómo filmar tu serie</h2><div id=rearHelp hidden><svg viewBox="0 0 80 92" aria-hidden="true"><ellipse cx="39" cy="46" rx="25" ry="37"/><path d="M39 9v74M14 46h50" stroke-dasharray="3 5"/><g fill="currentColor"><circle cx="39" cy="9" r="4"/><circle cx="39" cy="83" r="4"/><circle cx="64" cy="46" r="4"/></g></svg>
+<small>Filmá en diagonal desde atrás. Con la barra fuera del rack, marcá arriba, abajo y un lado del mismo disco grande. Usá su diámetro real. La perspectiva puede alterar la velocidad.</small></div><div class=tip id=tips></div><ol><li>Fijá el celular a media altura, de frente al disco. Para sentadilla a ¾, filmá a 45° desde atrás, sin gran angular.</li><li>Usá buena luz y velocidad normal. Si podés, grabá a 60 fps, sin zoom ni cortes.</li><li>Mostrá todo el disco y medí su diámetro exterior.</li><li>Antes de la primera repetición, marcá arriba y abajo del disco. A ¾, sumá un lateral a media altura después de salir del rack. Hacé la bajada completa y comprobá que la cruz siga el centro.</li></ol><button class=primary onclick="guide.close()">Entendido</button></dialog>
 <script src="i18n.js"></script>
 <script src="hevy.js"></script>
 <script src="app.js"></script><script src="sessions.js"></script><script src="idb.js"></script><script src="vbt.js"></script>
