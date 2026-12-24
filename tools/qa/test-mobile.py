@@ -114,6 +114,21 @@ def check_simple_view(page, origin):
     expect(page.locator("#views")).to_be_hidden()
     expect(page.locator("#pwa-backup")).to_be_hidden()
     expect(page.locator("#advanced")).not_to_be_checked()
+    # Hit the empty right edge, then the far left. The panel must stay in place.
+    header = page.locator("#hevy-panel > summary")
+    top = header.bounding_box()["y"]
+    expect(page.locator("#hevy-badge")).to_be_empty()
+    header.tap(position={"x": header.bounding_box()["width"] - 2, "y": 6})
+    expect(page.locator("#hevy-connect")).to_be_visible()
+    assert abs(header.bounding_box()["y"] - top) < 1
+    header.tap(position={"x": 2, "y": 6})
+    expect(page.locator("#hevy-connect")).to_be_hidden()
+    page.click("#openSettings")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    with page.expect_file_chooser():
+        page.click("#restoreBackup")
+    page.keyboard.press("Escape")
+    expect(page.locator("#settings")).to_be_hidden()
     page.click("#demo")
     expect(page.locator("#out")).to_be_visible(timeout=30000)
     expect(page.locator("#stats > div")).to_have_count(3)
@@ -121,6 +136,9 @@ def check_simple_view(page, origin):
     expect(page.locator("#chart")).to_be_hidden()
     expect(page.locator("#coach")).to_be_hidden()
     assert page.locator("#out").bounding_box()["y"] < 30
+    page.locator("#bars button").last.tap(position={"x": 2, "y": 8})
+    expect(page.locator("#interval")).to_contain_text("Tramo 2")
+    page.click("#closeRep")
     page.click("#edit")
     expect(page.locator("#goal")).to_be_visible()
     page.check("#advanced")
@@ -134,6 +152,8 @@ def check_simple_view(page, origin):
     page.click("#breakdown > summary")
     expect(page.locator("#chart")).to_be_visible()
     assert page.evaluate("$('chart').width > 0")
+    page.locator("#rows .replay").first.press("Enter")
+    expect(page.locator("#interval")).to_contain_text("Tramo 1")
     page.click("#another")
     expect(page.locator("#drop")).to_be_visible()
     expect(page.locator("#out")).to_be_hidden()
@@ -165,8 +185,11 @@ def check_oauth_preserves_work(page, origin):
     screen = page.locator("#screen")
     expect(screen).to_be_visible()
     size = screen.bounding_box()
+    start = page.locator("#run").bounding_box()["y"]
     for y in (16, 196):
         screen.tap(position={"x": size["width"]/2, "y": y*size["height"]/480})
+        assert abs(screen.bounding_box()["y"] - size["y"]) < 1
+        assert abs(page.locator("#run").bounding_box()["y"] - start) < 1
     page.fill("#diam", "44")
     page.fill("#kg", "150")
     page.click("#run")
@@ -236,7 +259,28 @@ def check_link(page, origin):
     page.wait_for_function("navigator.serviceWorker.controller !== null")
     page.click("#hevy-panel > summary")
     page.click("#hevy-connect")
+    expect(page.locator("#hevy-load")).to_be_visible()
+    # Pause just the fixture response and compare actual layout before/after.
+    page.evaluate("""() => {
+        const original = window.fetch
+        window.fetch = async (...args) => {
+            if (String(args[0]).includes('workouts?page=')) {
+                window.fetch = original
+                await new Promise(resolve => { window.resumeWorkouts = resolve })
+            }
+            return original(...args)
+        }
+    }""")
     page.click("#hevy-load")
+    skeleton = page.locator("#hevy-skeleton")
+    expect(skeleton).to_be_visible()
+    expect(page.locator("#hevy-fields")).to_be_hidden()
+    placeholder = skeleton.bounding_box()
+    page.evaluate("window.resumeWorkouts()")
+    expect(skeleton).to_be_hidden()
+    fields = page.locator("#hevy-fields")
+    expect(fields).to_be_visible()
+    assert all(abs(fields.bounding_box()[key] - value) < 1 for key, value in placeholder.items())
     assert page.url == origin + "/"
     page.select_option("#hevy-workout", "1")
     expect(page.locator("#hevy-exercise")).to_be_disabled()

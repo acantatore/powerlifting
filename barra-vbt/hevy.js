@@ -76,7 +76,7 @@
     const load = () => valid ? number().format(value) + (lb ? ' lb' : ' kg') : t('Sin carga')
     const equivalent = () => valid ? ' ≈ ' + number().format(lb ? (kg ?? rawKg) : value / kgPerLb) + (lb ? ' kg' : ' lb') : ''
     const suffix = new Map([['warmup','Calentamiento'],['dropset','Descendente'],['failure','Al fallo']]).get(set.type)
-    return { index, reps, kg, get typeLabel() { return suffix ? ' · ' + t(suffix) : '' }, get load() { return load() }, get equivalent() { return equivalent() } }
+    return { index, reps, kg, lb, get typeLabel() { return suffix ? ' · ' + t(suffix) : '' }, get load() { return load() }, get equivalent() { return equivalent() } }
   }
 
   function readWorkout(workout) {
@@ -116,20 +116,8 @@
     const el = name => document.getElementById('hevy-' + name)
     root.innerHTML = `
       <details class="box" id="hevy-panel">
-        <summary>Series de Hevy <span id="hevy-badge">Opcional</span></summary>
-        <p id="hevy-intro">Compará una serie de sentadilla, banca o peso muerto con tu video. Al conectar, BARRA usa tu sesión vigente o te pide permiso para leer entrenamientos. El servidor descarta el usuario y la foto que recibe de Hevy.</p>
-        <a id="hevy-notice" href="./privacy.html" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>
-        <details id="hevy-privacy">
-          <summary>Datos y desconexión</summary>
-          <p>Cuando pedís una página, el servidor de BARRA lee hasta cinco entrenamientos de Hevy. Tu navegador recibe la fecha, los ejercicios, las cargas y las repeticiones. Solo conserva la página actual en memoria. El servidor guarda las credenciales en memoria hasta dos horas. No hay sincronización automática.</p>
-          <p>Desconectar elimina la sesión de BARRA en este navegador. Para revocar el permiso también en Hevy, abrí Apps and AI plugins en tu perfil. BARRA detecta la revocación en la siguiente consulta.</p>
-        </details>
-        <div class="row" id="hevy-actions">
-          <button type="button" id="hevy-connect">Conectar Hevy</button>
-          <button type="button" id="hevy-try">Probar sin cuenta</button>
-          <button type="button" id="hevy-load" hidden>Cargar entrenamientos</button>
-          <button type="button" id="hevy-disconnect" hidden>Desconectar</button>
-        </div>
+        <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Series de Hevy <span id="hevy-badge"></span></summary>
+        <p id="hevy-intro">Compará tu video con una serie de Hevy. Solo lectura.</p>
         <p id="hevy-status" role="status"></p>
         <div id="hevy-authorization" hidden>
           <p>Dejá abierta esta pestaña para conservar el video y el análisis. Si tu navegador la recarga al volver, conectá Hevy antes de cargar el video.</p>
@@ -141,23 +129,24 @@
         </div>
         <p id="hevy-return" hidden>Si ya tenías un video abierto, volvé a la pestaña original de BARRA para continuar.</p>
         <div id="hevy-browser" hidden>
-          <div class="row" id="hevy-pages" hidden>
-            <button type="button" id="hevy-prev">Anterior</button>
-            <small id="hevy-page"></small>
-            <button type="button" id="hevy-next">Siguiente</button>
-          </div>
+          <div id="hevy-skeleton" aria-hidden="true" hidden><i></i><i></i><i></i></div>
           <div id="hevy-fields">
             <label>Entrenamiento<select id="hevy-workout" autocomplete="off"></select></label>
             <label>Ejercicio<select id="hevy-exercise" autocomplete="off"></select></label>
             <label>Serie<select id="hevy-set" autocomplete="off"></select></label>
           </div>
+          <div class="row" id="hevy-pages" hidden>
+            <button type="button" id="hevy-prev">Anterior</button>
+            <small id="hevy-page"></small>
+            <button type="button" id="hevy-next">Siguiente</button>
+          </div>
           <p id="hevy-empty" role="status"></p>
         </div>
         <div id="hevy-link" hidden>
-          <b id="hevy-description"></b>
+          <span id="hevy-description" class="sr-only" aria-live="polite"></span>
           <p id="hevy-suggestion"></p>
           <div aria-live="polite" aria-atomic="true">
-            <dl aria-label="Repeticiones">
+            <dl id="hevy-counts" aria-label="Repeticiones" hidden>
               <div><dt>Registradas</dt><dd id="hevy-recorded"></dd></div>
               <div><dt>Confirmadas</dt><dd id="hevy-confirmed"></dd></div>
               <div><dt>Dudosas</dt><dd id="hevy-doubtful"></dd></div>
@@ -169,7 +158,20 @@
             <button type="button" id="hevy-clear">Quitar vínculo</button>
           </div>
         </div>
-        <small>Solo lectura. El video queda en tu dispositivo. Los datos de la serie se usan solo en esta sesión y quedan fuera del historial, los CSV y los respaldos.</small>
+        <div class="row" id="hevy-actions">
+          <button type="button" id="hevy-connect">Conectar Hevy</button>
+          <button type="button" id="hevy-try">Probar sin cuenta</button>
+          <button type="button" id="hevy-load" hidden>Cargar entrenamientos</button>
+          <button type="button" id="hevy-disconnect" hidden>Desconectar</button>
+        </div>
+        <a id="hevy-notice" href="./privacy.html" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>
+        <details id="hevy-privacy">
+          <summary>Datos y desconexión</summary>
+          <p>El servidor descarta tu nombre de usuario y foto. Solo usa tu sesión de Hevy si ya diste permiso.</p>
+          <p>Cuando pedís una página, el servidor de BARRA lee hasta cinco entrenamientos de Hevy. Tu navegador recibe la fecha, los ejercicios, las cargas y las repeticiones. Solo conserva la página actual en memoria. El servidor guarda las credenciales en memoria hasta dos horas. No hay sincronización automática.</p>
+          <p>Desconectar elimina la sesión de BARRA en este navegador. Para revocar el permiso también en Hevy, abrí Apps and AI plugins en tu perfil. BARRA detecta la revocación en la siguiente consulta.</p>
+          <p>Los datos de Hevy no se guardan en el historial, los CSV ni los respaldos.</p>
+        </details>
       </details>`
 
     i18n?.bind(root)
@@ -192,8 +194,8 @@
     function controls() {
       el('notice').href = './privacy.html' + (i18n?.language === 'en' ? '#en' : '')
       const idle = mode === 'idle'
-      el('badge').textContent = isDemo() ? t('Prueba sin cuenta') : linked ? t('Serie ') + (linked.index + 1) + ' · ' + linked.load :
-        mode === 'live' ? t('Conectado') : mode === 'retry' ? t('Desconexión pendiente') : t('Opcional')
+      el('badge').textContent = isDemo() ? t('Ejemplo') : linked ? t('Serie ') + (linked.index + 1) + ' · ' + linked.load :
+        mode === 'live' ? t('Conectado') : mode === 'retry' ? t('Desconexión pendiente') : ''
       el('intro').hidden = el('connect').hidden = el('try').hidden = !idle || authorizing
       el('connect').disabled = !!pending
       el('authorization').hidden = !authorizing
@@ -203,8 +205,11 @@
       el('disconnect').disabled = pending === 'disconnect'
       el('load').hidden = mode !== 'live' || page > 0
       el('load').disabled = !!pending
-      el('browser').hidden = !page
-      el('fields').hidden = !rows.length
+      const loading = pending === 'load'
+      el('browser').hidden = !page && !loading
+      el('browser').ariaBusy = String(loading)
+      el('skeleton').hidden = !loading
+      el('fields').hidden = loading || !rows.length
       el('pages').hidden = pages <= 1
       el('page').textContent = page ? t('Página ') + page + t(' de ') + pages : ''
       el('prev').disabled = !!pending || page <= 1
@@ -218,11 +223,12 @@
       if (!linked) return
       comparison = result
       const confirmed = count(result?.confirmed), doubtful = count(result?.doubtful)
+      el('counts').hidden = confirmed == null || doubtful == null
       el('recorded').textContent = linked.reps ?? '—'
       el('confirmed').textContent = confirmed ?? '—'
       el('doubtful').textContent = doubtful ?? '—'
       el('comparison').textContent =
-        confirmed == null || doubtful == null ? t('Analizá el video para comparar las repeticiones.') :
+        confirmed == null || doubtful == null ? '' :
         linked.reps == null ? t('La serie no tiene repeticiones registradas.') :
         linked.reps !== confirmed ? t('El conteo confirmado difiere del registro. Revisá los tramos del video.') :
         doubtful ? t('El conteo confirmado coincide. Todavía hay tramos por revisar.') :
@@ -258,7 +264,7 @@
 
     function renderExercises() {
       const workout = rows[workouts.value]
-      const labels = (workout?.exercises ?? []).map(ex => (ex.index + 1) + ' · ' + exerciseTitle(ex))
+      const labels = (workout?.exercises ?? []).map(ex => isDemo() ? exerciseTitle(ex) : (ex.index + 1) + ' · ' + exerciseTitle(ex))
       options(exercises, t('Elegí el ejercicio'), labels)
     }
 
@@ -293,11 +299,12 @@
     function describe(workout, exercise, set) {
       el('description').textContent = [workout.when, exerciseTitle(exercise), t('Serie ') + (set.index + 1), set.load + set.equivalent + set.typeLabel].join(' · ')
       el('suggestion').textContent = set.kg == null ? t('Ingresá la carga en kg junto al video.') :
-        t('Podés editar la carga sugerida en kg junto al video.')
+        set.lb ? set.load + set.equivalent : ''
     }
 
     function renderWorkouts() {
       options(workouts, t('Elegí el entrenamiento'), rows.map((w, i) => {
+        if (isDemo()) return w.when
         const lifts = [...new Set(w.exercises.map(ex => t(ex.lift)))]
         return (i + 1) + ' · ' + w.when + ' · ' + (lifts.join(' / ') || t('Sin ejercicios compatibles'))
       }))
@@ -510,7 +517,7 @@
       workouts.value = '0'
       chooseWorkout()
       changeLift(lift)
-      status('Datos ficticios. Elegí una serie y cargá el video de prueba para comparar las repeticiones.')
+      status('')
     }
     el('try').onclick = () => startDemo(activeLift?.() ?? 'Banca')
     el('video').onclick = () => {
