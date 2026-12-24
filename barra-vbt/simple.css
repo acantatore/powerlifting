@@ -55,7 +55,7 @@ h3 { font-size:16px; margin:20px 0 12px }
 #config>summary,#sessionHistory>li>details>summary { margin-inline:-14px; padding:16px 14px }
 #config #badge { display:inline; margin-left:8px }
 #config details,#sessionHistory details details { padding:0 }
-#config details summary,#sessionHistory details details summary,#hevy-privacy summary { padding:12px 0; min-height:46px }
+#config details summary,#sessionHistory details details summary { padding:12px 0; min-height:46px }
 #sessionHistory .repRow { position:relative }
 #sessionHistory .repRow button::after { content:""; position:absolute; inset:0 }
 #sessionHistory .repRow:hover { background:#242729 }
@@ -81,14 +81,34 @@ h3 { font-size:16px; margin:20px 0 12px }
 #summary { font-size:14px; line-height:1.5 }
 #work { margin-top:14px }
 #config { scroll-margin-block-start:64px }
-#work:has(#rearHelp:not([hidden])) #msg { min-height:4.5em }
+#work:has(#rear[aria-pressed=true]) { --message-height:4.5em }
 #summary strong { display:block; font-weight:500; color:#ffbb78 }
 #work .spread { flex-wrap:nowrap }
 #fileName { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px }
 #reset,#edit,#out .spread .plain { flex:none; background:transparent; color:var(--lime); border:none; font-size:14px; padding:6px 0 }
 #views { margin:6px 0 0 }
 #views button { min-height:44px; padding-inline:10px }
-#msg { margin:10px 0; font-size:15px; min-height:3em }
+#activeAngle { display:flex; align-items:center; min-height:44px }
+#activeAngle:not([hidden]) + .row { display:none }
+#msg,#analysisProgress { margin:10px 0; font-size:15px; min-height:var(--message-height,3em) }
+.videoHeading,#timeline { min-height:44px }
+#analysisProgress { display:flex; gap:16px; align-items:center }
+#activeLift { font-size:20px; letter-spacing:-.03em }
+@media(min-width:680px) {
+ #work,#work:has(#rear[aria-pressed=true]) { --message-height:1.5em }
+}
+#progressLabel { font-weight:500; color:#e0e2e5 }
+#percent { color:var(--lime); font-weight:700; text-align:right; min-width:5ch; font-variant-numeric:tabular-nums }
+#progress { appearance:none; flex:1; width:0; height:6px; border:0; border-radius:6px; overflow:hidden; background:var(--edge); accent-color:var(--lime) }
+#progress::-webkit-progress-bar { background:var(--edge) }
+#progress::-webkit-progress-value { background:var(--lime); border-radius:6px }
+#progress::-moz-progress-bar { background:var(--lime); border-radius:6px }
+#work:has(#stop:not([hidden])) :is(#fileName,#reset,#back,#next,#seek) { display:none }
+/* Keep the video and everything below the editor anchored through preview/stop. */
+#work:has(#stop:not([hidden])) :is(#trimming,#measure,#analysisActions) { visibility:hidden }
+#stop { flex:1 }
+#stop svg { width:16px; height:16px }
+#timing { display:block; margin-bottom:14px }
 #time { min-width:8ch; text-align:right; font-variant-numeric:tabular-nums }
 #zoom { display:block; margin:12px auto 0 }
 #work,#out { padding:0; border:none; background:none }
@@ -153,7 +173,7 @@ main:has(#out:not([hidden])) :is(#run,#timing,#trimming) { display:none }
  #stats b { font-size:18px }
  #stats b span { font-size:12px }
  #bars button { grid-template-columns:32px 1fr 43px 58px; font-size:14px }
- #msg { font-size:14px }
+ #msg,#analysisProgress { font-size:14px }
  #views .row { flex-wrap:wrap; gap:4px }
  #views button { font-size:13px; padding-inline:6px }
 }

@@ -26,11 +26,8 @@
   #hevy dt, #hevy #hevy-pages small { font-size: clamp(12px, 3.4vw, 14px) }
 }
 
-#hevy-privacy { margin-top: 10px; font-size: 14px; color: #c5c9c8 }
-#hevy-privacy summary { font-weight: 500; text-decoration: underline; text-underline-offset: 3px }
 #linkedComparison { margin: 12px 0 6px; padding: 9px 12px; border-radius: 9px; background: #222528; color: #e0e4d9; font-size: 14px }
 #out:has(#linkedComparison:not([hidden])) #effort > :not(#saved) { display: none }
-#hevy-notice { display:inline-block; margin-top:10px; color:var(--lime); font-size:14px; text-underline-offset:3px }
 #hevy-authorize { display: inline-flex; align-items: center; min-height: 44px; color: var(--lime); font-size: 14px; text-underline-offset: 3px }
 
 /* One loading state uses the same grid and dimensions as the actual fields. */
@@ -38,9 +35,16 @@
 #hevy-skeleton i { height:70px; background:linear-gradient(#373a3d 0 0) 0 4px/35% 12px no-repeat,
  linear-gradient(#282b2e 0 0) 0 26px/100% 44px no-repeat }
 #hevy .sr-only, #hevy:has(#hevy-skeleton:not([hidden])) #hevy-status { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
-#hevy-actions:empty,#hevy-actions:not(:has(button:not([hidden]))) { display:none }
 #hevy #hevy-actions button { padding-inline:10px }
 #hevy-connect { background:var(--lime); color:#171a14 }
-#hevy #hevy-privacy { margin:0 }
 #hevy #hevy-disconnect { background:none; border:0; color:#c5c9c8 }
-#hevy-notice { min-height:44px; display:inline-flex; align-items:center }
+
+#hevy #hevy-actions { gap:8px; align-items:center }
+#hevy-notice { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; margin-left:auto;
+ color:#c1c6cc; font-size:13px; text-decoration:underline; text-underline-offset:3px }
+#hevy-notice svg { width:16px; height:16px }
+#hevy-notice:hover { color:var(--lime) }
+@media(max-width:540px) {
+  #hevy-notice { flex-basis:100% }
+  #hevy #hevy-actions { row-gap:0 }
+}

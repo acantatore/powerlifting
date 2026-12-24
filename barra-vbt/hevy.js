@@ -117,17 +117,16 @@
     root.innerHTML = `
       <details class="box" id="hevy-panel">
         <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Series de Hevy <span id="hevy-badge"></span></summary>
-        <p id="hevy-intro">Compará tu video con una serie de Hevy. Solo lectura.</p>
         <p id="hevy-status" role="status"></p>
         <div id="hevy-authorization" hidden>
-          <p>Dejá abierta esta pestaña para conservar el video y el análisis. Si tu navegador la recarga al volver, conectá Hevy antes de cargar el video.</p>
+          <p>Dejá esta pestaña abierta para conservar el video.</p>
           <div class="row">
             <a id="hevy-authorize" target="_blank" rel="noopener noreferrer">Autorizar en otra pestaña</a>
             <button type="button" id="hevy-verify">Comprobar autorización</button>
             <button type="button" id="hevy-cancel">Seguir sin Hevy</button>
           </div>
         </div>
-        <p id="hevy-return" hidden>Si ya tenías un video abierto, volvé a la pestaña original de BARRA para continuar.</p>
+        <p id="hevy-return" hidden>Si tenías un video abierto, volvé a la pestaña original.</p>
         <div id="hevy-browser" hidden>
           <div id="hevy-skeleton" aria-hidden="true" hidden><i></i><i></i><i></i></div>
           <div id="hevy-fields">
@@ -160,18 +159,14 @@
         </div>
         <div class="row" id="hevy-actions">
           <button type="button" id="hevy-connect">Conectar Hevy</button>
-          <button type="button" id="hevy-try">Probar sin cuenta</button>
+          <button type="button" id="hevy-try">Probar demo</button>
           <button type="button" id="hevy-load" hidden>Cargar entrenamientos</button>
           <button type="button" id="hevy-disconnect" hidden>Desconectar</button>
+          <a id="hevy-notice" href="./privacy.html" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>
+            Solo lectura · Privacidad
+          </a>
         </div>
-        <a id="hevy-notice" href="./privacy.html" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>
-        <details id="hevy-privacy">
-          <summary>Datos y desconexión</summary>
-          <p>El servidor descarta tu nombre de usuario y foto. Solo usa tu sesión de Hevy si ya diste permiso.</p>
-          <p>Cuando pedís una página, el servidor de BARRA lee hasta cinco entrenamientos de Hevy. Tu navegador recibe la fecha, los ejercicios, las cargas y las repeticiones. Solo conserva la página actual en memoria. El servidor guarda las credenciales en memoria hasta dos horas. No hay sincronización automática.</p>
-          <p>Desconectar elimina la sesión de BARRA en este navegador. Para revocar el permiso también en Hevy, abrí Apps and AI plugins en tu perfil. BARRA detecta la revocación en la siguiente consulta.</p>
-          <p>Los datos de Hevy no se guardan en el historial, los CSV ni los respaldos.</p>
-        </details>
       </details>`
 
     i18n?.bind(root)
@@ -195,8 +190,8 @@
       el('notice').href = './privacy.html' + (i18n?.language === 'en' ? '#en' : '')
       const idle = mode === 'idle'
       el('badge').textContent = isDemo() ? t('Ejemplo') : linked ? t('Serie ') + (linked.index + 1) + ' · ' + linked.load :
-        mode === 'live' ? t('Conectado') : mode === 'retry' ? t('Desconexión pendiente') : ''
-      el('intro').hidden = el('connect').hidden = el('try').hidden = !idle || authorizing
+        mode === 'live' && page ? t('Conectado') : mode === 'retry' ? t('Desconexión pendiente') : ''
+      el('connect').hidden = el('try').hidden = !idle || authorizing
       el('connect').disabled = !!pending
       el('authorization').hidden = !authorizing
       el('verify').disabled = !!pending
@@ -421,7 +416,7 @@
         const session = await api('session', signal)
         if (typeof session.connected !== 'boolean') throw new Error(t('Sesión inválida'))
         if (session.available === false) {
-          status('La conexión con Hevy todavía no está habilitada. Elegí Probar sin cuenta para explorar la demo.')
+          status('Hevy no está disponible. Probá la demo sin cuenta.')
           return
         }
         const notice = callback === 'denied' ? 'Cancelaste la autorización.' : callback === 'error' ? 'Falló la autorización.' : ''
@@ -433,7 +428,7 @@
           clearAuthorization()
           mode = 'live'
           if (returning && callback === 'connected') channel?.postMessage('oauth:connected')
-          status(notice || 'Conexión lista. Cargá los entrenamientos recientes para elegir tu serie.')
+          status(notice || 'Conexión lista.')
           return
         }
         if (callback) {
@@ -490,7 +485,7 @@
         status('Esperá a que termine el análisis antes de abrir Hevy.')
         return
       }
-      status('Cuando termines en Hevy, volvé acá. Si hace falta, tocá Comprobar autorización.')
+      status('Volvé acá al terminar en Hevy.')
     }
     el('verify').onclick = () => connect('verify')
     el('cancel').onclick = () => forget('Podés seguir con tu video y conectar Hevy más tarde.')
