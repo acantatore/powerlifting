@@ -380,7 +380,7 @@
           if (pendingReload) { pendingReload = false; location.reload(); return; }
           if (updateBtn && !updateBtn.hidden) release();
         });
-      }).catch(() => setStatus('No se pudo registrar el service worker', 'bad'));
+      }).catch(() => setStatus('No se pudo activar el modo sin conexión', 'bad'));
     });
   } else {
     setStatus('Este navegador no soporta instalación', 'bad');

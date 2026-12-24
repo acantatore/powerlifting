@@ -158,7 +158,7 @@ window.BARRA_RESET=()=>new Promise(ok=>{
 })
 function resetMarks(){
  window.BARRA_INSIGHTS?.clear()
- closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Ubicate de pie después de salir del rack y antes de bajar. Tocá el punto más alto del disco grande visible.':'Elegí el inicio de la serie y tocá el borde superior del disco.');draw()
+ closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Con la barra fuera del rack, tocá el borde superior del disco grande antes de bajar.':'Elegí el inicio y tocá el borde superior del disco.');draw()
 }
 $('clear').onclick=resetMarks
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
@@ -207,7 +207,7 @@ canvas.onclick=e=>{
   }else msg('Tocá el borde izquierdo o derecho de la misma cara sobre la línea horizontal.')
   draw();return
  }
- msg(marks.length===1?'Ahora tocá el borde inferior del mismo disco.':'Verificá el círculo y el diámetro. Si hace falta, volvé a marcar.')
+ msg(marks.length===1?'Tocá el borde inferior del mismo disco.':'Revisá el círculo y el diámetro.')
  draw()
 }
 function move(t){playId++;remark=false;if(!points.length)resetMarks();v.currentTime=Math.min(+$('seek').max,Math.max(0,t))}
@@ -648,6 +648,13 @@ function render(notify=true){
   const status=r.excluded?tr('Excluida'):r.reason?tr('Revisar'):i+1
   const values=[status,fmt(r.mean),...(i<0?['—','—','—']:extra(m,i)),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t)]
   for(const x of values)row.insertCell().textContent=x
+  if($('breakdown')){
+   const replay=document.createElement('button')
+   replay.className='plain replay'
+   replay.textContent='▷ '+status
+   replay.setAttribute('aria-label',tr('Reproducir')+' · '+status+' · '+fmt(r.mean)+' m/s')
+   row.cells[0].replaceChildren(replay)
+  }
   row.style.cursor='pointer'
   row.onclick=()=>playRep(r)
   const b=document.createElement('button')
@@ -671,7 +678,8 @@ function render(notify=true){
  $('csv').disabled=!reps.length;$('restore').hidden=all.length===original.length&&all.every((r,i)=>r===original[i])
  if($('breakdown')){
   $('simulated').hidden=!example
-  $('goalKey').hidden=!m.goal
+  $('goalKey').hidden=!m.goal || !m.n
+  $('goalKey').textContent=m.goal?tr('Objetivo')+' '+fmt(m.goal)+' m/s':''
   if(pending)$('breakdown').open=true
  }
  let c=$('chart'),w=c.width=(c.clientWidth||$('bars').clientWidth)*2,h=c.height=320,g=c.getContext('2d')
