@@ -6,22 +6,14 @@
 <link rel=manifest href=manifest.webmanifest>
 <link rel=apple-touch-icon href=icons/icon-192.png>
 <link rel=icon href=icons/icon-192.png>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#101112;color:#f7f8f6;font:16px Arial,sans-serif;--lime:#c2fa51;--edge:#343639;color-scheme:dark}
-header{border-bottom:1px solid var(--edge)}main,nav{width:min(1060px,92%);margin:auto}nav,.row,.spread,.logo,button,.pick{display:flex;align-items:center;gap:10px}nav,.spread{justify-content:space-between}nav{height:76px}.logo{font-size:24px;font-weight:1000;font-style:italic;letter-spacing:-1px}
-button,.pick,input{font:600 15px Arial;border:1px solid var(--edge);color:inherit;background:#202225;border-radius:9px;padding:13px 18px;justify-content:center;cursor:pointer}button:hover,.pick:hover{border-color:#b6c0a6}button:disabled{opacity:.42;cursor:default}.plain{background:none;border:0;color:#ced0d2;padding:10px 0}.primary{background:var(--lime);color:#141709;border-color:transparent;font-weight:bold}
-svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;margin:0 0 12px}p,small{color:#adb1b6;line-height:1.5;margin:0}small{font-size:14px}h2{font-size:28px;letter-spacing:-1px;margin:0 0 8px}.box,dialog{border:1px solid var(--edge);background:#191b1d;border-radius:16px;padding:22px;color:inherit}dialog{max-width:min(94%,520px)}dialog::backdrop{background:#000b}li{margin:15px 0;line-height:1.5}.info{margin:19px 0;color:#a7adaf;font-size:14px}.tip{border-top:1px solid var(--edge);margin-top:36px;padding-top:24px;display:grid;grid-template-columns:repeat(3,1fr);gap:26px}.tip b{display:block;margin:0 0 7px}.tip svg,.info svg{color:var(--lime);flex-shrink:0}.tip .row{align-items:start}
-[hidden]{display:none!important}#screen{max-height:58vh;width:auto;max-width:100%;display:block;margin:auto;cursor:crosshair;touch-action:manipulation}#scene{background:#080909;margin:15px 0}#seek{flex:1;width:70px;padding:0;accent-color:var(--lime)}#msg{color:var(--lime);margin:15px 0}input[type=number]{width:92px;padding:10px}.wrap{flex-wrap:wrap;margin:14px 0}#fileName{overflow-wrap:anywhere}#out{margin-top:18px}#chart{width:100%;height:160px}table{width:100%;text-align:right;border-collapse:collapse;font-size:14px}th,td{padding:13px 3px;border-bottom:1px solid var(--edge)}th{color:#b7bcbd}td:nth-child(2){color:var(--lime);font-weight:bold}.scroll{overflow:auto}#stats{margin:18px 0;font-size:20px}#error{color:#ffb599}
-#language{color:inherit;background:#202325;border:1px solid var(--edge);border-radius:10px;font:inherit;font-size:14px;padding:8px;width:auto;min-height:40px}
-</style><link rel=stylesheet href="vbt.css">
+<link rel=stylesheet href="vbt.css">
 <link rel=stylesheet href="hevy.css">
 <link rel=stylesheet href="ghost.css">
 <link rel=stylesheet href="sticking.css">
 <link rel=stylesheet href="simple.css">
 <header><nav><div class=logo><svg style="width:39px;height:35px;stroke:var(--lime);stroke-width:3" viewBox="0 0 36 30"><path d="M3 19l6-10m-2 15L18 5M12 15h13m-7 10L29 6m-2 15 6-10"/></svg>BARRA</div><button class=plain onclick="guide.showModal()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></svg>Cómo filmar</button><button class=plain id=openSettings aria-label="Ajustes" title="Ajustes" aria-controls=settings aria-expanded=false><svg viewBox="0 0 24 24"><path d="M4 7h4m4 0h8M4 17h9m4 0h3"/><circle cx="10" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></svg></button></nav></header>
 <section id=settings hidden aria-labelledby=settingsTitle>
-<div class=spread><h2 id=settingsTitle>Ajustes</h2><button id=closeSettings class=plain aria-label="Cerrar">✕</button></div>
+<div class=spread><h2 id=settingsTitle>Ajustes</h2><button id=closeSettings class=plain data-icon=close aria-label="Cerrar ajustes"></button></div>
 <label class=spread>Idioma<select id="language" aria-label="Idioma"><option value="es" lang="es">Español</option><option value="en" lang="en">English</option></select></label>
 <details class=box id=config><summary>Objetivos <span id=badge></span></summary>
 <div class="row wrap" id=targets></div>
@@ -44,7 +36,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <main><h1>Velocidad de la barra</h1><div class="row tabs" id=tabs role=group aria-label="Ejercicio"></div>
 <p id=notice role=status></p>
 
-<div id=drop><button id=pickVideo aria-labelledby=pickLabel aria-describedby=videoPrivacy onclick="file.click()"><svg id=art viewBox="0 0 500 300" aria-hidden=true></svg><span id=pickLabel class=primary><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Elegir video</span><small id=videoPrivacy>El video queda en tu dispositivo.</small></button><button id=demo class=menuRow><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Ver ejemplo</button></div><input hidden type=file accept="video/*" id=file>
+<div id=drop><button id=pickVideo aria-labelledby=pickLabel aria-describedby=videoPrivacy onclick="file.click()"><svg id=art viewBox="0 0 500 300" aria-hidden=true></svg><span id=pickLabel class=primary><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Elegir video</span><small id=videoPrivacy>El video queda en tu dispositivo.</small></button><button id=demo class=menuRow data-icon=play>Analizar ejemplo</button></div><input hidden type=file accept="video/*" id=file>
 <p id=error role=alert></p>
 <section id=hevy aria-label="Series de Hevy"></section>
 <div id=work hidden class=box><div class="spread videoHeading"><b id=fileName></b><b id=activeLift hidden></b><button id=reset>Cambiar video</button></div>
@@ -56,22 +48,22 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
   <progress id=progress value=0 max=100></progress>
   <span id=percent aria-hidden=true></span>
 </div><div id=scene><canvas id=screen></canvas></div>
-<div class=row id=timeline><button id=stop hidden><svg viewBox="0 0 24 24" aria-hidden=true><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Detener</button><button id=back aria-label="Retroceder">−</button><input id=seek type=range min=0 step=.001 value=0 aria-label="Tiempo"><button id=next aria-label="Avanzar">+</button><small id=time></small></div>
+<div class=row id=timeline><button id=stop hidden><svg viewBox="0 0 24 24" aria-hidden=true><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Detener</button><button id=back data-icon=back aria-label="Retroceder un cuadro"></button><input id=seek type=range min=0 step=.001 value=0 aria-label="Tiempo"><button id=next data-icon=next aria-label="Avanzar un cuadro"></button><small id=time></small></div>
 <div id=review hidden>
  <b id=interval></b><p id=reason></p>
  <div class="row wrap"><button id=playRep>Reproducir</button><button id=include></button><button id=exclude>Excluir</button></div>
- <div class="row wrap">Inicio <button id=aPrev>−1</button><button id=aNext>+1</button> Fin <button id=bPrev>−1</button><button id=bNext>+1</button></div>
+ <div class="row wrap">Inicio <button id=aPrev data-icon=back aria-label="Retroceder el inicio un cuadro"></button><button id=aNext data-icon=next aria-label="Avanzar el inicio un cuadro"></button> Fin <button id=bPrev data-icon=back aria-label="Retroceder el fin un cuadro"></button><button id=bNext data-icon=next aria-label="Avanzar el fin un cuadro"></button></div>
  <div class="row wrap"><button id=split>Dividir acá</button><button id=merge>Unir con siguiente</button><button id=closeRep>Cerrar</button></div>
  <small>Usá el deslizador para elegir el cuadro de división. Cada paso equivale a 1/30 s. Confirmá los cambios para incluirlos.</small>
 </div>
-<details id=trimming><summary>Recortar y previsualizar</summary><div id=trim class="row wrap"><button id=setStart>Marcar inicio</button><button id=setEnd>Marcar fin</button><button id=whole>Todo el video</button><small id=range></small></div>
+<details id=trimming><summary>Recortar y previsualizar</summary><div id=trim class="row wrap"><button id=setStart>Marcar inicio</button><button id=setEnd>Marcar fin</button><button id=whole>Usar video completo</button><small id=range></small></div>
 
 <div class="row wrap"><button id=preview>Previsualizar 1 s</button></div><small id=timing>Máximo 90 s a velocidad normal.</small></details><div><button id=resume hidden>Remarcar centro y continuar</button></div>
 <div class="row wrap" id=measure><label>Diámetro (cm)<input id=diam type=number value=45 min=5 max=100 step=any></label><label>Carga (kg)<input type=number id=kg autocomplete=off min=1 max=1500 step=any placeholder="Opcional"></label></div>
 <div class="row wrap" id=analysisActions><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button></div>
 <button id=toResults class=primary onclick="out.focus({preventScroll:true});out.scrollIntoView()">Ver resultados</button><canvas id=zoom width=320 height=110 hidden style="max-width:100%"></canvas></div>
 <div id=resultsPage>
-<div id=out class=box hidden tabindex="-1" aria-labelledby="title"><div class=spread><h2 id=title></h2><button class=plain onclick="work.scrollIntoView()">Ver video</button></div><small id=simulated hidden>Ejemplo · No se guarda</small><p id=note role=status></p><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Editar objetivos</button></div>
+<div id=out class=box hidden tabindex="-1" aria-labelledby="title"><div class=spread><h2 id=title></h2><button class=plain onclick="work.scrollIntoView()">Ver video</button></div><small id=simulated hidden>Ejemplo · No se guarda</small><p id=note role=status></p><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Definir objetivos</button></div>
 <p id=linkedComparison hidden role=status></p>
 <small id=goalKey hidden></small>
 <div class=repHead><span>Rep.</span><span>Media (m/s)</span><span>Pérdida</span></div><div id=bars></div><div id=summary></div>
@@ -86,16 +78,16 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <label id=setVariation hidden>Variación<select id=variation><option value="">—</option><option value=pausa>Pausa</option><option value=spoto>Spoto</option><option value=box>Box</option></select></label>
 <label id=setBlock hidden>Serie<select id=blockChoice></select></label>
 <label id=setNoteLabel hidden>Notas de la serie<input id=setNotes placeholder="Opcional"></label>
-<button id=saveSet>Guardar serie</button><button id=startFromResults class=plain>Nueva sesión</button><small id=saved role=status></small>
+<button id=saveSet>Guardar serie</button><button id=startFromResults class=plain>Crear sesión</button><small id=saved role=status></small>
 </div>
 <details id=breakdown><summary>Recorrido y datos</summary>
-<div id=extraStats></div><small>Altura relativa en cm · Verde = confirmada · Naranja = revisar · Tocá un tramo o una fila</small><canvas id=chart></canvas><div class=scroll><table><thead><tr><th>Rep.</th><th>Media<br>m/s</th><th>Pérdida<br>%</th><th>Δ objetivo<br>m/s</th><th>Potencia¹<br>W</th><th>Pico<br>m/s</th><th>Subida<br>cm</th><th>Tiempo<br>s</th><th>Inicio<br>s</th><th></th></tr></thead><tbody id=rows></tbody></table></div><button id=restore class=plain>Restaurar repeticiones</button><small>¹ Potencia media contra gravedad de la barra cargada = kg × 9,81 × velocidad media. No incluye el cuerpo ni la aceleración. La media es el desplazamiento vertical dividido por el tiempo de subida. El pico se estima en una ventana de 0,1 s. La pérdida compara la última repetición con la más rápida. Revisá el seguimiento antes de usar los datos.</small></details>
-<div class="row wrap resultActions"><button id=csv>Descargar CSV</button><button class=primary id=another>Otro video</button></div></div>
+<div id=extraStats></div><small>Altura relativa en cm · Verde = confirmada · Naranja = revisar · Tocá un tramo o una fila</small><canvas id=chart></canvas><div class=scroll tabindex="0" role="region" aria-label="Datos por repetición"><table><thead><tr><th>Rep.</th><th>Media<br>m/s</th><th>Pérdida<br>%</th><th>Dif. objetivo<br>m/s</th><th>Potencia<br>W</th><th>Pico<br>m/s</th><th>Subida<br>cm</th><th>Tiempo<br>s</th><th>Inicio<br>s</th><th></th></tr></thead><tbody id=rows></tbody></table></div><button id=restore class=plain>Restaurar repeticiones</button><small>Potencia media contra gravedad de la barra cargada = kg × 9,81 × velocidad media. No incluye el cuerpo ni la aceleración. La media es el desplazamiento vertical dividido por el tiempo de subida. El pico se estima en una ventana de 0,1 s. La pérdida compara la última repetición con la más rápida. Revisá el seguimiento antes de usar los datos.</small></details>
+<div class="row wrap resultActions"><button id=csv>Descargar CSV</button><button class=primary id=another>Volver al inicio</button></div></div>
 <section id=sessionBar aria-label="Entrenamiento">
 <div class="row wrap">
 <div id=activeWorkout hidden><b id=sessionName></b><small id=sessionClock role=timer></small></div>
-<button id=newSession class=menuRow><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nueva sesión</button><button id=finishSession hidden>Terminar sesión</button>
-<button id=histSessions class=menuRow aria-controls=sessionPanel aria-expanded=false><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>Historial</button>
+<button id=newSession class=menuRow><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Crear sesión</button><button id=finishSession hidden>Terminar sesión</button>
+<button id=histSessions class=menuRow aria-controls=sessionPanel aria-expanded=false><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg><span>Ver historial</span><span>Ocultar historial</span></button>
 
 </div>
 <p id=sessionStatus role=status></p>
@@ -106,7 +98,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <label>Desde<input id=filterFrom type=date></label><label>Hasta<input id=filterTo type=date></label>
 <label>Ejercicio<select id=filterLift><option value="">Todos</option></select></label>
 <label>Variación<select id=filterVariation><option value="">Todas</option></select></label>
-<button>Filtrar</button><button type=button id=clearFilters class=plain>Limpiar</button>
+<button>Filtrar</button><button type=button id=clearFilters class=plain>Limpiar filtros</button>
 </form>
 <div id=sessionCompare class=box hidden></div>
 <ol id=sessionHistory hidden></ol>
@@ -118,7 +110,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 <label>Título<input id=sessionTitle placeholder="Opcional"></label>
 <label id=sessionStartLabel>Inicio (hora local)<input id=sessionStart type=datetime-local step=1 required></label>
 <label>Notas<textarea id=sessionNotes rows=3 placeholder="Opcional"></textarea></label>
-<div class="row wrap"><button class=primary id=btnNewSession value=save>Empezar</button><button id=btnResume value=resume formnovalidate>Reanudar</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
+<div class="row wrap"><button class=primary id=btnNewSession value=save>Empezar sesión</button><button id=btnResume value=resume formnovalidate>Reanudar</button><button value=cancel class=plain formnovalidate>Cancelar</button></div>
 </form></dialog>
 <dialog id=setDialog aria-labelledby=setHeading>
 <form method=dialog>
@@ -138,7 +130,7 @@ main{padding:46px 0}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;m
 </section>
 </div></main>
 <dialog id=guide><h2>Cómo filmar tu serie</h2><div id=rearHelp hidden><svg viewBox="0 0 80 92" aria-hidden="true"><ellipse cx="39" cy="46" rx="25" ry="37"/><path d="M39 9v74M14 46h50" stroke-dasharray="3 5"/><g fill="currentColor"><circle cx="39" cy="9" r="4"/><circle cx="39" cy="83" r="4"/><circle cx="64" cy="46" r="4"/></g></svg>
-<small>Filmá en diagonal desde atrás. Con la barra fuera del rack, marcá arriba, abajo y un lado del mismo disco grande. Usá su diámetro real. La perspectiva puede alterar la velocidad.</small></div><div class=tip id=tips></div><ol><li>Fijá el celular a media altura, de frente al disco. Para sentadilla a ¾, filmá a 45° desde atrás, sin gran angular.</li><li>Usá buena luz y velocidad normal. Si podés, grabá a 60 fps, sin zoom ni cortes.</li><li>Mostrá todo el disco y medí su diámetro exterior.</li><li>Antes de la primera repetición, marcá arriba y abajo del disco. A ¾, sumá un lateral a media altura después de salir del rack. Hacé la bajada completa y comprobá que la cruz siga el centro.</li></ol><button class=primary onclick="guide.close()">Entendido</button></dialog>
+<small>Filmá en diagonal desde atrás. Con la barra fuera del rack, marcá arriba, abajo y un lado del mismo disco grande. Usá su diámetro real. La perspectiva puede alterar la velocidad.</small></div><div class=tip id=tips></div><ol><li>Fijá el celular a media altura, de frente al disco. Para sentadilla a ¾, filmá a 45° desde atrás, sin gran angular.</li><li>Usá buena luz y velocidad normal. Si podés, grabá a 60 fps, sin zoom ni cortes.</li><li>Mostrá todo el disco y medí su diámetro exterior.</li><li>Antes de la primera repetición, marcá arriba y abajo del disco. A ¾, sumá un lateral a media altura después de salir del rack. Hacé la bajada completa y comprobá que la cruz siga el centro.</li></ol><button class=primary onclick="guide.close()">Cerrar guía</button></dialog>
 <script src="i18n.js"></script>
 <script src="hevy.js"></script>
 <script src="app.js"></script><script src="sessions.js"></script><script src="idb.js"></script><script src="vbt.js"></script>

@@ -21,7 +21,7 @@ function metrics(rs,c){
   if(c.goal&&r.mean>=c.goal)hit++
   if(c.limit&&first===null&&vl+1e-8>=c.limit)first=i+1
  })
- return {...c,best,peak,mean:mean/(rs.length||1),loss,hit,first,n:rs.length,volume:c.kg*rs.length,intensity:c.rm?100*c.kg/c.rm:null}
+ return {...c,best,peak,mean:mean/(rs.length||1),loss,hit,first,n:rs.length,volume:c.kg?c.kg*rs.length:null,intensity:c.kg&&c.rm?100*c.kg/c.rm:null}
 }
 function model(data,v){
  let map=new Map()
@@ -47,7 +47,7 @@ function persist(){
  catch{showStatus($('notice'),'No hay almacenamiento local disponible. Descargá el CSV antes de salir.');return false}
 }
 function loadProfile(){
- let d={goal:.42,limit:20}
+ let d={}
  try{d=JSON.parse(localStorage.getItem(key()))||d}catch{}
  entries=d.entries||[]
  for(let id of ['goal','limit','rm','mvt'])$(id).value=d[id]??''
@@ -59,7 +59,11 @@ function profile(){
  let {goal,limit,mvt}=configValues()
  const context=ui(lift)+(rearView?' ¾':'')
  $('badge').textContent=$('settings')?context:context+' · '+(goal?fmt(goal)+' m/s':ui('Sin objetivo'))+' · '+(limit?limit+ui(' % de pérdida'):ui('Sin límite'))
- for(let b of $('targets').children)b.classList.toggle('sel',+b.value===goal)
+ for(const b of $('targets').children){
+  b.classList.toggle('sel',+b.value===goal)
+  b.setAttribute('aria-pressed',String(+b.value===goal))
+  b.setAttribute('aria-label',ui('Usar')+' '+fmt(+b.value)+' m/s')
+ }
  let fit=model(entries,mvt)
  let result=fit.n===2?ui('Falta una carga distinta para calcular tu perfil.'):fit.n<3?ui('Faltan ')+(3-fit.n)+ui(' cargas distintas para calcular tu perfil.'):fit.invalid?ui('La velocidad no disminuye con la carga. Revisá los registros.'):
  ui('Ajuste R² ')+fmt(fit.r2)+' · '+fit.n+ui(' cargas · ')+fmt(fit.slope*10)+ui(' m/s por cada 10 kg adicionales.')+
@@ -520,7 +524,7 @@ async function sessionFields(editing){
  $('sessionStart').value=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,19)
  $('activePrompt').hidden=$('btnResume').hidden=!current
  if(current)$('activePrompt').textContent=ui('En curso · ')+sessionLabel(activeSession)+ui('. Si empezás otra sesión, esta termina ahora.')
- $('btnNewSession').textContent=editing?ui('Guardar cambios'):current?ui('Terminar y empezar otra'):ui('Empezar')
+ $('btnNewSession').textContent=editing?ui('Guardar cambios'):current?ui('Terminar y empezar otra'):ui('Empezar sesión')
  const result=await dialogResult(dialog)
  if(result==='resume')return {resume:true}
  if(result!=='save')return null
@@ -814,7 +818,7 @@ async function compareHistory(adapter,s,hist){
  if(result.algoMismatch)box.append(node('p',ui('Se usaron versiones distintas del algoritmo.'),'hot'))
  if(!result.matched.length)box.append(node('p',ui('No hay grupos con el mismo ejercicio, variación, vista y carga.')))
  const group=x=>x.key.split('|').map(ui).filter(Boolean).join(' · ')+' kg'
- for(const x of result.matched)box.append(node('p',group(x)+ui(' · Δ mejor media ')+fmt(x.deltaBestMeanMs)+ui(' m/s · Δ volumen ')+fmt(x.deltaVolumeKg)+' kg'))
+ for(const x of result.matched)box.append(node('p',group(x)+ui(' · cambio de mejor media ')+fmt(x.deltaBestMeanMs)+ui(' m/s · cambio de volumen ')+fmt(x.deltaVolumeKg)+' kg'))
  for(const x of result.unmatched)box.append(node('p',group(x)+ui(' · Solo en ')+label(x.side==='a'?s:other)))
  box.hidden=false
  }
@@ -897,7 +901,7 @@ function showMetrics(m){
  $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.'):example?(more?'':ui('El ejemplo no se guarda en el perfil.')):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga total para ver potencia y guardar la serie.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
  if(!m.n){$('summary').textContent=ui('Sin repeticiones');return}
  let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui('Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
- if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media¹'),Math.round(m.kg*9.81*m.mean)+' W'])
+ if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
  if(m.intensity)list.push([ui('Carga / 1RM'),fmt(m.intensity)+' %'])
  const stat=([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>'
  if(more){
@@ -910,7 +914,7 @@ function showMetrics(m){
  let max=Math.max(m.best,m.goal||0)*1.05
  reps.forEach((r,i)=>{
  let el=document.createElement(more?'button':'div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
- el.innerHTML='<b>'+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',globalThis.BARRA_I18N?.decimal??',')+' %</span>'
+ el.innerHTML='<b>'+(more?icon(actionIcons.play):'')+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',globalThis.BARRA_I18N?.decimal??',')+' %</span>'
  if(more){
   el.setAttribute('aria-label',ui('Reproducir')+' · '+(i+1)+' · '+fmt(r.mean)+' m/s · '+fmt(m.loss[i])+' %')
   el.onclick=()=>playRep(r)

@@ -16,33 +16,33 @@ Desde la raíz del repositorio, con Python 3 instalado, ejecutá
 python -m http.server 8000 --bind 127.0.0.1 --directory barra-vbt
 ```
 
-En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://127.0.0.1:8000/) y elegí **Ver ejemplo**. El ejemplo de sentadilla contiene dos subidas de 50 cm en 1 y 1,4 segundos. Deberías ver velocidades medias cercanas a 0,50 y 0,36 m/s.
+En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://127.0.0.1:8000/) y elegí **Analizar ejemplo**. El ejemplo de sentadilla contiene dos subidas de 50 cm en 1 y 1,4 segundos. Deberías ver velocidades medias cercanas a 0,50 y 0,36 m/s.
 
 ## Analizar una serie
 
 1. Filmá de perfil con cámara fija, sin cámara lenta y con el disco entero visible.
-2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Ver ejemplo**. Los objetivos de velocidad y pérdida se pueden cambiar en **Ajustes → Objetivos VBT**.
+2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Analizar ejemplo**. Si querés comparar con un objetivo de velocidad o un límite de pérdida, definilos en **Ajustes → Objetivos**. Los perfiles nuevos empiezan sin objetivos.
 3. Para sentadilla, elegí el ángulo después de cargar el video. Buscá el cuadro previo a la primera repetición. Si necesitás acortar el clip, abrí **Recortar y previsualizar**. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
-4. Confirmá el diámetro para analizar. Tocá la barra de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y detalle por repetición** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
+4. Confirmá el diámetro para analizar. Tocá la barra de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y datos** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
 
 ## Análisis avanzado
 
 En la interfaz 1.18.0, **Ajustes → Análisis avanzado** habilita las tres herramientas de la 1.17.0. La preferencia empieza desactivada y se recuerda en el navegador. Las series guardadas con la opción apagada conservan sus métricas, pero no agregan una trayectoria para usar como referencia de Ghost Rep. Las referencias anteriores siguen disponibles al reactivar la opción.
 
-Para probar las tres herramientas juntas, elegí **Peso muerto → Series de Hevy → Probar sin cuenta**, seleccioná la serie de **180 kg × 2** y tocá **Cargar video de prueba**. En el segundo tirón simulado la barra se frena aproximadamente a media altura y vuelve a acelerar. Los dos tirones recorren 55 cm en 1,10 s y 1,50 s.
+Para probar las tres herramientas juntas, elegí **Peso muerto → Series de Hevy → Probar demo**, seleccioná la serie de **180 kg × 2** y tocá **Cargar video de prueba**. En el segundo tirón simulado la barra se frena aproximadamente a media altura y vuelve a acelerar. Los dos tirones recorren 55 cm en 1,10 s y 1,50 s.
 
 - **Ghost Rep**. Elegí la repetición del video y la referencia. Tocá **Ver comparación** para superponer el disco celeste sobre la subida. Ambas trayectorias arrancan en el mismo punto y avanzan al mismo ritmo de reproducción. Si la referencia termina antes, el disco celeste queda en su posición final. Las diferencias de velocidad media y tiempo se calculan como video menos referencia.
 - **Sticking Point**. Tocá el resultado de una repetición para ir al cuadro marcado en naranja. La altura se mide desde el comienzo de la subida y el tiempo desde el inicio del video. Es una estimación 2D del mínimo de velocidad entre una desaceleración y una recuperación. El detector suaviza la señal en ventanas de 200 ms, busca entre el 10 y el 90 % del recorrido y descarta señales cortas, con pérdida de seguimiento o sin recuperación clara. Falta validarlo con levantamientos reales.
-- **Coach Card**. Abrí **Vista previa** para revisar las subidas, velocidades medias y pérdida final de las repeticiones confirmadas. Descargá el PNG o tocá **Compartir** si el navegador admite compartir archivos. La tarjeta identifica las simulaciones y los análisis parciales. Incluye la carga manual cuando está disponible y omite la carga de series vinculadas, los datos de Hevy y las imágenes del video.
+- **Coach Card**. Abrí **Ver tarjeta** para revisar las subidas, velocidades medias y pérdida final de las repeticiones confirmadas. Descargá el PNG o tocá **Compartir tarjeta** si el navegador admite compartir archivos. La tarjeta identifica las simulaciones y los análisis parciales. Incluye la carga manual cuando está disponible y omite la carga de series vinculadas, los datos de Hevy y las imágenes del video.
 
 Para comparar con **Mejor local**, guardá el análisis con **Sesión y perfil** o **Solo sesión**. En un video propio sin vínculo con Hevy, ingresá la misma carga y elegí la misma variación, ejercicio y vista. La referencia es la repetición incluida más rápida con una trayectoria válida en otra serie guardada. Las sesiones nuevas y sus respaldos guardan coordenadas relativas en centímetros a 30 Hz. Las series antiguas sin trayectoria y los resúmenes de **Solo perfil** siguen disponibles para consultar sus métricas.
 
 ## Sesiones y perfil local
 
-1. Tocá **Nueva sesión** antes de entrenar o desde el resultado del primer video. Podés cargar una fecha anterior, título y notas. El reloj muestra la sesión activa y la cantidad de series. La app ofrece reanudarla o terminarla antes de crear otra.
+1. Tocá **Crear sesión** antes de entrenar o desde el resultado del primer video. Podés cargar una fecha anterior, título y notas. El reloj muestra la sesión activa y la cantidad de series. La app ofrece reanudarla o terminarla antes de crear otra.
 2. Tras revisar la detección, ingresá la carga, el RPE opcional y el destino. **Sesión y perfil** guarda una única serie vinculada. **Solo sesión** deja la medición fuera del perfil de velocidad. **Solo perfil** mantiene el flujo individual. Una serie de ejemplo o parcial no se puede guardar.
 3. Con una sesión activa, elegí la variación y si agregás una serie o iniciás otro bloque. Para volver a medir una serie elegí **Reemplazar**. La app pide confirmación y conserva la posición y el vínculo con el perfil. Deben coincidir ejercicio, variación y ángulo.
-4. En **Historial**, filtrá por fechas, ejercicio o variación. Podés reabrir sesiones, corregir carga, RPE o notas, excluir y recuperar repeticiones y borrar una serie o sesión previa confirmación. Los resúmenes viejos se pueden asignar a la sesión activa sin inventar repeticiones. Solo suman volumen si tienen un conteo.
+4. Tocá **Ver historial** y filtrá por fechas, ejercicio o variación. Podés reabrir sesiones, corregir carga, RPE o notas, excluir y recuperar repeticiones y borrar una serie o sesión previa confirmación. Los resúmenes viejos se pueden asignar a la sesión activa sin inventar repeticiones. Solo suman volumen si tienen un conteo.
 5. **Comparar** calcula diferencias de volumen y mejor media entre grupos con igual ejercicio, variación, vista y carga. Los grupos sin pareja se muestran aparte. **Exportar sesiones CSV** conserva los identificadores y las repeticiones individuales.
 
 Si falla la escritura, revisá los guardados pendientes antes de volver a analizar el video. Al reintentar se conserva el identificador de la revisión. El historial y las repeticiones se guardan en IndexedDB. El perfil local y las operaciones pendientes se recuperan en el mismo navegador y origen. La vista integrada para terceros no accede al historial de sesiones.
@@ -51,7 +51,7 @@ Si falla la escritura, revisá los guardados pendientes antes de volver a analiz
 
 Abrí **Series de Hevy → Conectar Hevy**. Si ya cargaste un video, elegí **Autorizar en otra pestaña** y volvé a la pestaña original para retomar el video, la calibración y los resultados. Si la conexión no aparece al volver, tocá **Comprobar autorización**. Si cancelaste o falló, podés reintentar o seguir con la carga manual. El video y el análisis en curso quedan en memoria en la pestaña original. Si el navegador la recarga al volver, conectá Hevy antes de cargar el video.
 
-Para usar una cuenta hace falta el [servidor opcional](../hevy-server/README.md). **Probar sin cuenta** permite [probar los tres movimientos](../README.md#series-de-hevy) incluso sin red después de instalar la PWA.
+Para usar una cuenta hace falta el [servidor opcional](../hevy-server/README.md). **Probar demo** permite [probar los tres movimientos](../README.md#series-de-hevy) incluso sin red después de instalar la PWA.
 
 Pedí los entrenamientos y elegí el ejercicio y la serie. En una sesión mixta aparecen todos los movimientos compatibles. El análisis se adapta al elegir la serie y al cambiar de pestaña se quita el vínculo anterior. La fecha, el ejercicio y la posición ayudan a distinguir series de igual carga.
 
@@ -107,10 +107,10 @@ Verificá la URL antes de instalar. Abrí la aplicación servida por HTTPS. La v
 **3. Comprobar que funciona en el gimnasio sin internet**
 
 1. Con BARRA lista sin conexión, activá modo avión, cerrá la app y volvé a abrirla desde el ícono.
-2. Tocá **Ver ejemplo**. Después probá un archivo de video guardado localmente, calibrá el disco, analizá y guardá una serie.
+2. Tocá **Analizar ejemplo**. Después probá un archivo de video guardado localmente, calibrá el disco, analizá y guardá una serie.
 3. Cerrá y reabrí BARRA; verificá que tu historial siga disponible. Volvé a habilitar conexión para futuras actualizaciones.
 
-Si el archivo está sólo en Google Photos u otra nube, descargalo al almacenamiento del teléfono antes de entrenar sin señal. Si el teléfono no puede decodificar el formato, probá un MP4 H.264. El perfil y la caché pertenecen al origen web y al navegador; borrar sus datos puede eliminar el historial. Usá **Respaldo** periódicamente.
+Si el archivo está sólo en Google Photos u otra nube, descargalo al almacenamiento del teléfono antes de entrenar sin señal. Si el teléfono no puede decodificar el formato, probá un MP4 H.264. El perfil y la caché pertenecen al origen web y al navegador; borrar sus datos puede eliminar el historial. Usá **Crear respaldo** periódicamente.
 
 Si Chrome sólo ofrece crear un acceso directo o BARRA no muestra **Listo sin conexión**, comprobá que estás en la URL HTTPS de la app y que terminaste la descarga inicial. La compatibilidad real en Galaxy S26 y otros dispositivos requiere las pruebas de aceptación indicadas más abajo.
 
@@ -126,7 +126,7 @@ El service worker precachea la versión del *shell* (HTML, JS, CSS, manifest, í
 
 ### Respaldo y restauración
 
-Los botones **Respaldo** y **Restaurar respaldo** de **Ajustes** exportan e importan los perfiles, sesiones, bloques, series y repeticiones como un JSON versionado. La importación también admite perfiles de la versión 1. La restauración valida el formato antes de escribir y, si hay claves existentes, pide confirmación antes de reemplazarlas. Sirve para pasar el historial entre dispositivos o contextos de almacenamiento.
+Los botones **Crear respaldo** y **Restaurar respaldo** de **Ajustes** exportan e importan los perfiles, sesiones, bloques, series y repeticiones como un JSON versionado. La importación también admite perfiles de la versión 1. La restauración valida el formato antes de escribir y, si hay claves existentes, pide confirmación antes de reemplazarlas. Sirve para pasar el historial entre dispositivos o contextos de almacenamiento.
 
 ### Actualizaciones
 

@@ -20,16 +20,16 @@
 
     g.fillStyle = '#1d2022'
     g.fillRect(40, 465, 1000, 445)
-    label(en ? 'Ascent height (cm)' : 'Altura de subida (cm)', margin, 523, 34)
+    label(en ? 'Ascent height (cm)' : 'Altura de subida (cm)', margin, 523, 36)
     label((en ? 'Fastest' : 'Más rápida') + '  #' + (best + 1), 1010, 523, 30, lime, 'right')
     for (const cm of [low, (high + low) / 2, high]) {
       const row = y(cm)
       g.fillStyle = '#41474a'
       g.fillRect(left, row - 1, right - left, 2)
-      label(String(Math.round(cm)), left - 23, row + 10, 28, muted, 'right')
+      label(String(Math.round(cm)), left - 23, row + 10, 30, muted, 'right')
     }
     for (const seconds of [0, longest / 2, longest]) {
-      label(number(seconds) + ' s', x(seconds), bottom + 51, 26, muted, 'center')
+      label(number(seconds) + ' s', x(seconds), bottom + 51, 30, muted, 'center')
     }
     // Each ascent starts at its own zero. Draw the fastest one last.
     function stroke(path, color) {
@@ -66,10 +66,7 @@
     }
     g.fillStyle = '#101112'
     g.fillRect(0, 0, width, height)
-    g.fillStyle = lime
-    g.fillRect(margin, 50, 11, 39)
-    label('BARRA', 86, 89, 51, lime)
-    label('COACH CARD', 301, 87, 30, muted)
+    label('BARRA', margin, 89, 53, lime)
     const flags = []
     if (demo) flags.push(en ? 'DEMO' : 'SIMULACIÓN')
     if (partial) flags.push(en ? 'PARTIAL' : 'PARCIAL')
@@ -82,7 +79,7 @@
     const count = en ? reps.length + (single ? ' confirmed rep' : ' confirmed reps')
       : reps.length + (single ? ' rep. confirmada' : ' rep. confirmadas')
     label(lift, margin, 192, 78, white, 'left', load ? 580 : 960)
-    label(load, width - margin, 192, 58, white, 'right', 350)
+    label(load, width - margin, 192, 53, white, 'right', 350)
     label(count + '  ·  ' + view, margin, 251, 36, muted)
     g.fillStyle = '#34383a'
     g.fillRect(margin, 287, width - 2 * margin, 2)
@@ -90,7 +87,7 @@
     const values = [number(summary.best) + ' m/s', number(summary.mean) + ' m/s', loss]
     headings.forEach((heading, i) => {
       const x = margin + i * 335
-      label(heading, x, 345, 31, muted)
+      label(heading, x, 345, 30, muted)
       label(values[i], x, 416, 53, i === 0 ? lime : white, 'left', 290)
     })
     drawAscents(g, data, best, label, number)
@@ -101,8 +98,8 @@
       const x = margin + (i % columns) * step
       const y = 1055 + Math.floor(i / columns) * 105
       const bar = step - gutter
-      label('#' + (i + 1), x, y, 31, muted)
-      label(number(rep.mean), x + bar, y, 44, i === best ? lime : white, 'right', bar - 90)
+      label('#' + (i + 1), x, y, 30, muted)
+      label(number(rep.mean), x + bar, y, 53, i === best ? lime : white, 'right', bar - 90)
       g.fillStyle = '#34383a'
       g.fillRect(x, y + 20, bar, 11)
       g.fillStyle = i === best ? lime : '#8ebddd'
@@ -157,12 +154,12 @@
     const share = root.querySelector('#coachShare')
     const download = root.querySelector('#coachDownload')
     const status = root.querySelector('#coachStatus')
-    const open = en ? 'Preview' : 'Vista previa'
+    const open = en ? 'View card' : 'Ver tarjeta'
     root.querySelector('.insight-note').textContent = linked
       ? (en ? 'Only confirmed reps. Video and Hevy data are excluded.' : 'Solo repeticiones confirmadas. Se omiten el video y los datos de Hevy.')
       : (en ? 'Confirmed reps and bar path, without video frames.' : 'Repeticiones confirmadas y trayectoria, sin imágenes del video.')
     preview.textContent = open
-    share.textContent = en ? 'Share' : 'Compartir'
+    share.textContent = en ? 'Share card' : 'Compartir tarjeta'
     download.textContent = en ? 'Download PNG' : 'Descargar PNG'
     const filename = 'BARRA-Coach-Card.png'
     const error = en ? 'Could not generate the PNG. Reopen the preview to retry.' : 'Falló la creación del PNG. Volvé a abrir la vista previa.'
@@ -170,7 +167,7 @@
     preview.onclick = () => {
       panel.hidden = !panel.hidden
       preview.setAttribute('aria-expanded', String(!panel.hidden))
-      preview.textContent = panel.hidden ? open : (en ? 'Close preview' : 'Cerrar vista previa')
+      preview.textContent = panel.hidden ? open : (en ? 'Hide card' : 'Ocultar tarjeta')
       if (panel.hidden || preparing || !download.disabled) return
       preparing = true
       try {
