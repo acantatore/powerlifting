@@ -574,6 +574,47 @@ function buildDoc(spec) {
     sb.$('kg').value = String(kg); sb.$('rpe').value = '7';
   };
 
+  await test('Sentadilla: ambos ángulos comparten objetivos y conservan los historiales por separado', async () => {
+    const {sb, els, ls} = loadVbt();
+    await settle();
+    const side = 'barra.2.Sentadilla', rear = side + '.rear';
+    ls.setItem(rear, JSON.stringify({goal:.48, limit:12, rm:220, mvt:.19, entries:[{kg:170,best:.52}]}));
+    const targets = () => ['goal','limit','rm','mvt'].map(id => els[id].value);
+    sb.loadProfile();
+    assert.deepEqual(targets(), [.48,12,220,.19]);
+    ls.setItem(side, JSON.stringify({goal:.43,limit:null,rm:230,entries:[{kg:180,best:.46}]}));
+    sb.rearView=true;
+    sb.loadProfile();
+    assert.equal(els.targetLift.value,'Sentadilla');
+    assert.deepEqual(targets(), [.43,12,230,.19]);
+    assert.match(els.history.children[0].textContent,/170 kg/);
+    els.goal.value='0.50';
+    els.limit.value='';
+    els.rm.value='235';
+    els.mvt.value='0.2';
+    els.goal.oninput();
+    els.mass.value='150';
+    els.speed.value='0.6';
+    els.add.onclick();
+    sb.rearView=false;
+    sb.loadProfile();
+    assert.deepEqual(targets(), [.5,'',235,.2]);
+    assert.equal(els.history.children.length,1);
+    assert.match(els.history.children[0].textContent,/180 kg/);
+    els.goal.value='0.44';
+    els.goal.oninput();
+    const backup = JSON.parse(sb.VBT.exportBackup());
+    const restored = mkLS();
+    for(const [id,value] of Object.entries(backup.entries))restored.setItem(id,value);
+    const next = loadVbt({ls:restored});
+    await settle();
+    next.sb.rearView=true;
+    next.sb.loadProfile();
+    assert.equal(next.els.goal.value,.44);
+    assert.equal(next.els.limit.value,'');
+    assert.equal(next.els.history.children.length,2);
+  });
+
   await test('Objetivos: editar otro ejercicio conserva el historial, el respaldo y la serie activa', async () => {
     const {sb, els, ls, adapter} = loadVbt();
     await settle();

@@ -110,8 +110,6 @@
     "Desde": "From",
     "Hasta": "To",
     "Ejercicio": "Lift",
-    "Sentadilla de perfil": "Squat (side view)",
-    "Sentadilla a ¾ trasero": "Squat (rear ¾)",
     "La pérdida se mide desde la repetición más rápida. Los cambios se guardan por ejercicio.": "Loss is measured from the fastest rep. Changes are saved per lift.",
     "No se pudieron guardar los objetivos en este dispositivo.": "Could not save targets on this device.",
     "Todos": "All",

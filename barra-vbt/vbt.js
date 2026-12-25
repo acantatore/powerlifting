@@ -41,26 +41,32 @@ const num=id=>$(id).value&&$(id).checkValidity()?Number($(id).value):null
 const targetIds=['goal','limit','rm','mvt']
 const targetLift=$('targetLift')
 const activeProfile=()=>lift+(rearView?'.rear':'')
-// Settings can edit a different profile while a video is still being analyzed.
-// Only the analyzer decides the lift and angle for results, exports and saved sets.
-let editingProfile=null
-const key=(id=editingProfile||activeProfile())=>'barra.2.'+id
+// Targets belong to a lift. Recorded measurements still belong to a camera angle.
+let editingLift=null
+const editorLift=()=>editingLift||lift
+const key=(id=editorLift()===lift?activeProfile():editorLift())=>'barra.2.'+id
 function readProfile(id){
  try{return JSON.parse(localStorage.getItem(id))||{}}catch{return {}}
 }
+function readTargets(exercise){
+ const primary=readProfile(key(exercise))
+ // Use legacy rear values only to fill gaps. After the first edit a blank is intentional.
+ const legacy=exercise==='Sentadilla'&&!primary.sharedTargets?readProfile(key('Sentadilla.rear')):{}
+ return Object.fromEntries(targetIds.map(id=>{
+  const value=primary[id]??legacy[id]
+  return [id,Number.isFinite(value)?value:null]
+ }))
+}
 const targetValues=()=>Object.fromEntries(targetIds.map(id=>[id,num(id)]))
 function configValues(){
- const targets=targetValues()
- if(editingProfile && editingProfile!==activeProfile()){
-  const active=readProfile(key(activeProfile()))
-  for(const id of targetIds)targets[id]=Number.isFinite(active[id])?active[id]:null
- }
+ const targets=editorLift()===lift?targetValues():readTargets(lift)
  return {...targets,kg:num('kg'),rpe:num('rpe')}
 }
 let entries=[]
-function persist(){
+function persist(id=key(),changes={entries}){
  try{
-  localStorage.setItem(key(),JSON.stringify({entries,...targetValues()}))
+  const existing=JSON.parse(localStorage.getItem(id))||{entries:[]}
+  localStorage.setItem(id,JSON.stringify({...existing,...changes}))
   showStatus($('targetError'),'')
   return true
  }catch{
@@ -70,21 +76,21 @@ function persist(){
  }
 }
 function loadTargetEditor(){
- const d=readProfile(key())
- if(targetLift)targetLift.value=editingProfile||activeProfile()
- entries=d.entries||[]
- for(const id of targetIds)$(id).value=d[id]??''
+ const targets=readTargets(editorLift())
+ if(targetLift)targetLift.value=editorLift()
+ entries=readProfile(key()).entries||[]
+ for(const id of targetIds)$(id).value=targets[id]??''
  $('mass').value=$('speed').value=''
  showStatus($('targetError'),'')
  profile()
 }
 if(targetLift)targetLift.onchange=()=>{
- editingProfile=targetLift.value
+ editingLift=targetLift.value
  loadTargetEditor()
 }
 function resetTargetEditor(){
- if(!editingProfile)return
- editingProfile=null
+ if(!editingLift)return
+ editingLift=null
  loadTargetEditor()
 }
 function loadProfile(){
@@ -94,7 +100,7 @@ function loadProfile(){
 }
 function profile(){
  let {goal,limit,mvt}=targetValues()
- const context=targetLift?.selectedOptions?.[0]?.textContent||ui(lift)+(rearView?' ¾':'')
+ const context=ui(editorLift())
  $('badge').textContent=$('settings')?context:context+' · '+(goal?fmt(goal)+' m/s':ui('Sin objetivo'))+' · '+(limit?limit+ui(' % de pérdida'):ui('Sin límite'))
  for(const b of $('targets').children){
   b.classList.toggle('sel',+b.value===goal)
@@ -143,7 +149,10 @@ for(let v of [.32,.42,.51,.59]){
 function refresh(){
  const d=readProfile(key())
  if(Array.isArray(d.entries))entries=d.entries
- persist();profile()
+ const targets=targetValues()
+ if(editorLift()==='Sentadilla')targets.sharedTargets=true
+ persist(key(editorLift()),targets)
+ profile()
  // The full app redraws once when Settings closes, including edits to the active lift.
  if(points.length&&!busy&&(!targetLift||$('settings').hidden))render()
 }
