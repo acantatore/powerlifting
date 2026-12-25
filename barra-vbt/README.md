@@ -21,9 +21,15 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 ## Analizar una serie
 
 1. Filmá de perfil con cámara fija, sin cámara lenta y con el disco entero visible.
-2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Analizar ejemplo**. Si querés comparar con un objetivo de velocidad o un límite de pérdida, definilos en **Ajustes → Objetivos**. Los perfiles nuevos empiezan sin objetivos.
+2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Analizar ejemplo**.
 3. Para sentadilla, elegí el ángulo después de cargar el video. Buscá el cuadro previo a la primera repetición. Si necesitás acortar el clip, abrí **Recortar y previsualizar**. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
 4. Confirmá el diámetro para analizar. Tocá la barra de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y datos** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
+
+## Objetivos por ejercicio
+
+En **Ajustes → Objetivos**, elegí **Sentadilla**, **Banca** o **Peso muerto**. Completá la velocidad objetivo, el límite de pérdida o tu 1RM. Dejá en blanco lo que no uses. Los cambios se guardan automáticamente en este navegador.
+
+Podés configurar varios ejercicios sin cambiar el video abierto. Las dos tomas de sentadilla comparten los objetivos, el 1RM y la velocidad personal a 1RM. Si antes usabas valores distintos, BARRA toma los de perfil y completa los campos vacíos con los de la toma a ¾ trasero. Después de editar los objetivos, los campos que borres quedan vacíos.
 
 ## Análisis avanzado
 
@@ -71,7 +77,7 @@ Marcá el punto más alto y el más bajo de esa cara, y luego el borde izquierdo
 
 El seguimiento combina la imagen anterior con referencias tomadas a distintas alturas. Para excluir la salida del rack se requiere una bajada previa. El análisis busca el primer máximo local cercano al bloqueo para excluir pequeños rebotes.
 
-La medición es una aproximación 2D con escala fija. Los cambios de distancia a la cámara, la inclinación y las oclusiones pueden afectar los resultados. El historial y los objetivos se separan por ángulo. El CSV incluye la columna Angulo.
+La medición es una aproximación 2D con escala fija. Los cambios de distancia a la cámara, la inclinación y las oclusiones pueden afectar los resultados. El historial de mediciones se conserva por ángulo. El CSV incluye la columna Angulo.
 
 ## Mediciones y límites
 

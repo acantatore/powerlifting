@@ -16,13 +16,19 @@
 <div class=spread><h2 id=settingsTitle>Ajustes</h2><button id=closeSettings class=plain data-icon=close aria-label="Cerrar ajustes"></button></div>
 <label class=spread>Idioma<select id="language" aria-label="Idioma"><option value="es" lang="es">Español</option><option value="en" lang="en">English</option></select></label>
 <details class=box id=config><summary>Objetivos <span id=badge></span></summary>
+<label>Ejercicio<select id=targetLift>
+ <option value="Sentadilla">Sentadilla</option>
+ <option value="Banca">Banca</option>
+ <option value="Peso muerto">Peso muerto</option>
+</select></label>
+<small id=targetError role=alert></small>
 <div class="row wrap" id=targets></div>
-<div class="row wrap">
+<div id=targetFields>
 <label>Objetivo (m/s)<input id=goal type=number min=.01 max=3 step=.01></label>
 <label>Pérdida límite (%)<input id=limit type=number min=1 max=100 step=1></label>
 <label>1RM real (kg)<input id=rm type=number min=1 max=1500 step=any placeholder="Opcional"></label>
 </div>
-<small>La pérdida se mide desde la repetición más rápida hasta ese momento. Dejá en blanco lo que no uses.</small>
+<small>La pérdida se mide desde la repetición más rápida. Los cambios se guardan por ejercicio.</small>
 <details><summary>Perfil carga-velocidad e historial</summary>
 <p class=wrap>Usá series con la misma técnica y máxima intención de velocidad. Guardá la mejor repetición de cada carga. El historial queda en este navegador, separado por ejercicio.</p>
 <div class="row wrap" style="align-items:end"><label>Carga (kg)<input id=mass type=number min=1 max=1500 step=any></label><label>Media (m/s)<input id=speed type=number min=.01 max=3 step=any></label><button id=add>Agregar dato</button></div>
@@ -156,7 +162,7 @@ function toggleSettings(){
  if(opening){
   previousFocus=document.activeElement
   previousScroll=window.scrollY
- }
+ }else resetTargetEditor()
  settingsPage.hidden=!opening
  analyzer.hidden=opening
  $('openSettings').setAttribute('aria-expanded',String(opening))

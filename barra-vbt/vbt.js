@@ -38,26 +38,69 @@ function model(data,v){
  return {n,slope,intercept,r2,max,min,estimate:v&&r2>=.8&&estimate>=max&&estimate<=max*1.5&&min<=.85*max?estimate:null}
 }
 const num=id=>$(id).value&&$(id).checkValidity()?Number($(id).value):null
-const configValues=()=>Object.fromEntries(['goal','limit','kg','rm','rpe','mvt'].map(k=>[k,num(k)]))
+const targetIds=['goal','limit','rm','mvt']
+const targetLift=$('targetLift')
+const activeProfile=()=>lift+(rearView?'.rear':'')
+// Targets belong to a lift. Recorded measurements still belong to a camera angle.
+let editingLift=null
+const editorLift=()=>editingLift||lift
+const key=(id=editorLift()===lift?activeProfile():editorLift())=>'barra.2.'+id
+function readProfile(id){
+ try{return JSON.parse(localStorage.getItem(id))||{}}catch{return {}}
+}
+function readTargets(exercise){
+ const primary=readProfile(key(exercise))
+ // Use legacy rear values only to fill gaps. After the first edit a blank is intentional.
+ const legacy=exercise==='Sentadilla'&&!primary.sharedTargets?readProfile(key('Sentadilla.rear')):{}
+ return Object.fromEntries(targetIds.map(id=>{
+  const value=primary[id]??legacy[id]
+  return [id,Number.isFinite(value)?value:null]
+ }))
+}
+const targetValues=()=>Object.fromEntries(targetIds.map(id=>[id,num(id)]))
+function configValues(){
+ const targets=editorLift()===lift?targetValues():readTargets(lift)
+ return {...targets,kg:num('kg'),rpe:num('rpe')}
+}
 let entries=[]
-const key=()=>'barra.2.'+lift+(rearView?'.rear':'')
-function persist(){
- const {goal,limit,rm,mvt}=configValues()
- try{localStorage.setItem(key(),JSON.stringify({entries,goal,limit,rm,mvt}));return true}
- catch{showStatus($('notice'),'No hay almacenamiento local disponible. Descargá el CSV antes de salir.');return false}
+function persist(id=key(),changes={entries}){
+ try{
+  const existing=JSON.parse(localStorage.getItem(id))||{entries:[]}
+  localStorage.setItem(id,JSON.stringify({...existing,...changes}))
+  showStatus($('targetError'),'')
+  return true
+ }catch{
+  if(targetLift)showStatus($('targetError'),'No se pudieron guardar los objetivos en este dispositivo.')
+  else showStatus($('notice'),'No hay almacenamiento local disponible. Descargá el CSV antes de salir.')
+  return false
+ }
+}
+function loadTargetEditor(){
+ const targets=readTargets(editorLift())
+ if(targetLift)targetLift.value=editorLift()
+ entries=readProfile(key()).entries||[]
+ for(const id of targetIds)$(id).value=targets[id]??''
+ $('mass').value=$('speed').value=''
+ showStatus($('targetError'),'')
+ profile()
+}
+if(targetLift)targetLift.onchange=()=>{
+ editingLift=targetLift.value
+ loadTargetEditor()
+}
+function resetTargetEditor(){
+ if(!editingLift)return
+ editingLift=null
+ loadTargetEditor()
 }
 function loadProfile(){
- let d={}
- try{d=JSON.parse(localStorage.getItem(key()))||d}catch{}
- entries=d.entries||[]
- for(let id of ['goal','limit','rm','mvt'])$(id).value=d[id]??''
+ loadTargetEditor()
  $('saved').textContent=''
- profile()
  if($('blockChoice'))renderBlockChoices()
 }
 function profile(){
- let {goal,limit,mvt}=configValues()
- const context=ui(lift)+(rearView?' ¾':'')
+ let {goal,limit,mvt}=targetValues()
+ const context=ui(editorLift())
  $('badge').textContent=$('settings')?context:context+' · '+(goal?fmt(goal)+' m/s':ui('Sin objetivo'))+' · '+(limit?limit+ui(' % de pérdida'):ui('Sin límite'))
  for(const b of $('targets').children){
   b.classList.toggle('sel',+b.value===goal)
@@ -104,10 +147,17 @@ for(let v of [.32,.42,.51,.59]){
  b.onclick=()=>{$('goal').value=v;refresh()};$('targets').append(b)
 }
 function refresh(){
- try{const d=JSON.parse(localStorage.getItem(key()));if(d&&Array.isArray(d.entries))entries=d.entries}catch{}
- persist();profile();if(points.length&&!busy)render()
+ const d=readProfile(key())
+ if(Array.isArray(d.entries))entries=d.entries
+ const targets=targetValues()
+ if(editorLift()==='Sentadilla')targets.sharedTargets=true
+ persist(key(editorLift()),targets)
+ profile()
+ // The full app redraws once when Settings closes, including edits to the active lift.
+ if(points.length&&!busy&&(!targetLift||$('settings').hidden))render()
 }
-for(let id of ['goal','limit','rm','mvt','kg'])$(id).oninput=refresh
+for(const id of targetIds)$(id).oninput=refresh
+$('kg').oninput=()=>{if(points.length&&!busy)render()}
 $('edit').onclick=()=>{
  if($('settings')?.hidden)$('openSettings').click()
  $('config').open=true
@@ -198,7 +248,7 @@ function clearPendingOp(id){
    tiene otro id, que se usa sólo para reintentos y recuperación. */
 function ensureProfileContribution(snap){
  if(snap.includeInProfile===false)return true
- const pk=snap.profileKey||key()
+ const pk=snap.profileKey||key(activeProfile())
  const revId=snap.replaceSetId||snap.id
  let d
  try{d=JSON.parse(localStorage.getItem(pk))||{}}catch{return false}
@@ -266,11 +316,11 @@ $('saveSet').onclick=async()=>{
   loadKg:m.kg, rpe:m.rpe,
   bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
   lift, variation:($('variation')&&$('variation').value)||(activeSession&&activeSession.variation)||null,
-  profileKey:key(), /* destino de perfil capturado ANTES de escribir */
+  profileKey:key(activeProfile()), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
   algorithmVersion:lift==='Banca'?'bench-4':lift==='Peso muerto'?'deadlift-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
-  targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
+  targetVelocityMs:m.goal, lossLimitPct:m.limit, ref1RM:m.rm,
   sessionId:session?.id||null,blockId:session?.blockId||null,
   trainingDate:session?.localDate?new Date(session.localDate+'T12:00').toLocaleDateString('es-AR'):null,
   newBlock:choice==='new',replaceSetId,

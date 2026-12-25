@@ -104,10 +104,10 @@ td:nth-child(2){color:var(--lime);font-weight:bold}
 #sessionBar button.plain{padding-inline:3px}
 #sessionBar label{display:grid;gap:6px;font-size:var(--type-small);color:#c5c9c8}
 #sessionBar label,#effort label{min-width:0;max-width:100%}
-#sessionBar input,#sessionBar textarea,#sessionBar select,#effort select,#effort #setNotes,#hevy select,#ghost select,#embedbar select{
+#sessionBar input,#sessionBar textarea,#sessionBar select,#effort select,#effort #setNotes,#hevy select,#ghost select,#embedbar select,#targetLift{
  font:inherit;font-size:var(--type-body);color:white;background:#202225;border:1px solid var(--edge);border-radius:9px;
  min-width:0;max-width:100%;padding:10px;cursor:auto}
-#sessionBar select,#effort select,#hevy select,#ghost select,#embedbar select{cursor:pointer;min-height:44px}
+#sessionBar select,#effort select,#hevy select,#ghost select,#embedbar select,#targetLift{cursor:pointer;min-height:44px}
 #hevy select,#ghost select{width:100%}
 #hevy select,#ghost select,#embedbar select{text-overflow:ellipsis;padding-block:8px}
 #sessionBar dialog{width:min(94%,460px)}
