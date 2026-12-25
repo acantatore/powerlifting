@@ -21,9 +21,15 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 ## Analizar una serie
 
 1. Filmá de perfil con cámara fija, sin cámara lenta y con el disco entero visible.
-2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Analizar ejemplo**. Si querés comparar con un objetivo de velocidad o un límite de pérdida, definilos en **Ajustes → Objetivos**. Los perfiles nuevos empiezan sin objetivos.
+2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Analizar ejemplo**.
 3. Para sentadilla, elegí el ángulo después de cargar el video. Buscá el cuadro previo a la primera repetición. Si necesitás acortar el clip, abrí **Recortar y previsualizar**. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
 4. Confirmá el diámetro para analizar. Tocá la barra de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y datos** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
+
+## Objetivos por ejercicio
+
+En **Ajustes → Objetivos**, elegí el ejercicio y completá la velocidad objetivo, el límite de pérdida o tu 1RM. Dejá en blanco lo que no uses. Los cambios se guardan automáticamente en este navegador. Sentadilla de perfil y sentadilla a ¾ trasero tienen objetivos e historiales separados.
+
+Podés configurar varios ejercicios sin cambiar el video abierto. Al volver a los resultados, BARRA aplica los objetivos del ejercicio y el ángulo del video.
 
 ## Análisis avanzado
 

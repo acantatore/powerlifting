@@ -52,7 +52,16 @@ h3 { font-size:var(--type-body); margin:20px 0 12px }
 #settings { width:min(91%,580px); margin:0 auto; padding:12px 0 60px }
 #settings #config,#sessionHistory>li.box { padding:0 14px }
 #config>summary,#sessionHistory>li>details>summary { margin-inline:-14px; padding:16px 14px }
-#config #badge { display:inline; margin-left:8px }
+#config:not([open]) #badge { display:inline; margin-left:8px }
+#config[open] #badge { display:none }
+#targetError:not(:empty) { display:block; margin-top:8px; color:#ffbb78 }
+#config #targets { max-width:none }
+#targetFields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:12px }
+#targetFields input { width:100%; min-width:0 }
+@media(max-width:520px) {
+ #targetFields { grid-template-columns:repeat(2,minmax(0,1fr)) }
+ #targetFields label:last-child { grid-column:1/-1 }
+}
 #config details,#sessionHistory details details { padding:0 }
 #config details summary,#sessionHistory details details summary { padding:12px 0; min-height:46px }
 #sessionHistory .repRow { position:relative }
