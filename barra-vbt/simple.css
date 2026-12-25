@@ -1,22 +1,19 @@
 /* Standalone phone layout. The embedded analyzer keeps its own controls. */
-html { scrollbar-gutter:stable }
-body { font-family:system-ui,sans-serif; background:#101113; --edge:#303236 }
-button,input,select { font-family:inherit; min-height:44px }
+body { background:#101113; --edge:#303236 }
+button,input,select { min-height:44px }
 button { padding:10px 14px; gap:7px }
-button:focus-visible,summary:focus-visible { outline:2px solid var(--lime); outline-offset:3px }
 nav,main { width:min(800px,91%) }
 nav { height:66px; gap:14px }
-.logo { margin-right:auto; font-size:21px; font-weight:900 }
-nav .plain { font-size:14px; color:#c6c9cb }
+.logo { margin-right:auto; font-size:var(--type-title); font-weight:900 }
+nav .plain { font-size:var(--type-small); color:#c6c9cb }
 #openSettings,#closeSettings { min-width:44px; border:1px solid var(--edge); border-radius:50% }
-#openSettings { position:relative }
-body:has(#pwa-update:not([hidden])) #openSettings::after { content:''; width:8px; height:8px; border-radius:50%; background:var(--lime); position:absolute; top:1px; right:2px }
+body:has(#pwa-update:not([hidden])) #openSettings { color:var(--lime); border-color:currentColor }
 #openSettings svg { width:24px; height:24px }
 main { padding:clamp(20px,4vw,36px) 0 50px; display:flex; flex-direction:column }
 main>* { min-width:0 }
-h1 { font-size:clamp(27px,4vw,36px); letter-spacing:-.045em; margin:0 0 20px }
-h2 { font-size:23px; margin:0 }
-h3 { font-size:16px; margin:20px 0 12px }
+h1 { font-size:var(--type-display); letter-spacing:-.045em; margin:0 0 20px }
+h2 { font-size:var(--type-title); margin:0 }
+h3 { font-size:var(--type-body); margin:20px 0 12px }
 #notice:empty,#summary:empty { margin:0 }
 /* Single selection, one entry point for video, secondary actions in a list. */
 .tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; background:#1c1e21; padding:4px; border-radius:16px; margin-bottom:18px }
@@ -24,29 +21,31 @@ h3 { font-size:16px; margin:20px 0 12px }
 .tabs button:hover { background:#292c30 }
 .tabs svg { width:25px; height:25px }
 .tabs .sel,.tabs .sel:hover { background:var(--lime); color:#161a10 }
-#pickVideo { width:100%; display:grid; grid-template-columns:1fr 1fr; background:radial-gradient(ellipse at 75% 50%,#303826,transparent 58%),#181a1c;
+#pickVideo { width:100%; display:grid; grid-template-columns:1fr 1fr; background:#191b1d;
  border:0; overflow:hidden; border-radius:18px; padding:0; gap:0; margin:0 0 10px }
 #art { grid-column:2; grid-row:1/3; width:100%; height:auto; pointer-events:none }
-#pickVideo .primary { display:flex; align-items:center; justify-content:center; border-radius:12px; font-size:17px; min-height:52px; gap:10px; margin:20px 20px 0; align-self:end }
+#pickVideo .primary { display:flex; align-items:center; justify-content:center; border-radius:12px; font-size:var(--type-body); min-height:52px; gap:10px; margin:20px 20px 0; align-self:end }
 #pickVideo:hover .primary { background:#d2ff7a }
-#pickVideo small { font-size:13px; font-weight:400; margin:10px 0 16px; align-self:start }
+#pickVideo small { font-size:var(--type-small); font-weight:400; margin:10px 0 16px; align-self:start }
 #sessionBar { margin:0 }
 #sessionBar>.row { margin:0; gap:0 }
 #activeWorkout { flex-basis:100%; padding:14px 4px }
 #sessionBar>.row>#finishSession { width:100%; margin-bottom:12px }
 #sessionBar button.menuRow,#demo,#hevy-panel>summary {
  display:flex; align-items:center; justify-content:flex-start; gap:14px; width:100%; min-height:58px;
- padding:8px 6px; color:#e7eaed; font-size:15px; font-weight:600; border-radius:0;
+ padding:8px 6px; color:#e7eaed; font-size:var(--type-body); font-weight:600; border-radius:0;
  background:transparent; border:0; border-bottom:1px solid var(--edge) }
 #sessionBar button.menuRow:hover,#demo:hover,#hevy-panel>summary:hover,#bars button:hover,#rows tr:hover { background:#202326 }
 .menuRow svg,#hevy-panel>summary svg { color:#b4babe; width:21px; height:21px; flex:none }
 .menuRow::after,#hevy-panel>summary::after { content:''; border:solid #a1a8ac; border-width:0 2px 2px 0; width:7px; height:7px; transform:rotate(-45deg); margin:0 6px 0 auto; flex:none }
 #hevy-panel>summary::after { transform:rotate(45deg) }
 #hevy-panel[open]>summary::after { transform:rotate(225deg) }
+#histSessions[aria-expanded=false] span:last-child,
+#histSessions[aria-expanded=true] span:first-of-type { display:none }
 #histSessions[aria-expanded=true]::after { transform:rotate(225deg) }
 #hevy .box { border-radius:0; margin:0; border:0; background:transparent; padding:0 }
 #hevy #hevy-panel[open] { padding-bottom:10px; border-bottom:1px solid var(--edge) }
-#hevy-panel>summary span,#config #badge { color:#afb5bc; font-size:13px; margin:0; font-weight:400 }
+#hevy-panel>summary span,#config #badge { color:#afb5bc; font-size:var(--type-small); margin:0; font-weight:400 }
 #hevy-panel>summary span:empty { display:none }
 #hevy-panel>summary span { margin-left:auto }
 #hevy-panel>summary:has(span:not(:empty))::after { margin-left:0 }
@@ -62,38 +61,39 @@ h3 { font-size:16px; margin:20px 0 12px }
 #settings>label { margin:18px 0; font-weight:600 }
 #settings .extras { cursor:pointer; padding:12px 0; border-bottom:1px solid var(--edge) }
 .extras input { width:21px; margin:0 4px 0 0; accent-color:var(--lime) }
-.extras small { display:block; font-weight:400; font-size:13px }
+.extras small { display:block; font-weight:400; font-size:var(--type-small) }
 #pwa-bar { width:100% }
 #pwa-status { width:100% }
 #tips { grid-template-columns:1fr; gap:12px; margin-top:14px; padding-top:14px }
 #tips b { margin:0 }
 #guide ol { padding-left:20px }
-#guide ol li { font-size:14px; color:#ced0d2 }
+#guide ol li { font-size:var(--type-small); color:#ced0d2 }
 #guide button { width:100% }
 #work,#out { scroll-margin:12px }
 #resultsPage:has(#out:not([hidden])) { min-height:calc(100vh - 50px); display:flow-root }
 #out:focus { outline:none }
 #settings>.spread { background:#101113; position:sticky; top:0; padding-block:6px; z-index:1 }
 #out:not([hidden]):has(#simulated[hidden]):has(#linkedComparison[hidden]):has(#startFromResults:not([hidden])) + #sessionBar #newSession { display:none }
-.repHead { display:grid; grid-template-columns:1fr auto 72px; padding-inline:4px; font-size:12px; color:#adb1b6; text-align:right; margin-top:14px }
+.repHead { display:grid; grid-template-columns:1fr auto 72px; padding-inline:4px; font-size:var(--type-small); color:#adb1b6; text-align:right; margin-top:14px }
 .repHead span:first-child { text-align:left }
+#out:has(#goalKey[hidden]) .scroll :is(th,td):nth-child(4),
 #out:not(:has(.speed)) .repHead { display:none }
-#summary { font-size:14px; line-height:1.5 }
+#summary { font-size:var(--type-small); line-height:1.5 }
 #work { margin-top:14px }
 #config { scroll-margin-block-start:64px }
 #work:has(#rear[aria-pressed=true]) { --message-height:4.5em }
 #summary strong { display:block; font-weight:500; color:#ffbb78 }
 #work .spread { flex-wrap:nowrap }
-#fileName { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px }
-#reset,#edit,#out .spread .plain { flex:none; background:transparent; color:var(--lime); border:none; font-size:14px; padding:6px 0 }
+#fileName { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--type-small) }
+#reset,#edit,#out .spread .plain { flex:none; background:transparent; color:var(--lime); border:none; font-size:var(--type-small); padding:6px 0 }
 #views { margin:6px 0 0 }
 #views button { min-height:44px; padding-inline:10px }
 #activeAngle { display:flex; align-items:center; min-height:44px }
 #activeAngle:not([hidden]) + .row { display:none }
-#msg,#analysisProgress { margin:10px 0; font-size:15px; min-height:var(--message-height,3em) }
+#msg,#analysisProgress { margin:10px 0; font-size:var(--type-body); min-height:var(--message-height,3em) }
 .videoHeading,#timeline { min-height:44px }
 #analysisProgress { display:flex; gap:16px; align-items:center }
-#activeLift { font-size:20px; letter-spacing:-.03em }
+#activeLift { font-size:var(--type-title); letter-spacing:-.03em }
 @media(min-width:680px) {
  #work,#work:has(#rear[aria-pressed=true]) { --message-height:1.5em }
 }
@@ -115,11 +115,11 @@ h3 { font-size:16px; margin:20px 0 12px }
 #scene { margin:10px 0; border-radius:10px; overflow:hidden }
 #screen { max-height:48vh }
 #trimming,#breakdown { border-block:1px solid var(--edge); margin:14px 0 }
-#trimming summary,#breakdown summary { padding:14px 0; font-size:14px; color:#dde0e2 }
+#trimming summary,#breakdown summary { padding:14px 0; font-size:var(--type-small); color:#dde0e2 }
 #breakdown[open] { padding-bottom:14px }
 #measure { display:grid; grid-template-columns:1fr 1fr; gap:12px }
-#measure label { font-size:14px; color:#cbcfd3 }
-#measure input { display:block; width:100%; font-size:16px; color:white; margin-top:4px }
+#measure label { font-size:var(--type-small); color:#cbcfd3 }
+#measure input { display:block; width:100%; font-size:var(--type-body); color:white; margin-top:4px }
 #measure label { min-width:0 }
 #analysisActions button,#toResults { flex:auto }
 #toResults { display:none; width:100% }
@@ -128,17 +128,17 @@ main:has(#out:not([hidden])) :is(#run,#timing,#trimming) { display:none }
 #stats,#extraStats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
 #extraStats { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); margin-bottom:14px }
 #stats { padding:16px 0 20px; border-bottom:1px solid var(--edge); margin:0 0 8px }
-#stats b,#extraStats b { font-size:clamp(21px,6vw,32px); letter-spacing:-.045em; font-variant-numeric:tabular-nums; margin-top:4px; white-space:nowrap }
-#stats b span { font-size:14px; letter-spacing:0; font-weight:500 }
-#stats small,#extraStats small { font-size:14px }
+#stats b,#extraStats b { font-size:var(--type-display); letter-spacing:-.045em; font-variant-numeric:tabular-nums; margin-top:4px; white-space:nowrap }
+#stats b span { font-size:var(--type-small); letter-spacing:0; font-weight:500 }
+#stats small,#extraStats small { font-size:var(--type-small) }
 #stats div { background:none; padding:0 }
-#extraStats b { font-size:19px }
+#extraStats b { font-size:var(--type-title) }
 #goalKey { display:flex; align-items:center; gap:8px; font-variant-numeric:tabular-nums }
 #goalKey::before { content:''; height:14px; width:2px; background:white }
 #bars { gap:0; margin:6px 0 12px }
-#bars button { min-height:52px; padding:5px 4px; grid-template-columns:40px 1fr 55px 65px; border:0; border-top:1px solid var(--edge); border-radius:0; background:transparent; font-variant-numeric:tabular-nums; font-size:15px }
+#bars button { min-height:52px; padding:5px 4px; grid-template-columns:40px 1fr 55px 65px; border:0; border-top:1px solid var(--edge); border-radius:0; background:transparent; font-variant-numeric:tabular-nums; font-size:var(--type-body) }
 #bars button b:first-child { display:flex; align-items:center; gap:9px }
-#bars button b:first-child::before { content:''; width:10px; height:12px; background:#c0c5cb; clip-path:polygon(0 0,100% 50%,0 100%) }
+#bars button svg { width:15px; height:15px; color:#c0c5cb; flex:none }
 #bars button span { color:#bdc1c6; font-weight:400 }
 #rows .replay { min-width:44px; white-space:nowrap }
 #out:has(#simulated:not([hidden])) #effort:has(#saved:empty) { display:none }
@@ -149,31 +149,33 @@ main:has(#out:not([hidden])) :is(#run,#timing,#trimming) { display:none }
 #effort #saveSet { background:var(--lime); color:#12150c }
 #saved { flex-basis:100% }
 .resultActions { margin-bottom:0 }
-.resultActions button { flex:1; font-size:14px; padding-inline:5px }
+.resultActions button { flex:1; font-size:var(--type-small); padding-inline:5px }
 @media(max-width:640px) {
  nav { gap:10px; height:62px }
- nav .logo { font-size:18px; gap:5px }
+ nav .logo { font-size:var(--type-title); gap:5px }
  nav .logo svg { width:30px!important }
- nav .plain { font-size:13px }
- .tabs button { flex-direction:column; font-size:clamp(12px,3.4vw,15px); padding:9px 0; gap:4px }
- #pickVideo { display:flex; flex-direction:column; background:radial-gradient(ellipse at 50% 25%,#303925,transparent 65%),#181a1c }
+ nav .plain { font-size:var(--type-small) }
+ .tabs button { flex-direction:column; font-size:var(--type-small); padding:9px 0; gap:4px }
+ #pickVideo { display:flex; flex-direction:column }
  #art { height:clamp(132px,22svh,215px) }
  #pickVideo .primary { margin:0 14px; min-height:50px; align-self:stretch }
  #pickVideo small { align-self:center; margin:10px 0 14px }
  .box { padding:13px }
- #work button { padding-inline:10px; font-size:14px }
+ #work button { padding-inline:10px; font-size:var(--type-small) }
  #work #reset { padding-inline:0 }
  #out .spread { flex-wrap:wrap; gap:3px }
- #out h2 { font-size:20px }
- #out .spread b { font-size:14px }
- #out .spread button { font-size:13px }
+ #out .spread b { font-size:var(--type-small) }
+ #out .spread button { font-size:var(--type-small) }
+}
+@media(max-width:410px) {
+ #stats b { font-size:var(--type-title) }
 }
 @media(max-width:355px) {
  nav button:not(#openSettings) svg { display:none }
- #stats b { font-size:18px }
- #stats b span { font-size:12px }
- #bars button { grid-template-columns:32px 1fr 43px 58px; font-size:14px }
- #msg,#analysisProgress { font-size:14px }
+ .tabs button { letter-spacing:-.035em }
+ #bars button b:first-child { gap:4px }
+ #bars button { grid-template-columns:32px 1fr 43px 58px; font-size:var(--type-small) }
+ #msg,#analysisProgress { font-size:var(--type-small) }
  #views .row { flex-wrap:wrap; gap:4px }
- #views button { font-size:13px; padding-inline:6px }
+ #views button { font-size:var(--type-small); padding-inline:6px }
 }

@@ -5,7 +5,7 @@
 ¿En cuál de las dos sentadillas subió más rápido la barra? Podés descubrirlo sin instalar nada, crear una cuenta ni grabarte.
 
 1. [**Abrí BARRA**](https://barra-vbt-production.up.railway.app/?lang=es) en el celular o la computadora. **Sentadilla** ya está seleccionada.
-2. Tocá **Ver ejemplo** junto a **Elegir video**. BARRA analiza un video simulado automáticamente.
+2. Tocá **Analizar ejemplo** debajo de **Elegir video**. BARRA analiza un video simulado automáticamente.
 3. Cuando termine, bajá hasta **Velocidad por repetición**. Cada fila corresponde a una subida. Cuanto más larga es la barra, más rápida fue.
 
 En este ejemplo, **la primera fue más rápida**. La barra subió a unos **0,50 m/s** (medio metro por segundo) en la primera y **0,37 m/s** en la segunda.
@@ -16,7 +16,7 @@ Herramientas de análisis para powerlifting. Por ahora incluye **BARRA VBT**, un
 
 ## Series de Hevy
 
-En [BARRA](https://barra-vbt-production.up.railway.app/?lang=es) abrí **Series de Hevy**. Conectá tu cuenta o elegí **Probar sin cuenta**. Si ya cargaste un video, autorizá Hevy en otra pestaña y volvé a la original. Seleccioná el entrenamiento, el ejercicio y la serie. BARRA activa el movimiento correspondiente y sugiere la carga. La comparación es de solo lectura.
+En [BARRA](https://barra-vbt-production.up.railway.app/?lang=es) abrí **Series de Hevy**. Conectá tu cuenta o elegí **Probar demo**. Si ya cargaste un video, autorizá Hevy en otra pestaña y volvé a la original. Seleccioná el entrenamiento, el ejercicio y la serie. BARRA activa el movimiento correspondiente y sugiere la carga. La comparación es de solo lectura.
 
 Para probar sin cuenta, abrí una de las demos, elegí la primera serie y tocá **Cargar video de prueba**. Los tres ejemplos son sintéticos y tienen dos repeticiones con un disco de 45 cm.
 
@@ -49,7 +49,7 @@ BARRA se instala como una **Progressive Web App (PWA)**, sin APK ni Play Store. 
 1. Abrí la URL de BARRA en Chrome desde tu teléfono Android.
 2. Tocá **Instalar app** en BARRA. Si no aparece, abrí el menú de Chrome (⋮), elegí **Agregar a pantalla de inicio** → **Instalar** (el texto puede variar según la versión).
 3. Confirmá la instalación y esperá que BARRA muestre **Listo sin conexión**.
-4. Abrí BARRA desde su ícono en la pantalla de inicio. Para probar el modo offline, activá modo avión, cerrá y volvé a abrir BARRA. Probá **Ver ejemplo** o seleccioná un video descargado en el teléfono.
+4. Abrí BARRA desde su ícono en la pantalla de inicio. Para probar el modo offline, activá modo avión, cerrá y volvé a abrir BARRA. Probá **Analizar ejemplo** o seleccioná un video descargado en el teléfono.
 
 Si todavía no tenés una URL HTTPS, consultá [cómo publicar la app e instalarla en Android](barra-vbt/README.md#instalar-en-android-chrome). No se necesita una computadora durante el uso offline, una vez instalado y preparado.
 
@@ -61,7 +61,7 @@ Con Python 3 instalado, desde la raíz del repositorio:
 python -m http.server 8000 --bind 127.0.0.1 --directory barra-vbt
 ```
 
-En Windows también podés usar `py` en lugar de `python`. Abrí <http://127.0.0.1:8000/> y tocá **Ver ejemplo** para probar con el video simulado (dos subidas de 50 cm en 1 y 1,4 segundos, que deberían dar velocidades medias cercanas a 0,50 y 0,36 m/s).
+En Windows también podés usar `py` en lugar de `python`. Abrí <http://127.0.0.1:8000/> y tocá **Analizar ejemplo** para probar con el video simulado (dos subidas de 50 cm en 1 y 1,4 segundos, que deberían dar velocidades medias cercanas a 0,50 y 0,36 m/s).
 
 ### Probar
 

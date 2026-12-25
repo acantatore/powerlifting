@@ -129,8 +129,6 @@
     ctx.save()
     ctx.lineWidth = 3
     ctx.strokeStyle = '#60dbff'
-    ctx.shadowColor = '#07181d'
-    ctx.shadowBlur = 4
     ctx.setLineDash([7, 5])
     ctx.beginPath()
     for (const [px, py] of path) ctx.lineTo(px, py)

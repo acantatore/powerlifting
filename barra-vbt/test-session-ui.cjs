@@ -169,8 +169,15 @@ async function run() {
     if (!await current.evaluate(el=>el.open)) await current.locator('summary').first().click();
     await click('[data-act=compare]:visible');
     await click('#compareDialog .primary'); await ready();
-    assert.match(await page.innerText('#sessionCompare'),/Δ mejor media/);
+    assert.match(await page.innerText('#sessionCompare'),/cambio de mejor media 0,00 m\/s/);
     assert.match(await page.innerText('#sessionCompare'),/Banca · spoto/);
+    await click('#openSettings');
+    await page.selectOption('#language','en');
+    await click('#closeSettings');
+    assert.match(await page.innerText('#sessionCompare'), /change in best mean 0\.00 m\/s · change in volume -570\.00 kg/);
+    await click('#openSettings');
+    await page.selectOption('#language','es');
+    await click('#closeSettings');
     await page.locator('#sessionHistory details > summary').filter({hasText:'Sin asignar'}).click();
     await page.selectOption('select[aria-label="Variación para este resumen"]','box');
     await action('assign');

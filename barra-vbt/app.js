@@ -1,5 +1,12 @@
 const $=id=>document.getElementById(id), canvas=$('screen'),ctx=canvas.getContext('2d',{willReadFrequently:true}),v=$('v'),lime='#c2fa51'
-const icon=d=>'<svg viewBox="0 0 28 28"><path d="'+d+'"/></svg>'
+const icon=d=>'<svg aria-hidden="true" viewBox="0 0 28 28"><path d="'+d+'"/></svg>'
+const actionIcons={
+ play:'M8 5v18l14-9z',close:'M7 7l14 14M7 21L21 7',
+ back:'M18 6l-8 8 8 8M6 6v16',next:'M10 6l8 8-8 8M22 6v16'
+}
+for(const button of document.querySelectorAll?.('[data-icon]')??[]){
+ button.insertAdjacentHTML('afterbegin',icon(actionIcons[button.dataset.icon]))
+}
 let lift='Sentadilla'
 let hevyPanel=null,linkedSet=null
 const demoClips={
@@ -33,18 +40,33 @@ function selectLift(next,fromHevy=false){
 ;[['M3 7h15v14H3zM18 12l7-4v12l-7-4','Filmá de perfil','Cámara fija y disco completo a la vista.'],['M3 11V4h7m8 0h7v7M3 17v7h7m8 0h7v-7M14 8v12M8 14h12','Calibrá el disco','Marcá sus bordes y confirmá el diámetro.'],['M4 4v20h21M9 18v-5m6 5V7m6 11V10','Revisá la serie','Compará las subidas y exportá los datos.']].forEach(([d,a,b])=>$('tips').innerHTML+='<div class=row>'+icon(d)+'<div><b>'+a+'</b><small>'+b+'</small></div></div>')
 window.BARRA_I18N?.bind($('tabs'))
 window.BARRA_I18N?.bind($('tips'))
-let art='<defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" stroke="#535e46" opacity=".4"/></pattern><linearGradient id="metal" x2="0" y2="1"><stop stop-color="#222724"/><stop offset=".32" stop-color="#87927d"/><stop offset=".36" stop-color="#444b40"/><stop offset=".8" stop-color="#181b18"/></linearGradient></defs><rect width="550" height="330" fill="url(#grid)" stroke="none"/><g transform="translate(253 149) rotate(-21)" stroke="#89947e" stroke-width="1">'
-function cylinder(x,w,r,c,face){
- art+='<path fill="'+c+'" d="M'+x+' '+(-r)+'a'+r*.61+' '+r+' 0 0 0 0 '+2*r+'h'+w+'v-'+2*r+'Z"/><ellipse cx="'+(x+w)+'" rx="'+r*.61+'" ry="'+r+'" fill="'+face+'"/>'
+// Shared flat artwork for the upload button and embedded analyzer.
+function barbell(){
+ const parts=[]
+ function plate(x,side,face,rim){
+  parts.push(`<path fill="${side}" d="M${x} -116a70 116 0 0 0 0 232h31v-232Z"/>
+   <ellipse cx="${x+31}" rx="70" ry="116" fill="${face}"/>
+   <ellipse cx="${x+31}" rx="61" ry="103" stroke="${rim}" stroke-width="3"/>
+   <ellipse cx="${x+31}" rx="42" ry="73" fill="${side}" stroke="${rim}" stroke-width="2"/>`)
+ }
+ plate(-90,'#363c42','#1a1d21','#69727b')
+ plate(-52,'#434a50','#1a1d21','#879098')
+ plate(-14,'#81ad30',lime,'#222b12')
+ return `<g transform="translate(243 148) rotate(-19) scale(.94)" stroke="#101113" stroke-width="4">
+  <path fill="#a8b0b8" d="M-248 -9h210v18h-210Z"/>
+  ${parts.join('')}
+  <ellipse cx="17" rx="22" ry="37" fill="#262b2f"/>
+  <path fill="#b9c2ca" d="M17 -20a12 20 0 0 0 0 40h174v-40Z"/>
+  <path stroke="#647079" d="M28 10h156"/>
+  <ellipse cx="191" rx="12" ry="20" fill="#58616a"/>
+  <ellipse cx="191" rx="5" ry="10" fill="#191b1d" stroke="none"/>
+ </g>
+ <g stroke="${lime}" stroke-width="3">
+  <path d="M446 54v191" stroke-dasharray="4 10"/>
+  <path d="M436 64l10-10 10 10m-20 171 10 10 10-10"/>
+ </g>`
 }
-cylinder(-298,232,11,'url(#metal)','#252924')
-for(let x of [-80,-41,-2]){
- cylinder(x,33,116,'url(#metal)','#222623')
- for(let r of [111,101,97,62,57,35])art+='<ellipse cx="'+(x+33)+'" rx="'+r*.61+'" ry="'+r+'" stroke="'+(r==101?lime:'#596151')+'"/>'
-}
-cylinder(31,20,28,'url(#metal)','#494f45');cylinder(51,141,20,'url(#metal)','#222622')
-for(let j=56;j<190;j+=4)art+='<path stroke="#0c110b" opacity=".45" d="M'+j+' -20a12 20 0 0 0 0 40"/>'
-$('art').innerHTML=art+'</g><g stroke="'+lime+'" stroke-width="1.5"><circle cx="432" cy="80" r="26"/><path d="M422 80h20m-10-10v20M432 112v154" stroke-dasharray="4 5"/><path d="M80 82V245m-6-155 6-8 6 8m-12 147 6 8 6-8"/></g>'
+$('art').innerHTML=barbell()
 let busy=false,halt=false,marks=[],points=[],reps=[],all=[],url,example=false,start=0,scale,warning='',unsaved=false
 let rearView=false
 const viewName=()=>rearView?'¾ trasero':'Perfil'
@@ -676,14 +698,15 @@ function render(notify=true){
   if($('breakdown')){
    const replay=document.createElement('button')
    replay.className='plain replay'
-   replay.textContent='▷ '+status
+   replay.innerHTML=icon(actionIcons.play)
+   replay.append(status)
    replay.setAttribute('aria-label',tr('Reproducir')+' · '+status+' · '+fmt(r.mean)+' m/s')
    row.cells[0].replaceChildren(replay)
   }
   row.style.cursor='pointer'
   row.onclick=()=>playRep(r)
   const b=document.createElement('button')
-  b.textContent=r.excluded?tr('Restaurar'):r.reason?tr('Revisar'):'×'
+  b.textContent=r.excluded?tr('Restaurar'):r.reason?tr('Revisar'):tr('Excluir')
   b.title=r.excluded?tr('Restaurar repetición'):reasonText(r.reason||'Excluir repetición')
   b.className='plain'
   b.onclick=e=>{
@@ -703,6 +726,7 @@ function render(notify=true){
  $('csv').disabled=!reps.length;$('restore').hidden=all.length===original.length&&all.every((r,i)=>r===original[i])
  if($('breakdown')){
   $('simulated').hidden=!example
+  $('edit').textContent=tr(m.goal||m.limit?'Editar objetivos':'Definir objetivos')
   $('goalKey').hidden=!m.goal || !m.n
   $('goalKey').textContent=m.goal?tr('Objetivo')+' '+fmt(m.goal)+' m/s':''
   if(pending)$('breakdown').open=true
