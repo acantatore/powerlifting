@@ -192,17 +192,16 @@ def check_simple_view(page, origin):
     expect(page.locator("#chart")).to_be_visible()
     assert page.evaluate("$('chart').width > 0")
     region = page.get_by_role("region", name="Datos por repetición")
-    first_cell = region.locator("th").first
-    left = first_cell.bounding_box()["x"]
-    region.focus()
-    region.evaluate("el => el.scrollLeft = el.scrollWidth")
-    assert region.evaluate("el => el.scrollLeft > 0")
-    assert abs(first_cell.bounding_box()["x"] - left) < 1
+    assert region.evaluate("el => el.scrollWidth <= el.clientWidth")
+    expect(region.locator("#rows td[data-label]").first).to_have_attribute("data-label", "Media m/s")
+    expect(region.locator("#rows tr").first.locator("button").last).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    region.evaluate("el => el.scrollLeft = 0")
+    page.click("#methods > summary")
+    expect(page.locator("#methods small")).to_be_visible()
     page.locator("#rows .replay").first.press("Enter")
     expect(page.locator("#interval")).to_contain_text("Tramo 1")
-    page.click("#another")
+    page.click("#reset")
+    expect(page.locator("#tabs .sel")).to_be_focused()
     expect(page.locator("#drop")).to_be_visible()
     expect(page.locator("#out")).to_be_hidden()
     expect(page.locator("#newSession")).to_be_visible()
@@ -293,6 +292,21 @@ def check_oauth_preserves_work(page, origin):
     assert not page.evaluate("unsaved")
     state = "() => [v.currentSrc, marks, points, all, configValues(), $('diam').value, exportData()]"
     before = page.evaluate(state)
+    for selector in ("#fileName", "#diam", "#clear", "#views", "#setDestination"):
+        expect(page.locator(selector)).to_be_hidden()
+    expect(page.locator("#msg")).to_be_empty()
+    expect(page.locator("#effort #kg")).to_have_value("150")
+    assert page.locator("#bars button span").last.inner_text() == page.locator("#stats b").last.inner_text()
+    expect(page.locator("#goalKey")).to_contain_text("0,52 m/s (0 de 2)")
+    expect(page.locator("#summary strong")).to_contain_text("18 %")
+    expect(page.locator("#saveSet")).to_be_in_viewport(ratio=1)
+    expect(page.locator("#saveSet")).to_be_visible()
+    page.click("#adjustVideo")
+    expect(page.locator("#diam")).to_be_visible()
+    expect(page.locator("#views")).to_be_visible()
+    expect(page.locator("#clear")).to_be_visible()
+    page.click("#adjustVideo")
+    assert page.evaluate(state) == before
     page.click("#hevy-panel > summary")
     for outcome, notice in [
         ("closed", "todavía no está confirmada"),

@@ -948,10 +948,10 @@ function showMetrics(m){
  more?.replaceChildren()
  $('stats').replaceChildren();$('bars').replaceChildren()
  $('saveSet').disabled=!!(usingHevy()||example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
- $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.'):example?(more?'':ui('El ejemplo no se guarda en el perfil.')):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga total para ver potencia y guardar la serie.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
+ $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV excluye la carga y sus cálculos. Para guardar, desvinculá la serie e ingresá la carga.'):example?(more?'':ui('El ejemplo no se guarda en el perfil.')):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga para ver la potencia y guardar.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
  if(!m.n){$('summary').textContent=ui('Sin repeticiones');return}
- let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui('Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
- if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
+ let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui(more?'Pico':'Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
+ if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui(more?'Potencia':'Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
  if(m.intensity)list.push([ui('Carga / 1RM'),fmt(m.intensity)+' %'])
  const stat=([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>'
  if(more){
@@ -964,7 +964,7 @@ function showMetrics(m){
  let max=Math.max(m.best,m.goal||0)*1.05
  reps.forEach((r,i)=>{
  let el=document.createElement(more?'button':'div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
- el.innerHTML='<b>'+(more?icon(actionIcons.play):'')+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',globalThis.BARRA_I18N?.decimal??',')+' %</span>'
+ el.innerHTML='<b>'+(more?icon(actionIcons.play):'')+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+fmt(m.loss[i])+' %</span>'
  if(more){
   el.setAttribute('aria-label',ui('Reproducir')+' · '+(i+1)+' · '+fmt(r.mean)+' m/s · '+fmt(m.loss[i])+' %')
   el.onclick=()=>playRep(r)
@@ -972,14 +972,13 @@ function showMetrics(m){
  $('bars').append(el)
  })
  if(more){
-  const hits=m.goal?m.hit+ui(' de ')+m.n+ui(m.hit===1?' llegó al objetivo.':' llegaron al objetivo.'):''
-  $('summary').textContent=hits
+  $('summary').textContent=''
   if(m.limit && m.first){
    const alert=document.createElement('strong')
    alert.textContent=ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.'
    $('summary').append(alert)
   }else if(m.limit){
-   $('summary').append((hits?' ':'')+ui('No alcanzaste el límite del ')+m.limit+' %.')
+   $('summary').append(ui('No alcanzaste el límite del ')+m.limit+' %.')
   }
   return
  }

@@ -45,10 +45,11 @@
 <div id=drop><button id=pickVideo aria-labelledby=pickLabel aria-describedby=videoPrivacy onclick="file.click()"><svg id=art viewBox="0 0 500 300" aria-hidden=true></svg><span id=pickLabel class=primary><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Elegir video</span><small id=videoPrivacy>El video queda en tu dispositivo.</small></button><button id=demo class=menuRow data-icon=play>Analizar ejemplo</button></div><input hidden type=file accept="video/*" id=file>
 <p id=error role=alert></p>
 <section id=hevy aria-label="Series de Hevy"></section>
-<div id=work hidden class=box><div class="spread videoHeading"><b id=fileName></b><b id=activeLift hidden></b><button id=reset>Cambiar video</button></div>
+<video id=v muted playsinline hidden preload=auto></video>
+<div id=work hidden class=box><div class="spread videoHeading"><b id=fileName></b><b id=activeLift hidden></b><button id=adjustVideo class=plain aria-expanded=false aria-controls="views measure analysisActions">Ajustar video</button><button id=reset>Cambiar video</button></div>
 <section id=views><small id=activeAngle hidden></small><div class="row"><b>Ángulo</b><button id=side aria-pressed=true>Perfil</button><button id=rear aria-pressed=false>¾ trasero</button></div>
 </section>
-<video id=v muted playsinline hidden preload=auto></video><p id=msg role=status></p>
+<p id=msg role=status></p>
 <div id=analysisProgress hidden>
   <label for=progress id=progressLabel></label>
   <progress id=progress value=0 max=100></progress>
@@ -65,30 +66,33 @@
 <details id=trimming><summary>Recortar y previsualizar</summary><div id=trim class="row wrap"><button id=setStart>Marcar inicio</button><button id=setEnd>Marcar fin</button><button id=whole>Usar video completo</button><small id=range></small></div>
 
 <div class="row wrap"><button id=preview>Previsualizar 1 s</button></div><small id=timing>Máximo 90 s a velocidad normal.</small></details><div><button id=resume hidden>Remarcar centro y continuar</button></div>
-<div class="row wrap" id=measure><label>Diámetro (cm)<input id=diam type=number value=45 min=5 max=100 step=any></label><label>Carga (kg)<input type=number id=kg autocomplete=off min=1 max=1500 step=any placeholder="Opcional"></label></div>
+<div class="row wrap" id=measure><label>Diámetro (cm)<input id=diam type=number value=45 min=5 max=100 step=any></label><label id=loadField>Carga (kg)<input type=number id=kg autocomplete=off min=1 max=1500 step=any placeholder="Opcional"></label></div>
 <div class="row wrap" id=analysisActions><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button></div>
-<button id=toResults class=primary onclick="out.focus({preventScroll:true});out.scrollIntoView()">Ver resultados</button><canvas id=zoom width=320 height=110 hidden style="max-width:100%"></canvas></div>
+<canvas id=zoom width=320 height=110 hidden style="max-width:100%"></canvas></div>
 <div id=resultsPage>
-<div id=out class=box hidden tabindex="-1" aria-labelledby="title"><div class=spread><h2 id=title></h2><button class=plain onclick="work.scrollIntoView()">Ver video</button></div><small id=simulated hidden>Ejemplo · No se guarda</small><p id=note role=status></p><div id=stats></div><div class=spread><b>Velocidad por repetición</b><button id=edit>Definir objetivos</button></div>
+<div id=out class=box hidden tabindex="-1" aria-labelledby="title"><div class=spread><h2 id=title></h2><button id=edit>Definir objetivos</button></div><small id=simulated hidden>Ejemplo · No se guarda</small><p id=note role=status></p>
+<div id=seriesData>
+<div id=stats></div>
 <p id=linkedComparison hidden role=status></p>
 <small id=goalKey hidden></small>
 <div class=repHead><span>Rep.</span><span>Media (m/s)</span><span>Pérdida</span></div><div id=bars></div><div id=summary></div>
-<div id="insights">
-  <section id="ghost" class="insight" hidden></section>
-  <section id="sticking" class="insight" hidden></section>
-  <section id="coach" class="insight" hidden></section>
-</div>
 <div class="row wrap" id=effort>
-<label>RPE de la serie<input id=rpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label>
+<label>RPE<input id=rpe type=number min=1 max=10 step=.5 placeholder="1 a 10"></label>
 <label>Guardar en<select id=setDestination><option value=profile>Solo perfil</option></select></label>
 <label id=setVariation hidden>Variación<select id=variation><option value="">—</option><option value=pausa>Pausa</option><option value=spoto>Spoto</option><option value=box>Box</option></select></label>
 <label id=setBlock hidden>Serie<select id=blockChoice></select></label>
 <label id=setNoteLabel hidden>Notas de la serie<input id=setNotes placeholder="Opcional"></label>
 <button id=saveSet>Guardar serie</button><button id=startFromResults class=plain>Crear sesión</button><small id=saved role=status></small>
 </div>
-<details id=breakdown><summary>Recorrido y datos</summary>
-<div id=extraStats></div><small>Altura relativa en cm · Verde = confirmada · Naranja = revisar · Tocá un tramo o una fila</small><canvas id=chart></canvas><div class=scroll tabindex="0" role="region" aria-label="Datos por repetición"><table><thead><tr><th>Rep.</th><th>Media<br>m/s</th><th>Pérdida<br>%</th><th>Dif. objetivo<br>m/s</th><th>Potencia<br>W</th><th>Pico<br>m/s</th><th>Subida<br>cm</th><th>Tiempo<br>s</th><th>Inicio<br>s</th><th></th></tr></thead><tbody id=rows></tbody></table></div><button id=restore class=plain>Restaurar repeticiones</button><small>Potencia media contra gravedad de la barra cargada = kg × 9,81 × velocidad media. No incluye el cuerpo ni la aceleración. La media es el desplazamiento vertical dividido por el tiempo de subida. El pico se estima en una ventana de 0,1 s. La pérdida compara la última repetición con la más rápida. Revisá el seguimiento antes de usar los datos.</small></details>
-<div class="row wrap resultActions"><button id=csv>Descargar CSV</button><button class=primary id=another>Volver al inicio</button></div></div>
+</div>
+<div id="insights">
+  <section id="ghost" class="insight" hidden></section>
+  <section id="sticking" class="insight" hidden></section>
+  <section id="coach" class="insight" hidden></section>
+</div>
+<details id=breakdown><summary class=menuRow data-icon=chart>Recorrido y datos</summary>
+<div id=extraStats></div><small>Altura relativa (cm)</small><canvas id=chart></canvas><div class=scroll tabindex="0" role="region" aria-label="Datos por repetición"><table><thead><tr><th>Rep.</th><th>Media<br>m/s</th><th>Pérdida<br>%</th><th>Dif. objetivo<br>m/s</th><th>Potencia<br>W</th><th>Pico<br>m/s</th><th>Subida<br>cm</th><th>Tiempo<br>s</th><th>Inicio<br>s</th><th></th></tr></thead><tbody id=rows></tbody></table></div><button id=restore class=plain>Restaurar repeticiones</button><details id=methods><summary>Cómo se calcula</summary><small>Potencia media contra gravedad de la barra cargada = kg × 9,81 × velocidad media. No incluye el cuerpo ni la aceleración. La media es el desplazamiento vertical dividido por el tiempo de subida. El pico se estima en una ventana de 0,1 s. La pérdida compara la última repetición con la más rápida. Revisá el seguimiento antes de usar los datos.</small></details></details>
+<button id=csv class=menuRow data-icon=download>Descargar CSV</button></div>
 <section id=sessionBar aria-label="Entrenamiento">
 <div class="row wrap">
 <div id=activeWorkout hidden><b id=sessionName></b><small id=sessionClock role=timer></small></div>
@@ -145,7 +149,7 @@
 <script src="coach.js"></script>
 <script src="insights.js"></script>
 <script>
-$('another').onclick=()=>{
+$('reset').onclick=()=>{
  if(busy)return
  resetVideo()
  $('tabs').querySelector('.sel').focus({preventScroll:true})

@@ -23,7 +23,8 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 1. Filmá de perfil con cámara fija, sin cámara lenta y con el disco entero visible.
 2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Analizar ejemplo**.
 3. Para sentadilla, elegí el ángulo después de cargar el video. Buscá el cuadro previo a la primera repetición. Si necesitás acortar el clip, abrí **Recortar y previsualizar**. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
-4. Confirmá el diámetro para analizar. Tocá la barra de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y datos** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
+4. Confirmá el diámetro para analizar. Tocá la fila de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y datos** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
+5. Usá **Ajustar video** para corregir el diámetro o recalibrar. Para guardar un video propio sin vínculo con Hevy, revisá la carga, completá el RPE si querés y tocá **Guardar serie**. Con una sesión activa, **Guardar en** permite elegir el destino.
 
 ## Objetivos por ejercicio
 

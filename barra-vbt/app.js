@@ -1,6 +1,8 @@
 const $=id=>document.getElementById(id), canvas=$('screen'),ctx=canvas.getContext('2d',{willReadFrequently:true}),v=$('v'),lime='#c2fa51'
 const icon=d=>'<svg aria-hidden="true" viewBox="0 0 28 28"><path d="'+d+'"/></svg>'
 const actionIcons={
+ chart:'M4 4v20h20M8 18l5-8 4 4 7-10',
+ download:'M14 4v13m-6-6 6 6 6-6M5 18v5h18v-5',
  play:'M8 5v18l14-9z',close:'M7 7l14 14M7 21L21 7',
  back:'M18 6l-8 8 8 8M6 6v16',next:'M10 6l8 8-8 8M22 6v16'
 }
@@ -166,7 +168,7 @@ function resetVideo(){
  if(linkedSet)linkedSet.previousKg=''
  example=false
  unsaved=false
- v.removeAttribute('src');v.load();$('work').hidden=$('out').hidden=true;$('drop').hidden=$('tips').hidden=false;points=[];reps=[];all=[];if(url)URL.revokeObjectURL(url);url=null
+ v.removeAttribute('src');v.load();$('work').hidden=true;setResults(false);$('drop').hidden=$('tips').hidden=false;points=[];reps=[];all=[];if(url)URL.revokeObjectURL(url);url=null
  if(window.BARRA_ONWORK)window.BARRA_ONWORK()
  if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle')
 }
@@ -180,9 +182,16 @@ window.BARRA_RESET=()=>new Promise(ok=>{
 })
 function resetMarks(){
  window.BARRA_INSIGHTS?.clear()
- closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];$('out').hidden=true;if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Con la barra fuera del rack, tocá el borde superior del disco grande antes de bajar.':'Elegí el inicio y tocá el borde superior del disco.');draw()
+ closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];setResults(false);if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');msg(rearView?'Con la barra fuera del rack, tocá el borde superior del disco grande antes de bajar.':'Elegí el inicio y tocá el borde superior del disco.');draw()
 }
-$('clear').onclick=resetMarks
+$('clear').onclick=()=>{
+ const reviewing=$('seriesData')&&!$('out').hidden
+ resetMarks()
+ if(reviewing){
+  $('seek').focus({preventScroll:true})
+  $('work').scrollIntoView({block:'start'})
+ }
+}
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
 function draw(p){
  paint()
@@ -377,7 +386,7 @@ async function run(preview=false,resumeAt=null){
  if(end-start<.3)return msg('Elegí un inicio anterior al fin de la serie.')
  lock(true,preview);halt=false;warning='';remark=false;recovery=null
  window.BARRA_INSIGHTS?.clear()
- $('resume').hidden=$('out').hidden=true
+ $('resume').hidden=true;setResults(false)
  try{
   const track=tracker(frame(),x,y,r,lift==='Peso muerto'||lift==='Banca')
   points.push({t:start+points.length/30,x,y,lost:!!resumeAt})
@@ -403,7 +412,7 @@ async function run(preview=false,resumeAt=null){
   points=[]
   try{await seek(start)}catch{warning='No se pudo volver al inicio.'}
   msg(warning||'Vista previa lista. Revisá el diámetro.')
- }else msg(warning||'Análisis completo.')
+ }else msg(points.length>=2&&$('breakdown')?'':warning||'Análisis completo.')
  lock(false)
  draw()
  if(points.length>=2){
@@ -686,16 +695,41 @@ $('split').onclick=()=>{
  replaceRep(r,[manual(r.a,k),manual(k,r.b)])
 }
 function fmt(x){return x==null?'—':x.toFixed(2).replace('.',globalThis.BARRA_I18N?.decimal??',')}
+// Standalone review reuses the live canvas, timeline and load field. Keep the
+// video decoder mounted throughout, including while returning to calibration.
+function setResults(visible){
+ const out=$('out'),work=$('work')
+ out.hidden=!visible
+ if(!$('seriesData')||visible===(work.parentElement===out))return
+ const heading=work.querySelector('.videoHeading')
+ if(visible){
+  $('seriesData').before(work)
+  $('timeline').after(heading,$('views'))
+  $('effort').prepend($('loadField'))
+ }else{
+  $('resultsPage').before(work)
+  work.prepend(heading,$('views'))
+  $('measure').append($('loadField'))
+  $('adjustVideo').setAttribute('aria-expanded','false')
+ }
+}
+if($('adjustVideo'))$('adjustVideo').onclick=e=>{
+ const button=e.currentTarget
+ button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'))
+}
 function render(notify=true){
- $('out').hidden=false;$('title').textContent=tr(lift)+(rearView?tr(' · ¾ trasero'):'')+' · '+reps.length+(globalThis.BARRA_I18N?.language==='en'?(reps.length===1?' rep':' reps'):' rep.')
+ setResults(true);$('title').textContent=tr(lift)+(rearView?tr(' · ¾ trasero'):'')+' · '+reps.length+(globalThis.BARRA_I18N?.language==='en'?(reps.length===1?' rep':' reps'):' rep.')
  $('rows').replaceChildren()
  const m=metrics(reps,configValues())
+ const labels=$('seriesData')?Array.from($('rows').closest('table').tHead.rows[0].cells,
+  th=>Array.from(th.childNodes,n=>n.textContent).filter(Boolean).join(' ')):[]
  all.forEach(r=>{
   const i=reps.indexOf(r),row=$('rows').insertRow()
   const status=r.excluded?tr('Excluida'):r.reason?tr('Revisar'):i+1
   const values=[status,fmt(r.mean),...(i<0?['—','—','—']:extra(m,i)),fmt(r.peak),fmt(r.dist*100),fmt(r.duration),fmt(r.t)]
   for(const x of values)row.insertCell().textContent=x
   if($('breakdown')){
+   for(let j=1;j<labels.length-1;j++)row.cells[j].dataset.label=labels[j]
    const replay=document.createElement('button')
    replay.className='plain replay'
    replay.innerHTML=icon(actionIcons.play)
@@ -728,10 +762,10 @@ function render(notify=true){
   $('simulated').hidden=!example
   $('edit').textContent=tr(m.goal||m.limit?'Editar objetivos':'Definir objetivos')
   $('goalKey').hidden=!m.goal || !m.n
-  $('goalKey').textContent=m.goal?tr('Objetivo')+' '+fmt(m.goal)+' m/s':''
+  $('goalKey').textContent=m.goal?tr('Objetivo')+' '+fmt(m.goal)+' m/s ('+m.hit+tr(' de ')+m.n+')':''
   if(pending)$('breakdown').open=true
  }
- let c=$('chart'),w=c.width=(c.clientWidth||$('bars').clientWidth)*2,h=c.height=320,g=c.getContext('2d')
+ let c=$('chart'),w=c.width=(c.clientWidth||$('out').clientWidth||$('bars').clientWidth)*2,h=c.height=320,g=c.getContext('2d')
  let heights=points.map(p=>100*scale*(points[0].y-p.y)),lo=Math.floor(Math.min(...heights)),hi=Math.max(lo+1,Math.ceil(Math.max(...heights)))
  let Y=z=>30+(hi-z)/(hi-lo)*245,X=i=>78+i*(w-100)/(points.length-1)
  g.font='24px Arial';g.fillStyle='#bbb';g.strokeStyle='#393c40'
