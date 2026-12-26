@@ -7,7 +7,7 @@ const root = new URL('../barra-vbt/', import.meta.url);
 const { SHELL } = globalThis.BARRA_PWA;
 const types = {
   css:'text/css; charset=utf-8', js:'text/javascript; charset=utf-8', html:'text/html; charset=utf-8',
-  png:'image/png', webmanifest:'application/manifest+json', mp4:'video/mp4'
+  png:'image/png', webmanifest:'application/manifest+json', mp4:'video/mp4', wasm:'application/wasm'
 };
 const escapeHTML = value => value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 

@@ -27,6 +27,16 @@ test('standalone serves only application assets and stays usable without OAuth',
   assert.equal((await get('/api/hevy/workouts')).status,503);
 });
 
+test('Blood modules are usable with WebAssembly.instantiateStreaming', async t => {
+  const get = await serve(t);
+  for (const name of ['tracking', 'analytics', 'detection']) {
+    const response = await get('/' + name + '.wasm');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/wasm');
+    await WebAssembly.compileStreaming(response);
+  }
+});
+
 test('MP4 supports seeking, HEAD and unsatisfiable ranges',async t=>{
   const get=await serve(t);
   const head=await get('/bench-demo.mp4',{method:'HEAD'});
