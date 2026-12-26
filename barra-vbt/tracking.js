@@ -4,7 +4,9 @@
  const messages=[null,'Elegí un centro alejado del borde.',
   'Falta contraste en el centro. Probá con mejor luz o una marca visible en el extremo de la barra.',
   'Se perdió el centro del disco. Revisá la trayectoria y recalibrá antes de continuar.']
- function check(status){if(status)throw Error(messages[status]||'No se pudo leer un cuadro.')}
+ function check(status){
+  if(status)throw Object.assign(Error(messages[status]||'No se pudo leer un cuadro.'),{trackingLoss:status===3})
+ }
  function create(e,data,x,y,r,w,h,rearView,rx,useDisc=false){
   const bytes=w*h*4
   if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||bytes>0x7fffffff||data.length!==bytes)

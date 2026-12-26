@@ -14,5 +14,5 @@ self.onmessage = async ({data:{pixels,init}}) => {
     } else {
       self.postMessage({point:track(pixels)})
     }
-  } catch (err) { self.postMessage({error:String(err.message||err)}) }
+  } catch (err) { self.postMessage({error:String(err.message||err),trackingLoss:!!err.trackingLoss}) }
 }

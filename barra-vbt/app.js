@@ -363,6 +363,7 @@ function tracker(data,x,y,r,useDisc=false){
  dx=bx-x;dy=by-y;x=bx;y=by;return {x,y}
  }
 }
+let resumeWithJS=false
 async function run(preview=false,resumeAt=null){
  if(busy||v.seeking||marks.length!==requiredMarks())return
  unsaved=true
@@ -389,7 +390,9 @@ async function run(preview=false,resumeAt=null){
  try{
   const initial=frame(),disc=lift==='Peso muerto'||lift==='Banca'
   const init=[x,y,r,canvas.width,canvas.height,rearView,rearView?Math.abs(marks[2][0]-x):r,disc]
-  track=await window.BARRA_CORE?.start(initial,init,stats)??tracker(initial,x,y,r,disc)
+  if(!resumeAt)resumeWithJS=false
+  if(!resumeWithJS)track=await window.BARRA_CORE?.start(initial,init,stats)
+  track??=tracker(initial,x,y,r,disc)
   points.push({t:start+points.length/30,x,y,lost:!!resumeAt})
   stats.decoder=await BARRA_SAMPLING.sample({
    blob:videoBlob,start,index:points.length,end,stop:()=>halt,
@@ -410,6 +413,7 @@ async function run(preview=false,resumeAt=null){
      const before=performance.now()
      await seek(t)
      stats.seekMs+=performance.now()-before
+    if(halt)return
     }
     let now=performance.now()
     const pixels=frame(source||v)
@@ -417,6 +421,7 @@ async function run(preview=false,resumeAt=null){
     now=performance.now()
     const p={t,...await track(pixels)}
     stats.trackingMs+=performance.now()-now
+    if(halt)return
     const engine=source?'webcodecs':'video'
     stats.decoder=stats.samples&&stats.decoder!==engine?'mixed':engine
     analysisSource=!analysisSource||engine===analysisSource?engine:'mixed'
@@ -431,7 +436,8 @@ async function run(preview=false,resumeAt=null){
   else if(!preview&&end<(trimEnd??v.duration)-.02)warning='Se analizaron los primeros 90 segundos del tramo.'
  }catch(e){
   warning=fmt(current)+' s · '+(e?.message||'No se pudo leer un cuadro.')
-  if(!preview&&points.length){
+  if(!halt&&!preview&&points.length){
+   if(stats.workerFailed)resumeWithJS=true
    recovery=start+points.length/30
    points.at(-1).lost=true
    points.at(-1).lossTime=recovery
@@ -439,6 +445,11 @@ async function run(preview=false,resumeAt=null){
   }
  }finally{track?.close?.()}
  stats.elapsedMs=performance.now()-began
+ if(halt){
+  current=points.at(-1)?.t??start
+  if(points.length<2)points=[]
+  warning='Análisis detenido. Los datos son parciales.'
+ }
  // Restore the review cursor just once instead of seeking for each sample.
  if(!preview&&Math.abs(current-v.currentTime)>.001){
   try{await seek(current)}catch{warning||='No se pudo leer el cuadro.'}

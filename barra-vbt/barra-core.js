@@ -2,24 +2,31 @@
 ;(() => {
   const url = new URL(document.currentScript.src)
   const asset = name => new URL(name+url.search,url).href
-  async function load(name) {
-    const res = await fetch(asset(name+'.wasm'))
+  async function load(name,signal) {
+    const res = await fetch(asset(name+'.wasm'),{signal})
     if (!res.ok) throw Error(name)
     const {instance:{exports:e}} = await WebAssembly.instantiate(await res.arrayBuffer(),{})
     e.__wasm_call_ctors?.()
     return e
   }
   let detection, ready
-  function prepare() {
-    return ready ??= Promise.all([
-      load('detection').then(e=>{detection=e}).catch(()=>{}),
-      load('analytics').then(e=>{
-        const engine = BARRA_ANALYTICS.bind(e)
+  async function prepare() {
+    const controller=new AbortController()
+    let timer
+    try {
+      // Publish only after both jobs settle. A late fetch must not switch engines mid-run.
+      const [det,analytics]=await Promise.race([
+        Promise.all(['detection','analytics'].map(name=>load(name,controller.signal).catch(()=>null))),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('WASM timeout')),5000)})
+      ])
+      detection=det
+      if(analytics){
+        const engine = BARRA_ANALYTICS.bind(analytics)
         window.BARRA_STATS = {...engine,metrics(...args){
           try {return engine.metrics(...args)} catch {return null}
         }}
-      }).catch(()=>{})
-    ])
+      }
+    } finally {clearTimeout(timer);controller.abort()}
   }
   async function start(pixels,init,stats) {
     let worker
@@ -28,7 +35,7 @@
         const timer=setTimeout(()=>reject(Error('Tiempo de espera agotado.')),10000)
         worker.onmessage=({data})=>{
           clearTimeout(timer)
-          if(data.error)reject(Error(data.error))
+          if(data.error)reject(Object.assign(Error(data.error),{trackingLoss:data.trackingLoss}))
           else resolve(data.point)
         }
         worker.onerror=worker.onmessageerror=()=>{
@@ -41,9 +48,16 @@
       if(!globalThis.WebAssembly)return null
       // Clone the calibration frame only: JS needs it if initialization fails.
       worker=new Worker(asset('tracking-worker.js'))
-      await Promise.all([prepare(),send({pixels,init})])
+      await Promise.all([ready??=prepare(),send({pixels,init})])
       stats.tracker='blood-worker'
-      const step=pixels=>send({pixels},[pixels.buffer])
+      const step=async pixels=>{
+        try{return await send({pixels},[pixels.buffer])}
+        catch(error){
+          if(error.trackingLoss)throw error
+          stats.workerFailed=true
+          throw Error('Falló el procesamiento. Volvé a marcar el disco para continuar con JavaScript.')
+        }
+      }
       step.close=()=>worker.terminate()
       return step
     } catch {worker?.terminate();return null}

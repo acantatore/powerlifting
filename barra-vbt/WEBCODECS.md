@@ -60,7 +60,7 @@ Los binarios locales vienen incluidos. Para reconstruir desde la raíz del repo:
 - `barra-core.js` conecta los módulos. La edición y los snapshots son síncronos;
   JS mantiene la interfaz, los formatos, el historial, la cámara y Hevy. Sin soporte
   de Worker/WASM al iniciar, se conserva el tracker JS. Si falla en mitad de la serie,
-  se ofrece remarcar en lugar de inventar el estado de la plantilla. Los cálculos
+  se ofrece remarcar y continuar con JavaScript sin reutilizar la plantilla. Los cálculos
   tienen respaldo JS. No se requiere Blood Anything en producción.
 
 Ejecutá también `node test-tracking.cjs`, `node test-detection.cjs` y
