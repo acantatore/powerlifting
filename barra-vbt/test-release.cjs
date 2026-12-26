@@ -13,6 +13,10 @@ const h = crypto.createHash('sha256');
 const norm = buf => buf.includes(13) ? buf.subarray().toString('latin1').replace(/\r\n/g, '\n') : buf;
 for (const p of shell) { if (p === './') continue; try { const b = fs.readFileSync(path.join(dir, p)); h.update(Buffer.from(norm(b), 'latin1')); } catch (e) {} }
 const hash = h.digest('hex');
+if (process.argv.includes('--fingerprint')) {
+  console.log(JSON.stringify({version:ver,shellHash:hash}));
+  process.exit(0);
+}
 
 let passed = 0, failed = 0;
 function test(name, fn) { try { fn(); passed++; console.log('ok - ' + name); } catch (e) { failed++; console.log('FAIL - ' + name + ': ' + e.message); } }
