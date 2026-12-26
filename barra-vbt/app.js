@@ -407,6 +407,7 @@ async function run(preview=false,resumeAt=null){
      const before=performance.now()
      await seek(t)
      stats.seekMs+=performance.now()-before
+    if(halt)return
     }
     let now=performance.now()
     const pixels=frame(source||v)
@@ -428,7 +429,7 @@ async function run(preview=false,resumeAt=null){
   else if(!preview&&end<(trimEnd??v.duration)-.02)warning='Se analizaron los primeros 90 segundos del tramo.'
  }catch(e){
   warning=fmt(current)+' s · '+(e?.message||'No se pudo leer un cuadro.')
-  if(!preview&&points.length){
+  if(!halt&&!preview&&points.length){
    recovery=start+points.length/30
    points.at(-1).lost=true
    points.at(-1).lossTime=recovery
@@ -436,6 +437,11 @@ async function run(preview=false,resumeAt=null){
   }
  }
  stats.elapsedMs=performance.now()-began
+ if(halt){
+  current=points.at(-1)?.t??start
+  if(points.length<2)points=[]
+  warning='Análisis detenido. Los datos son parciales.'
+ }
  // Restore the review cursor just once instead of seeking for each sample.
  if(!preview&&Math.abs(current-v.currentTime)>.001){
   try{await seek(current)}catch{warning||='No se pudo leer el cuadro.'}

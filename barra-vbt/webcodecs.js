@@ -86,13 +86,16 @@
   const {samples}=track
   let first=samples.length,last=-1,anchor=-Infinity,anchorIndex=-1
   let beforeOrigin=false,atOrigin=false
+  let finalPTS=-Infinity,nextPTS=Infinity,tail=0
   for(const s of samples){
    const t=delay+(s.cts-origin)/scale
    check(Number.isFinite(t),'invalid timestamp')
    if(s.cts<origin)beforeOrigin=true
    if(s.cts===origin)atOrigin=true
    s.time=t
-   if(t<delay||t>=until||t>end+1e-9)continue
+   if(t<delay||t>=until)continue
+   if(t>end+1e-9){nextPTS=Math.min(nextPTS,t);continue}
+   if(t>finalPTS){finalPTS=t;tail=t+s.duration/scale}
    if(t<=start+1e-9){
     if(t>anchor){anchor=t;anchorIndex=s.number}
    }else first=Math.min(first,s.number)
@@ -105,7 +108,9 @@
   check(last>=first,'no samples in range')
   while(first>0&&!samples[first].is_sync)first--
   check(samples[first].is_sync,'missing key frame')
-  return {config,samples,first,last,from:Math.max(delay,anchor),until}
+  // Presentation order can differ from decode order. Don't decode beyond the cut.
+  const boundary=Math.min(until,Number.isFinite(nextPTS)?nextPTS:tail)
+  return {config,samples,first,last,from:Math.max(delay,anchor),until,finalPTS,boundary}
  }
 
  async function decode(blob,start,end,callback,shouldStop=()=>false){
@@ -114,7 +119,7 @@
   check(Number.isFinite(start)&&start>=0&&end>=start,'invalid range')
   const movie=await metadata(blob,shouldStop)
   if(!movie||shouldStop())return
-  const {config,samples,first,last,from,until}=index(movie,start,end)
+  const {config,samples,first,last,from,until,finalPTS,boundary}=index(movie,start,end)
   const support=await VideoDecoder.isConfigSupported(config)
   check(support.supported&&(!config.rotation||support.config.rotation===config.rotation),'unsupported codec or rotation')
   if(shouldStop())return
@@ -141,7 +146,7 @@
       check(pending.delete(frame.timestamp)&&t>=previous,'unexpected presentation order')
       check((frame.rotation??0)===config.rotation,'rotation not applied')
       if(t>=from&&t<until&&t<=end+1e-9){
-       await callback(frame,t)
+       await callback(frame,t,t===finalPTS?boundary:undefined)
        previous=t
       }
      }finally{frame.close()}

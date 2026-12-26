@@ -14,7 +14,9 @@
         const done = () => stop() || time() > end
         // VideoFrame timestamps have microsecond resolution. Hold only the
         // previous frame while waiting for its exclusive right boundary.
-        await decode(blob,time(),end,async (frame,pts) => {
+        let boundary
+        await decode(blob,time(),end,async (frame,pts,exclusiveEnd) => {
+          boundary=exclusiveEnd
           if (done()) return
           while (time() < pts - 1e-6 && !done()) {
             if (!held) throw Error('incomplete preroll')
@@ -30,8 +32,8 @@
             }
           }
         },done)
-        if (held?.duration && Number.isFinite(held.timestamp)) {
-          const until = (held.timestamp + held.duration) / 1e6
+        if (held) {
+          const until = boundary ?? (held.timestamp + held.duration) / 1e6
           while (!done() && time() < until - 1e-6) {
             await consume(held)
             used = true

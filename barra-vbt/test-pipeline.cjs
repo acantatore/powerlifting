@@ -52,6 +52,23 @@ async function main(){
    return [v.currentTime,points.length,BARRA_LAST_RUN.samples,warning,busy]
   })
   assert.deepEqual(preview,[0,0,30,'',false])
+  for(const mode of ['immediate','seek','rejected','offset']){
+   const state=await page.evaluate(async mode=>{
+    const sample=BARRA_SAMPLING.sample,originalSeek=seek
+    const stop=()=>document.getElementById('stop').click()
+    if(mode==='offset')await seek(.01)
+    else BARRA_SAMPLING.sample=opts=>{
+     if(mode==='immediate')stop()
+     else seek=async t=>{await originalSeek(t);stop();if(mode==='rejected')throw Error('late seek error')}
+     return sample({...opts,decode:null})
+    }
+    try{await run(mode==='offset')}finally{seek=originalSeek;BARRA_SAMPLING.sample=sample}
+    const state=[points.length,$('run').disabled,$('preview').disabled,recovery,BARRA_LAST_RUN.samples,BARRA_LAST_RUN.seekMs>0,warning.includes('detenido')]
+    if(mode==='offset')await seek(0)
+    return state
+   },mode)
+   assert.deepEqual(state,[0,false,false,null,mode==='offset'?30:0,mode==='seek',mode!=='offset'],mode)
+  }
   const stopped=await page.evaluate(async()=>{
    const sample=BARRA_SAMPLING.sample
    BARRA_SAMPLING.sample=opts=>sample({...opts,take:async(...args)=>{
