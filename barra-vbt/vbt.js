@@ -13,6 +13,8 @@ function showStatus(element,label,detail=''){
    compareSessions pueda avisar de mezcla de algoritmos en vez de ignorarlos. */
 if(!self.BARRA_ALGO_VERSION)self.BARRA_ALGO_VERSION='analyzer-1'
 function metrics(rs,c){
+ const native=globalThis.BARRA_STATS?.metrics(rs,c)
+ if(native)return native
  let best=0,loss=[],mean=0,peak=0,hit=0,first=null
  rs.forEach((r,i)=>{
   best=Math.max(best,r.mean);peak=Math.max(peak,r.peak);mean+=r.mean
@@ -28,6 +30,10 @@ function model(data,v){
  for(let {kg,best} of data)if(Number.isFinite(best)&&best>0)map.set(kg,Math.max(best,map.get(kg)||0))
  let pairs=[...map],n=pairs.length
  if(n<3)return {n}
+ try{
+  const fit=globalThis.BARRA_STATS?.model(pairs,v)
+  if(fit)return fit
+ }catch{ /* continue with JS */ }
  let x=0,y=0,xx=0,xy=0,yy=0
  for(let [a,b] of pairs){x+=a/n;y+=b/n}
  for(let [a,b] of pairs){xx+=(a-x)**2;xy+=(a-x)*(b-y);yy+=(b-y)**2}
@@ -269,7 +275,8 @@ $('saveSet').onclick=async()=>{
   profileKey:key(), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
-  algorithmVersion:lift==='Banca'?'bench-4':lift==='Peso muerto'?'deadlift-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'),
+  algorithmVersion:(lift==='Banca'?'bench-4':lift==='Peso muerto'?'deadlift-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'))+
+   (typeof analysisSource==='string'&&analysisSource&&analysisSource!=='video'?'-'+analysisSource:''),
   targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
   sessionId:session?.id||null,blockId:session?.blockId||null,
   trainingDate:session?.localDate?new Date(session.localDate+'T12:00').toLocaleDateString('es-AR'):null,
@@ -891,7 +898,7 @@ if(_expSessions)_expSessions.onclick=async()=>{
 }
 function extra(m,i){
  let v=reps[i].mean
- return [fmt(m.loss[i]),m.goal?fmt(v-m.goal):'—',m.kg?Math.round(m.kg*9.81*v):'—']
+ return [fmt(m.loss[i]),m.goal?fmt(m.computed?.delta[i]??(v-m.goal)):'—',m.kg?(m.computed?.power[i]??Math.round(m.kg*9.81*v)):'—']
 }
 function showMetrics(m){
  const more=$('extraStats')
@@ -901,7 +908,7 @@ function showMetrics(m){
  $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.'):example?(more?'':ui('El ejemplo no se guarda en el perfil.')):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga total para ver potencia y guardar la serie.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
  if(!m.n){$('summary').textContent=ui('Sin repeticiones');return}
  let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui('Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
- if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
+ if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media'),(m.computed?.watts??Math.round(m.kg*9.81*m.mean))+' W'])
  if(m.intensity)list.push([ui('Carga / 1RM'),fmt(m.intensity)+' %'])
  const stat=([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>'
  if(more){

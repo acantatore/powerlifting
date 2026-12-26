@@ -10,10 +10,11 @@
      example, warning}. Devuelve un objeto nuevo (inmutable para el host). */
   function buildSnapshot(reps, cfg, meta) {
     const rs = Array.isArray(reps) ? reps : [];
+    const native = globalThis.BARRA_STATS?.metrics(rs,cfg);
     let best = 0, peak = 0, mean = 0;
     const loss = [];
     let hit = 0, first = null;
-    rs.forEach((r, i) => {
+    if (!native) rs.forEach((r, i) => {
       best = Math.max(best, r.mean);
       peak = Math.max(peak, r.peak);
       mean += r.mean;
@@ -22,10 +23,14 @@
       if (cfg.goal && r.mean >= cfg.goal) hit++;
       if (cfg.limit && first === null && vl + 1e-8 >= cfg.limit) first = i + 1;
     });
+    if (native) {
+      ({best,peak,hit,first} = native);
+      loss.push(...native.loss);
+    }
     const n = rs.length;
-    const meanMs = mean / (n || 1);
-    const volume = (cfg.kg || 0) * n;
-    const intensity = cfg.rm ? 100 * cfg.kg / cfg.rm : null;
+    const meanMs = native?.mean ?? (mean / (n || 1));
+    const volume = native?.computed.volume ?? (cfg.kg || 0) * n;
+    const intensity = cfg.rm ? (native?.computed.intensity ?? 100 * cfg.kg / cfg.rm) : null;
     return {
       lift: meta.lift,
       view: meta.view,
@@ -43,8 +48,8 @@
         durationS: r.duration,
         startS: r.t,
         lossPct: loss[i],
-        deltaTargetMs: cfg.goal ? r.mean - cfg.goal : null,
-        powerW: cfg.kg ? Math.round(cfg.kg * 9.81 * r.mean) : null
+        deltaTargetMs: cfg.goal ? (native?.computed.delta[i] ?? r.mean - cfg.goal) : null,
+        powerW: cfg.kg ? (native?.computed.power[i] ?? Math.round(cfg.kg * 9.81 * r.mean)) : null
       })),
       summary: {
         n,

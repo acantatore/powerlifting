@@ -1,0 +1,5 @@
+Package {
+    name: "analytics"
+    entry: "analytics.series"
+    ffi: Ffi { symbols: ["series", "profile", "regression"] }
+}

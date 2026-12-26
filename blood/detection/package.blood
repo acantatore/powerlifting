@@ -1,0 +1,5 @@
+Package {
+    name: "detection"
+    entry: "detection.detect"
+    ffi: Ffi { symbols: ["barra_detect", "barra_measure"] }
+}

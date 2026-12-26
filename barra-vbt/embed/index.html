@@ -61,6 +61,6 @@ nav button{margin-left:auto}
    query no está en la precache del worker, así que ni el worker ya instalado
    ni el nuevo sirven JS viejo del shell standalone para el embed. */
 (function(){var v=(self.BARRA_PWA&&self.BARRA_PWA.APP_VERSION)||'0';
-['../i18n.js','../snapshot.js','../app.js','../vbt.js','../embed-protocol.js','embed.js'].forEach(function(src){
+['../i18n.js','../snapshot.js','../vendor/mp4box.min.js','../webcodecs.js','../sampling.js','../analytics.js','../detection.js','../barra-core.js','../app.js','../vbt.js','../embed-protocol.js','embed.js'].forEach(function(src){
 var s=document.createElement('script');s.async=false;s.src=src+(src.indexOf('?')<0?'?v='+v:'&v='+v);document.head.appendChild(s);});})();
 </script></html>

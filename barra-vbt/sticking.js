@@ -11,6 +11,10 @@
         !Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b >= points.length ||
         b - a < 16) return null
 
+    if (globalThis.BARRA_STATS) {
+      try { return BARRA_STATS.profile(points,scale,rep)?.marker ?? null }
+      catch { /* JavaScript fallback */ }
+    }
     const height = []
     let high = 0
     for (let i = a; i <= b; i++) {

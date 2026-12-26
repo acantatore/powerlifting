@@ -1,0 +1,209 @@
+namespace tracking
+
+// Each tracker owns its own state, template bank and RGBA frame. The first
+// two fields are the only part of State read by JS (Int32Array of length 2).
+@repr(C)
+pub struct State {
+    x: i32
+    y: i32
+    dx: i32
+    dy: i32
+    width: i32
+    height: i32
+    half_w: i32
+    half_h: i32
+    limit: i32
+    stride: i32
+    origin: i32
+    bin: i32
+    lost: i32
+    adaptive: i32
+    count: u64
+    contrast: f64
+    anchor: u64
+}
+
+@export("barra_state_bytes")
+pub fn state_bytes() -> u32 {
+    std.mem.size_of<State>().to_u32()
+}
+
+priv fn bin_size(radius: f64) -> i32 {
+    std.num.max(6, rounded(radius * 0.19))
+}
+
+// Bank layout: pixel offsets, previous patch, then one patch per height
+// bin. Nonadaptive templates have at most 23 samples per axis. Adaptive
+// spacing rounds half/12, so the densest axis has half=17 and 35 samples.
+@export("barra_samples")
+pub fn samples(height: i32, radius: f64, adaptive: bool) -> u32 {
+    if !adaptive { return 2 * 23 * 23 }
+    (4 + height / bin_size(radius)).to_u32() * 35 * 35
+}
+
+priv fn slot(s: State, y: i32) -> i32 {
+    let bin = s.bin.to_f64()
+    rounded((y - s.origin).to_f64() / bin) - rounded(-s.origin.to_f64() / bin)
+}
+
+priv fn patch_start(s: State, index: i32) -> u64 {
+    (2 + index).to_u64() * s.count
+}
+
+// Preserve the first reliable patch seen in each bin. Negative values
+// cannot represent luminance and denote an as-yet-unobserved height.
+priv fn remember(s: State, mut bank: [i32], y: i32) {
+    let start = patch_start(s, slot(s, y))
+    if bank[start] < 0 {
+        for i in 0..s.count { bank[start + i] = bank[s.count + i] }
+    }
+}
+
+priv fn predicted_anchor(s: State, bank: [i32]) -> u64 {
+    let index = slot(s, s.y + s.dy)
+    if index < 0 || index > slot(s, s.height - 1) { return s.count }
+    let start = patch_start(s, index)
+    if bank[start] < 0 { s.count } else { start }
+}
+
+priv fn rounded(v: f64) -> i32 {
+    let low = v.floor()
+    if v - low >= 0.5 { low.to_i32() + 1 } else { low.to_i32() }
+}
+
+priv fn luminance(frame: [u8], pixel: i32) -> f64 {
+    let k = pixel.to_u64() * 4
+    (frame[k].to_i32() + 2 * frame[k + 1].to_i32() + frame[k + 2].to_i32()).to_f64() * 0.25
+}
+
+priv fn inside(s: State, x: i32, y: i32) -> bool {
+    x >= s.half_w && y >= s.half_h && x < s.width - s.half_w && y < s.height - s.half_h
+}
+
+// Store luminance in quarter units so all channels remain exact.
+priv fn capture(s: State, frame: [u8], mut bank: [i32], x: i32, y: i32) -> f64 {
+    let base = y * s.width + x
+    let mean: f64 = 0.0
+    for i in 0..s.count {
+        let v = luminance(frame, base + bank[i])
+        bank[s.count + i] = (4.0 * v).to_i32()
+        mean += v
+    }
+    mean /= s.count.to_f64()
+    let variance: f64 = 0.0
+    for i in 0..s.count {
+        let delta = bank[s.count + i].to_f64() * 0.25 - mean
+        variance += delta * delta
+    }
+    (variance / s.count.to_f64()).sqrt()
+}
+
+@export("barra_init")
+pub fn init(mut s: State, frame: [u8], mut bank: [i32], x: f64, y: f64, radius: f64, width: i32, height: i32, adaptive: bool, rx: f64) -> u32 {
+    let size = std.num.max(6, rounded(radius * 0.36))
+    let limit = std.num.max(8, (radius * 0.39).ceil().to_i32())
+    s = State {
+        x: rounded(x), y: rounded(y), dx: 0, dy: 0, width: width, height: height,
+        half_w: if adaptive { rounded(rx * 0.88) } else { size },
+        half_h: if adaptive { rounded(radius * 0.88) } else { size },
+        limit: limit, stride: std.num.max(1, limit / 13),
+        origin: rounded(y), bin: bin_size(radius), lost: 0,
+        adaptive: if adaptive { 1 } else { 0 },
+        count: 0, contrast: 0.0, anchor: 0,
+    }
+    if !inside(s, s.x, s.y) { return 1 }
+    let spacing = (size + 10) / 11
+    let sx = if adaptive { std.num.max(1, (s.half_w + 6) / 12) } else { spacing }
+    let sy = if adaptive { std.num.max(1, (s.half_h + 6) / 12) } else { spacing }
+    let j = -s.half_h
+    while j <= s.half_h {
+        let i = -s.half_w
+        while i <= s.half_w {
+            let a = i.to_f64() / s.half_w.to_f64()
+            let b = j.to_f64() / s.half_h.to_f64()
+            if !adaptive || a * a + b * b <= 1.0 {
+                bank[s.count] = j * width + i
+                s.count += 1
+            }
+            i += sx
+        }
+        j += sy
+    }
+    s.contrast = capture(s, frame, mut bank, s.x, s.y)
+    if s.contrast < 7.0 { return 2 }
+    if adaptive {
+        let levels = slot(s, height - 1) + 1
+        for index in 0..levels { bank[patch_start(s, index)] = -1 }
+        remember(s, mut bank, s.y)
+    }
+    0
+}
+
+@derive(Copy)
+priv struct Match {
+    x: i32
+    y: i32
+    score: f64
+}
+
+priv fn candidate(s: State, frame: [u8], bank: [i32], mut best: Match, x: i32, y: i32) {
+    if !inside(s, x, y) { return }
+    let base = y * s.width + x
+    let a = (x - s.x - s.dx).to_f64().abs()
+    let b = (y - s.y - s.dy).to_f64().abs()
+    let high = a.max(b)
+    let ratio = if high == 0.0 { 0.0 } else { a.min(b) / high }
+    let distance = high * (1.0 + ratio * ratio).sqrt()
+    let score = 0.045 * distance * s.count.to_f64()
+    for i in 0..s.count {
+        let v = luminance(frame, base + bank[i])
+        let previous = (v - bank[s.count + i].to_f64() * 0.25).abs()
+        if s.adaptive != 0 {
+            let anchor = (v - bank[s.anchor + i].to_f64() * 0.25).abs()
+            score += previous * 0.65 + anchor * 0.35
+        } else {
+            score += previous
+        }
+        if score >= best.score { return }
+    }
+    best = Match { x: x, y: y, score: score }
+}
+
+priv fn grid(s: State, frame: [u8], bank: [i32], mut best: Match, x: i32, y: i32, limit: i32, stride: i32) {
+    let j = -limit
+    while j <= limit {
+        let i = -limit
+        while i <= limit {
+            candidate(s, frame, bank, mut best, x + i, y + j)
+            i += stride
+        }
+        j += stride
+    }
+}
+
+@export("barra_step")
+pub fn step(mut s: State, frame: [u8], mut bank: [i32]) -> u32 {
+    if s.adaptive != 0 { s.anchor = predicted_anchor(s, bank) }
+    let best = Match { x: s.x, y: s.y, score: std.f64.INFINITY }
+    candidate(s, frame, bank, mut best, s.x, s.y)
+    grid(s, frame, bank, mut best, s.x, s.y, s.limit, s.stride)
+    let x = best.x
+    let y = best.y
+    grid(s, frame, bank, mut best, x, y, s.stride, 1)
+    let error = best.score / s.count.to_f64()
+    if s.adaptive != 0 {
+        let sd = capture(s, frame, mut bank, best.x, best.y)
+        if sd < (s.contrast * 0.2).max(5.0) || error > (s.contrast * 0.65).max(14.0) {
+            s.lost += 1
+        } else {
+            s.lost = 0
+            remember(s, mut bank, best.y)
+        }
+        if s.lost >= 3 || error > s.contrast.max(25.0) { return 3 }
+    } else if error > (s.contrast * 0.74).max(16.0) { return 3 }
+    s.dx = best.x - s.x
+    s.dy = best.y - s.y
+    s.x = best.x
+    s.y = best.y
+    0
+}

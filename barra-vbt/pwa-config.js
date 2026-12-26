@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.19.2';
+  const APP_VERSION = '1.20.1';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
@@ -16,6 +16,17 @@
     './index.html',
     './i18n.js',
     './manifest-en.webmanifest',
+    './vendor/mp4box.min.js',
+    './webcodecs.js',
+    './sampling.js',
+    './analytics.js',
+    './detection.js',
+    './barra-core.js',
+    './tracking-worker.js',
+    './tracking.js',
+    './tracking.wasm',
+    './analytics.wasm',
+    './detection.wasm',
     './app.js',
     './hevy.js',
     './hevy.css',

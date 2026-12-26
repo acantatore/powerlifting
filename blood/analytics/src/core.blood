@@ -1,0 +1,163 @@
+namespace analytics
+
+priv fn watts(kg: f64, mean: f64) -> f64 {
+    let value = kg * 9.81 * mean
+    let lower = value.floor()
+    if value - lower >= 0.5 { lower + 1.0 } else { lower }
+}
+
+// Input: kg, 1RM, speed target, fatigue threshold, (mean, peak)*.
+// Output: set summary then (rolling loss, target delta, rounded power)*.
+@export("series")
+pub fn series(a: [f64], mut out: [f64]) -> u32 {
+    if a.len() < 4 || a.len() % 2 != 0 { return 0 }
+    let n = (a.len() - 4) / 2
+    if out.len() < 8 + 3 * n { return 0 }
+    let kg = a[0]
+    let rm = a[1]
+    let goal = a[2]
+    let limit = a[3]
+    let best: f64 = 0.0
+    let peak: f64 = 0.0
+    let sum: f64 = 0.0
+    let hit: f64 = 0.0
+    let first: f64 = 0.0
+    for i in 0..n {
+        let mean = a[4 + i * 2]
+        if mean <= 0.0 || !mean.is_finite() { return 0 }
+        best = best.max(mean)
+        peak = peak.max(a[5 + i * 2])
+        sum += mean
+        let loss = (1.0 - mean / best) * 100.0
+        if goal > 0.0 && mean >= goal { hit += 1.0 }
+        if limit > 0.0 && first == 0.0 && loss + 0.00000001 >= limit { first = i.to_f64() + 1.0 }
+        out[8 + i * 3] = loss
+        out[9 + i * 3] = mean - goal
+        out[10 + i * 3] = watts(kg, mean)
+    }
+    out[0] = best
+    out[1] = if n == 0 { 0.0 } else { sum / n.to_f64() }
+    out[2] = peak
+    out[3] = hit
+    out[4] = first
+    out[5] = kg * n.to_f64()
+    out[6] = if rm == 0.0 { 0.0 } else { 100.0 * kg / rm }
+    out[7] = watts(kg, out[1])
+    1
+}
+
+test "round half up" {
+    assert watts(100.0, 0.5) == 491.0
+}
+
+priv fn shoulder(speed: Vec<f64>, index: u64, right: bool) -> f64 {
+    let peak: f64 = 0.0
+    for step in 5..16 {
+        if right {
+            let j = index + step
+            if j >= speed.len() { break }
+            peak = peak.max(speed[j].min(speed[j - 1]).min(speed[j - 2]))
+        } else {
+            if step > index { break }
+            let j = index - step
+            peak = peak.max(speed[j].min(speed[j + 1]).min(speed[j + 2]))
+        }
+    }
+    peak
+}
+
+// scale, (x, y)* -> marker and motion summary. Seven-frame least-squares
+// slope, then a centered acceleration estimate on the smoothed speeds.
+@export("profile")
+pub fn profile(a: [f64], mut out: [f64]) -> u32 {
+    if a.len() < 35 || a.len() % 2 != 1 || out.len() < 7 { return 0 }
+    let n = (a.len() - 1) / 2
+    let scale = a[0]
+    let height: Vec<f64> = []
+    let high: f64 = 0.0
+    let drift: f64 = 0.0
+    for i in 0..n {
+        let h = (a[2] - a[2 + 2 * i]) * scale
+        if high - h > 0.012f64.max(2.0 * scale) { return 0 }
+        drift = drift.max((a[1] - a[1 + 2 * i]).abs() * scale)
+        high = high.max(h)
+        height.push(h)
+    }
+    let distance = height[n - 1]
+    if distance < 0.08 { return 0 }
+    let speed: Vec<f64> = []
+    for i in 3..(n - 3) {
+        let slope: f64 = 0.0
+        for k in 1..4 { slope += k.to_f64() * (height[i + k] - height[i - k]) }
+        speed.push(slope * 30.0 / 28.0)
+    }
+    let changes: Vec<f64> = []
+    for i in 1..(n - 1) {
+        changes.push((height[i - 1] + height[i + 1] - 2.0 * height[i]).abs() * 30.0)
+    }
+    changes.sort()
+    let jitter = changes[changes.len() / 2]
+    let strongest: f64 = 0.0
+    out[0] = 0.0
+    out[4] = drift
+    out[5] = 0.0
+    out[6] = 0.0
+    for i in 1..(speed.len() - 1) {
+        let acc = (speed[i + 1] - speed[i - 1]) * 15.0
+        out[5] = out[5].max(acc)
+        out[6] = out[6].min(acc)
+        if i < 5 || i + 5 >= speed.len() { continue }
+        let frame = i + 3
+        let fraction = height[frame] / distance
+        if fraction < 0.1 || fraction > 0.9 || speed[i] < 0.0 || speed[i] > speed[i - 1] || speed[i] > speed[i + 1] { continue }
+        let baseline = shoulder(speed, i, false).min(shoulder(speed, i, true))
+        let drop = baseline - speed[i - 1].max(speed[i]).max(speed[i + 1])
+        if drop < (10.0 * scale).max(0.06).max(0.2 * baseline).max(0.5 * jitter) || drop <= strongest { continue }
+        strongest = drop
+        out[0] = frame.to_f64()
+        out[1] = speed[i]
+        out[2] = height[frame] * 100.0
+        out[3] = fraction
+    }
+    1
+}
+
+// One pair per distinct load (the UI keeps the fastest set at each load).
+@export("regression")
+pub fn regression(a: [f64], mut out: [f64]) -> u32 {
+    if a.len() < 7 || a.len() % 2 != 1 || out.len() < 6 { return 0 }
+    let n = a.len() / 2
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let low = a[1]
+    let high = a[1]
+    for i in 0..n {
+        let load = a[1 + i * 2]
+        x += load / n.to_f64()
+        y += a[2 + i * 2] / n.to_f64()
+        low = low.min(load)
+        high = high.max(load)
+    }
+    let xx: f64 = 0.0
+    let xy: f64 = 0.0
+    let yy: f64 = 0.0
+    for i in 0..n {
+        let dx = a[1 + i * 2] - x
+        let dy = a[2 + i * 2] - y
+        xx += dx * dx
+        xy += dx * dy
+        yy += dy * dy
+    }
+    let slope = xy / xx
+    out[0] = slope
+    if !(slope < 0.0) { return 1 }
+    let intercept = y - x * slope
+    let r2 = xy * xy / (xx * yy)
+    let estimate = (a[0] - intercept) / slope
+    out[1] = intercept
+    out[2] = r2
+    out[3] = high
+    out[4] = low
+    out[5] = if a[0] != 0.0 && r2 >= 0.8 && estimate >= high && estimate <= high * 1.5 && low <= high * 0.85 { estimate } else { 0.0 }
+    1
+}
