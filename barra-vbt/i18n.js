@@ -7,7 +7,7 @@
     "No se detectó el disco. Tocá el borde superior.": "Plate not detected. Tap its top edge.",
     "Buscando el disco": "Finding the plate",
     "Tocá el disco que querés seguir.": "Tap the plate to track.",
-    "Arrastrá el centro o el borde para ajustar.": "Drag the center or edge to adjust.",
+    "Disco detectado. Arrastrá para ajustar.": "Plate detected. Drag to adjust.",
     "Marcar a mano": "Mark manually",
     "Ajustar video": "Adjust video",
     "Cómo se calcula": "How it’s calculated",

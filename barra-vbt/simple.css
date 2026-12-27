@@ -115,7 +115,7 @@ h3 { font-size:var(--type-body); margin:20px 0 12px }
 #progress::-moz-progress-bar { background:var(--lime); border-radius:6px }
 #work:has(#stop:not([hidden])) :is(#fileName,#reset,#back,#next,#seek) { display:none }
 /* Keep the video and everything below the editor anchored through preview/stop. */
-#work:has(#stop:not([hidden])) :is(#trimming,#measure,#analysisActions) { visibility:hidden }
+#work:has(#stop:not([hidden])) :is(#frameActions,#measure,#analysisActions) { visibility:hidden }
 #stop { flex:1 }
 #stop svg { width:16px; height:16px }
 #timing { display:block; margin-bottom:14px }
@@ -124,7 +124,11 @@ h3 { font-size:var(--type-body); margin:20px 0 12px }
 #work,#out { padding:0; border:none; background:none }
 #scene { margin:10px 0; border-radius:10px; overflow:hidden }
 #screen { max-height:48vh }
-#trimming,#breakdown { border-block:1px solid var(--edge); margin:14px 0 }
+#frameActions { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start }
+#frameActions #detectDisc { grid-area:1 / 2; z-index:1; font-size:var(--type-small); padding:0; min-height:48px; color:var(--lime) }
+#trimming { grid-area:1 / 1 / 2 / -1; min-width:0 }
+#detectDisc:not([hidden]) + #trimming summary { margin-right:8em }
+#frameActions,#breakdown { border-block:1px solid var(--edge); margin:14px 0 }
 #trimming summary,#breakdown summary { padding:14px 0; font-size:var(--type-small); color:#dde0e2 }
 #breakdown[open] { padding-bottom:14px }
 #measure { display:grid; grid-template-columns:1fr 1fr; gap:12px }
@@ -133,7 +137,7 @@ h3 { font-size:var(--type-body); margin:20px 0 12px }
 #measure label { min-width:0 }
 #analysisActions button { flex:auto }
 main > #work #analysisActions { display:grid; grid-template-columns:minmax(0,1fr) minmax(8rem,35%); align-items:stretch }
-#adjustVideo,#out :is(#fileName,#run,#timing,#trimming),#out #msg:empty { display:none }
+#adjustVideo,#out :is(#fileName,#run,#timing,#frameActions),#out #msg:empty { display:none }
 #out #adjustVideo { display:flex; color:#c5c9c8; padding-inline:0 }
 #adjustVideo::after { content:''; width:7px; height:7px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin:0 4px 4px }
 #adjustVideo[aria-expanded=true]::after { transform:rotate(225deg); margin-block:4px 0 }
