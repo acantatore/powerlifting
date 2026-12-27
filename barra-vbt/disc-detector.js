@@ -1,12 +1,19 @@
 // One calibration frame, off the UI thread. Coordinates are in tracker pixels,
 // not CSS pixels. Never infer a physical diameter from the image.
 'use strict'
-function findDiscs({data,width:w,height:h,rear=false}){
+function findDiscs(frame){
+ const plates=search(frame,false)
+ // Only retry a miss. Expand shadow detail on the same frame without
+ // lowering the rim threshold, moving the playhead or modifying tracker pixels.
+ return plates.length?plates:search(frame,true)
+}
+function search({data,width:w,height:h,rear=false},liftShadows){
  const size=w*h, maxR=Math.floor((rear?h:Math.min(w,h))/2)
  if(maxR<16)return []
  const gray=new Float32Array(size),gx=new Float32Array(size),gy=new Float32Array(size)
  const strength=new Float32Array(size),edges=[]
  for(let i=0,j=0;i<size;i++,j+=4)gray[i]=(data[j]*3+data[j+1]*6+data[j+2])/10
+ if(liftShadows)for(let i=0;i<size;i++)gray[i]=Math.sqrt(255*gray[i])
  // Smooth compression artifacts and spread narrow edges over adjacent pixels.
  const tmp=gray.slice()
  for(let y=0;y<h;y++)for(let i=y*w+2;i<(y+1)*w-2;i++){

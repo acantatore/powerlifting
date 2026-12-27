@@ -75,3 +75,22 @@ near(lowContrast[0].x,395)
 near(lowContrast[0].y,366)
 near(lowContrast[0].r,63)
 console.log('Low contrast and busy background OK')
+// A black plate against a dark floor. Bright equipment in the same frame
+// must not trick the detector into accepting an empty scene.
+function darkPlate(present){
+ const image=gym(false)
+ const {data}=image
+ for(let y=256;y<height;y++)for(let x=0;x<width;x++){
+  const i=(y*width+x)*4,d=Math.hypot(x-310,y-365)
+  const shade=(present?14+Math.max(0,Math.min(1,(d-58)/4))*13:27)
+  data.fill(shade+Math.sin(x/9)+2*Math.sin(y/13),i,i+3)
+ }
+ return image
+}
+assert.deepEqual(detect(darkPlate(false)),[])
+const dark=detect(darkPlate(true))
+assert.equal(dark.length,1)
+near(dark[0].x,310)
+near(dark[0].y,365)
+near(dark[0].r,60)
+console.log('Dark plate and floor OK')

@@ -460,10 +460,14 @@ function makeSWVer(appVersion, byName) {
     sb.__events.window.load.forEach(fn => fn());
     await new Promise(r => setTimeout(r, 5)); /* dejar que el .then enganche el click */
     sb.BARRA_BUSY = () => true;
+    sb.document.getElementById('v').hasAttribute = attr => attr === 'src';
     sb.__els['pwa-update'].hidden = false;
     sb.__els['pwa-update'].__fire('click');
     assert.equal(posted, 0);
+    assert.match(sb.__els['pwa-status'].textContent, /Cambiar video/);
     sb.BARRA_BUSY = () => false;
+    sb.__els['reset'].__fire('click');
+    assert.equal(sb.__els['pwa-status'].textContent, 'Actualización disponible');
     sb.__els['pwa-update'].__fire('click');
     assert.equal(posted, 1);
   });

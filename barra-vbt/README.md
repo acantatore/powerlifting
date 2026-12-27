@@ -28,7 +28,7 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 
 ### Corregir el disco
 
-La detección se hace en el dispositivo, antes de analizar. Solo estima el contorno en píxeles. Verificá el diámetro en centímetros, que empieza en 45 cm. Una escala incorrecta altera las velocidades. Si el disco está tapado, cortado o se confunde con otro objeto, elegí un cuadro más claro. Cada cambio de cuadro antes del análisis vuelve a buscar el disco.
+La detección se hace en el dispositivo, antes de analizar. Si el primer intento falla, BARRA vuelve a buscar en el mismo cuadro con las sombras aclaradas. Solo estima el contorno en píxeles. Verificá el diámetro en centímetros, que empieza en 45 cm. Una escala incorrecta altera las velocidades. Si el disco está tapado, cortado o se confunde con otro objeto, elegí un cuadro más claro. Cada cambio de cuadro antes del análisis vuelve a buscar el disco.
 
 Si no aparece una sugerencia, probá otro cuadro o tocá el borde superior y después el inferior del disco. En los tres ejercicios, **Detectar disco** está debajo de la línea de tiempo mientras calibrás. Vuelve a buscar el contorno en el cuadro actual y reemplaza el inicio si ya habías marcado uno. La búsqueda automática no mueve los límites del recorte. También podés elegir **Marcar a mano** para descartar una sugerencia. En sentadilla a tres cuartos, marcá además un lateral a media altura.
 
@@ -147,7 +147,7 @@ Los botones **Crear respaldo** y **Restaurar respaldo** de **Ajustes** exportan 
 
 ### Actualizaciones
 
-Una actualización se descarga en segundo plano y queda en espera mientras haya un video abierto, incluso después de exportar los resultados. Cerrá el video para aplicar la actualización. Si algo falla, la versión anterior sigue disponible sin conexión.
+Una actualización se descarga en segundo plano y queda en espera mientras haya un video abierto, incluso después de exportar los resultados. Si el botón de Ajustes está resaltado en verde, guardá lo que necesites, tocá **Cambiar video** y después **Ajustes > Actualizar**. Volvé a abrir el archivo y elegí el inicio de la serie. Si algo falla, la versión anterior sigue disponible sin conexión.
 
 ### Notas de despliegue y dispositivos
 
