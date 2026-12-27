@@ -520,7 +520,33 @@ def check_ghost_history(page):
     print("Ghost Rep con historial local, cambio de carga y variación sin conexión OK")
 
 
-def check_offline(page, origin, output):
+def capture_hevy(browser, origin, output):
+    # A fresh context keeps saved sessions and language preferences out of the screenshots.
+    context = browser.new_context(viewport={"width": 390, "height": 868}, device_scale_factor=3,
+                                  is_mobile=True, has_touch=True, locale="es-AR",
+                                  timezone_id="America/Argentina/Buenos_Aires")
+    try:
+        page = context.new_page()
+        page.goto(origin + "/?demo=bench")
+        expect(page.locator("html")).to_have_attribute("lang", "en")
+        page.select_option("#hevy-set", "1")
+        page.tap("#hevy-video")
+        expect(page.locator("#hevy-confirmed")).to_have_text("2", timeout=30000)
+        expect(page.locator("#out")).to_be_visible()
+        page.evaluate("() => seek(4)")
+        page.wait_for_function("!v.seeking && Math.abs(v.currentTime - 4) < .01")
+        output.mkdir(exist_ok=True, parents=True)
+        for target, name in [("header", "01-serie"), ("#out", "02-video"), ("#breakdown", "03-velocidad")]:
+            if target == "#breakdown":
+                page.click("#breakdown > summary")
+                page.mouse.move(0, 0)
+            page.eval_on_selector(target, "el => el.scrollIntoView({block:'start', behavior:'instant'})")
+            page.screenshot(path=output / (name + ".png"), animations="disabled")
+    finally:
+        context.close()
+
+
+def check_offline(page, origin):
     page.context.set_offline(True)
     page.goto(origin)
     expect(page.locator("#language")).to_have_value("en")
@@ -563,13 +589,6 @@ def check_offline(page, origin, output):
     expect(page.locator("#hevy-status")).to_have_text("Comparing with sample data.")
     expect(page.locator("#title")).to_have_text("Bench press · 2 reps")
     language(page, "es")
-    if output:
-        # Mostrar un cuadro con el recorrido completo del primer empuje.
-        page.evaluate("() => seek(4)")
-        output.mkdir(exist_ok=True, parents=True)
-        for target, name in [("#hevy-panel", "01-serie"), ("#work", "02-video"), ("#out", "03-velocidad")]:
-            page.eval_on_selector(target, "el => el.scrollIntoView({block:'start'})")
-            page.screenshot(path=output / (name + ".png"))
     page.select_option("#hevy-set", "2")
     expect(page.locator("#kg")).to_have_value("102.06")
     page.click("#hevy-disconnect")
@@ -735,6 +754,10 @@ if __name__ == "__main__":
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
+            page.goto(base)
+            expect(page.locator("html")).to_have_attribute("lang", "en")
+            expect(page.locator("link[rel=manifest]")).to_have_attribute("href", "manifest-en.webmanifest")
+            language(page, "es")
             for slug, label in [("squat", "Squat"), ("deadlift", "Deadlift")]:
                 page.goto(base + "/?demo="+slug+"&lang=en")
                 expect(page.locator("#tabs .sel")).to_have_text(label)
@@ -746,11 +769,16 @@ if __name__ == "__main__":
             expect(page.locator("#hevy-set")).to_have_value("")
             expect(page.locator("#hevy-notice")).to_have_attribute("href", "./privacy.html#en")
             assert not errors, errors
+            page.goto(base)
+            expect(page.locator("html")).to_have_attribute("lang", "es")
+            expect(page.locator("link[rel=manifest]")).to_have_attribute("href", "manifest.webmanifest")
             check_simple_view(page, base)
             check_oauth_preserves_work(page, base)
             check_link(page, base)
             shots = os.getenv("BARRA_SHOTS")
-            check_offline(page, base, Path(shots) if shots else None)
+            if shots:
+                capture_hevy(browser, base, Path(shots))
+            check_offline(page, base)
             check_auto_disc(page, base)
             assert not errors, errors
         finally:

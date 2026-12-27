@@ -4,7 +4,7 @@ Aplicación web para analizar sentadilla, press de banca y peso muerto desde un 
 
 ## Idioma
 
-Elegí **Español** o **English** en **Ajustes** (arriba a la derecha) o en la barra superior de la vista integrada. La app arranca en español y recuerda la elección en este navegador. En la vista integrada, el idioma se conserva solo mientras está abierto el iframe. Los dos idiomas están disponibles sin conexión en la PWA.
+Elegí **Español** o **English** en **Ajustes** (arriba a la derecha) o en la barra superior de la vista integrada. La app arranca en inglés y recuerda la elección en este navegador. Los enlaces con `?lang=es` o `?lang=en` cambian el idioma de esa visita sin modificar la preferencia guardada. En la vista integrada, el idioma se conserva solo mientras está abierto el iframe. Los dos idiomas están disponibles sin conexión en la PWA.
 
 Cambiar de idioma conserva el video, las marcas, las repeticiones revisadas, la sesión y la selección de Hevy. El CSV de análisis usa los encabezados y decimales del idioma elegido. Los respaldos, los identificadores del protocolo y el formato del CSV de sesiones se mantienen compatibles.
 
