@@ -1,9 +1,9 @@
 <!doctype html><html lang="es"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Barra · Análisis de velocidad</title>
 <link rel=stylesheet href="../vbt.css">
 <style>
-.tabs{margin:32px 0 20px;flex-wrap:wrap}.tabs button{color:#bfc2c5;background:transparent;border-radius:30px}.tabs .sel{background:#253018;color:var(--lime);border-color:#94ba49}.tabs svg{width:26px;height:26px}
-#drop{background:#191b1d;position:relative;overflow:hidden;border:1px dashed #595d60;border-radius:18px;padding:54px 5%}#art{position:absolute;width:54%;height:100%;right:0;top:0;pointer-events:none}#drop section{position:relative}#drop .row{margin:28px 0 19px;flex-wrap:wrap}
-@media(max-width:740px){main{padding:28px 0}nav{height:60px}.tabs{gap:5px;margin:22px 0 15px}.tabs button{padding:9px 10px;font-size:var(--type-small);gap:5px}.tabs svg{width:20px}#art{width:100%;height:180px;top:-5px}#drop{padding:182px 12px 25px;text-align:center}#drop .row{justify-content:center;margin:19px 0 14px}#drop button,.pick{padding:12px;font-size:var(--type-small)}.tip{grid-template-columns:1fr;margin-top:24px;gap:18px}.box{padding:12px}h2{font-size:var(--type-title)}.info{font-size:var(--type-small)}.spread{flex-wrap:wrap}}
+.tabs{margin:32px 0 20px;flex-wrap:wrap}.tabs button{color:#bfc2c5;background:transparent;border-radius:30px}.tabs .sel{background:#35393e;color:white;border-color:transparent}.tabs svg{width:26px;height:26px}
+#drop{padding:16px 0}#drop .row{margin:12px 0;flex-wrap:wrap}
+@media(max-width:740px){main{padding:28px 0}nav{height:60px}.tabs{gap:5px;margin:22px 0 15px}.tabs button{padding:9px 10px;font-size:var(--type-small);gap:5px}.tabs svg{width:20px}#drop{padding:8px 0}#drop .row{justify-content:center;margin:19px 0 14px}#drop button,.pick{padding:12px;font-size:var(--type-small)}.tip{grid-template-columns:1fr;margin-top:24px;gap:18px}.box{padding:12px}h2{font-size:var(--type-title)}.info{font-size:var(--type-small)}.spread{flex-wrap:wrap}}
 @media(max-width:420px){.tabs button{flex:1;flex-direction:column;font-size:var(--type-small);white-space:nowrap;padding:8px 4px}}
 nav button{margin-left:auto}
 @media(max-width:480px){nav{gap:4px}nav .logo{font-size:var(--type-body);gap:3px}nav .logo svg{width:25px!important}nav button.plain{padding:5px;font-size:var(--type-small)}nav button svg{display:none}#language{font-size:var(--type-small);padding:4px}.tabs button{min-width:0}}
@@ -30,8 +30,8 @@ nav button{margin-left:auto}
 <small>El ajuste lineal usa la mejor velocidad de cada carga. Se requieren al menos tres cargas distintas. El 1RM estimado extrapola la recta hasta tu velocidad a 1RM. Es orientativo y depende del rango de cargas y de la calidad de las mediciones.</small>
 </details></details>
 <p id=notice role=status></p>
-<div id=drop><svg id=art viewBox="0 0 500 300"></svg><section><h2>Subí tu video</h2><p>Arrastralo acá o elegilo desde tu dispositivo.</p>
-<div class=row><button class=primary onclick="file.click()"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Elegir video</button><button id=demo data-icon=play>Analizar ejemplo</button></div><small>MP4, MOV o WebM · Según tu navegador</small></section></div><input hidden type=file accept="video/*" id=file>
+<div id=drop><section>
+<div class=row><button class=primary onclick="file.click()" data-icon=video>Elegir video</button><button id=demo data-icon=play>Analizar ejemplo</button></div><small>MP4, MOV o WebM · Según tu navegador</small></section></div><input hidden type=file accept="video/*" id=file>
 <p id=error role=alert></p>
 <div id=work hidden class=box><div class=spread><b id=fileName></b><button id=reset>Cambiar video</button></div>
 <video id=v muted playsinline hidden preload=auto></video><p id=msg role=status></p><div id=scene><canvas id=screen aria-label="Disco de la barra" aria-describedby="msg"></canvas></div>

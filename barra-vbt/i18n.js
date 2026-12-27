@@ -2,6 +2,9 @@
 (() => {
   'use strict'
   const english = {
+    "Los objetivos se guardan por ejercicio.": "Targets are saved per lift.",
+    "Usá la misma técnica y máxima intención de velocidad.": "Use consistent technique and lift as fast as possible.",
+    "El CSV excluye la carga de Hevy y sus cálculos.": "CSV excludes Hevy load and derived metrics.",
     "Disco de la barra": "Barbell plate",
     "Detectar disco": "Detect plate",
     "No se detectó el disco. Tocá el borde superior.": "Plate not detected. Tap its top edge.",
@@ -563,7 +566,25 @@
     if (manifest) manifest.href = lang === 'en' ? 'manifest-en.webmanifest' : 'manifest.webmanifest'
     listeners.forEach(update => update())
   }
+  // Workout timestamps use the recorded zone when available. Profile entries
+  // predate localization and store a calendar day as d/m/yyyy, without a zone.
+  function displayDate(value, timeZone, dayOnly = false) {
+    const options = {dateStyle: 'medium'}
+    if (!dayOnly) Object.assign(options, {timeStyle: 'short', hourCycle: 'h23'})
+    const locale = lang === 'en' ? 'en-US' : 'es-AR'
+    try { return new Intl.DateTimeFormat(locale, {...options, timeZone}).format(value) }
+    catch { return new Intl.DateTimeFormat(locale, options).format(value) }
+  }
+  function profileDate(value) {
+    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value)
+    if (!match) return value
+    const [,day,month,year] = match.map(Number)
+    const date = new Date(year, month - 1, day)
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return value
+    return displayDate(date, undefined, true)
+  }
   window.BARRA_I18N = {
+    displayDate, profileDate,
     t, bind, onChange(fn) { listeners.push(fn) },
     get language() { return lang },
     get locale() { return lang === 'en' ? 'en-US' : 'es-AR' },

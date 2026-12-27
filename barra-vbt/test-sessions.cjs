@@ -369,7 +369,7 @@ function buildDoc(spec) {
     sb.self = sb; sb.window = sb; sb.globalThis = sb;
     /* globals que app.js normalmente define antes que vbt.js */
     sb.$ = id => sb.document.getElementById(id);
-    sb.lift = 'Sentadilla'; sb.rearView = false; sb.fmt = v => String(v);
+    sb.lift = 'Sentadilla'; sb.rearView = false; sb.fmt = sb.measureText = v => String(v);
     sb.reps = []; sb.example = false; sb.warning = false;
     vm.createContext(sb);
     let threw = null;
@@ -552,7 +552,7 @@ function buildDoc(spec) {
     sb.self = sb; sb.window = sb; sb.globalThis = sb;
     sb.$ = $;
     sb.document = { getElementById: $, createElement: () => mkEl(), querySelector: () => mkEl(), querySelectorAll: () => [] };
-    sb.lift = 'Sentadilla'; sb.rearView = false; sb.fmt = v => String(v);
+    sb.lift = 'Sentadilla'; sb.rearView = false; sb.fmt = sb.measureText = v => String(v);
     sb.reps = []; sb.all = []; sb.example = false; sb.warning = false; sb.busy = false; sb.points = [];
     sb.viewName = () => 'Perfil';
     sb.__prompt = null; sb.__markSaved = 0;

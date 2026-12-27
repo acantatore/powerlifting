@@ -104,8 +104,57 @@ def check_reps(page):
     assert page.evaluate(state) == before
     page.click("#include")
     expect(page.locator("#hevy-confirmed")).to_have_text("2")
-    expect(page.locator("#linkedComparison")).to_contain_text("2 confirmadas · 0 dudosas")
+    expect(page.locator("#linkedComparison")).to_contain_text("2 confirmadas")
+    expect(page.locator("#linkedComparison")).not_to_contain_text("0 dudosas")
+    assert page.evaluate("$('linkedComparison').classList.contains('hot') === (linkedSet.reps !== reps.length)")
     page.click("#restore")
+
+
+def check_layout(page, origin):
+    def primary():
+        return page.locator("main button:visible").evaluate_all("""buttons => buttons
+            .filter(b => getComputedStyle(b).backgroundColor === 'rgb(194, 250, 81)')
+            .map(b => b.id)""")
+
+    page.goto(origin + "/?lang=en")
+    assert primary() == ["pickVideo"]
+    assert page.evaluate("BARRA_I18N.profileDate('23/04/2024')") == "Apr 23, 2024"
+    page.click("#hevy-panel > summary")
+    assert primary() == ["hevy-connect"]
+    page.goto(origin + "/?demo=bench&lang=en")
+    page.select_option("#hevy-set", "1")
+    assert primary() == ["hevy-video"]
+    page.click("#hevy-video")
+    expect(page.locator("#out")).to_be_visible(timeout=30000)
+    expect(page.locator("#saved")).to_contain_text("CSV excludes")
+    assert not page.locator("#linkedComparison").evaluate("el => el.classList.contains('hot')")
+    assert not primary()
+    first = page.locator("#bars button").first
+    background = "el => getComputedStyle(el).backgroundColor"
+    idle = first.evaluate(background)
+    first.focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(first).to_be_focused()
+    assert first.evaluate(background) != idle
+    for width in (320, 390, 1280):
+        page.set_viewport_size({"width": width, "height": 844})
+        bounds = "el => [el.getBoundingClientRect().left, el.getBoundingClientRect().right]"
+        edges = page.locator("nav").evaluate(bounds)
+        assert page.locator("main").evaluate(bounds) == edges
+        assert page.locator("#resultsPage").evaluate(bounds) == edges
+        for col, cell in [(2, "b:last-of-type"), (3, "span")]:
+            header = page.locator(f".repHead span:nth-child({col})").evaluate(bounds)
+            assert abs(header[1] - first.locator(cell).evaluate(bounds)[1]) < 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.click("#openSettings")
+        assert page.locator("#settings").evaluate(bounds) == edges
+        page.click("#closeSettings")
+    page.set_viewport_size({"width": 390, "height": 844})
+    language(page, "es")
+    assert "abr" in page.evaluate("BARRA_I18N.profileDate('23/04/2024')")
+    assert "," in page.locator("#time").inner_text()
+    print("Acción principal, fechas, foco y alineación a 320, 390 y 1280 px OK")
 
 
 def check_simple_view(page, origin):
@@ -772,6 +821,7 @@ if __name__ == "__main__":
             page.goto(base)
             expect(page.locator("html")).to_have_attribute("lang", "es")
             expect(page.locator("link[rel=manifest]")).to_have_attribute("href", "manifest.webmanifest")
+            check_layout(page, base)
             check_simple_view(page, base)
             check_oauth_preserves_work(page, base)
             check_link(page, base)
