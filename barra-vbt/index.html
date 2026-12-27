@@ -37,7 +37,7 @@
 <small>El ajuste lineal usa la mejor velocidad de cada carga. Se requieren al menos tres cargas distintas. El 1RM estimado extrapola la recta hasta tu velocidad a 1RM. Es orientativo y depende del rango de cargas y de la calidad de las mediciones.</small>
 </details></details>
 <label class="row extras"><input type=checkbox id=advanced><span><b>Análisis avanzado</b><small>Ghost Rep · Sticking Point · Coach Card</small></span></label>
-<h3>Aplicación y respaldos</h3><div id=pwa-bar><button id=pwa-update hidden>Actualizar</button><span id=pwa-status class=pwa-status role=status></span><button id=pwa-install hidden>Instalar app</button><button id=restoreBackup onclick="document.getElementById('pwa-restore').click()">Restaurar respaldo</button><input id=pwa-restore type=file accept=application/json hidden><button id=pwa-backup>Crear respaldo</button></div>
+<div class=spread><h3>Aplicación y respaldos</h3><small id=appVersion></small></div><div id=pwa-bar><button id=pwa-update hidden>Actualizar</button><span id=pwa-status class=pwa-status role=status></span><button id=pwa-install hidden>Instalar app</button><button id=restoreBackup onclick="document.getElementById('pwa-restore').click()">Restaurar respaldo</button><input id=pwa-restore type=file accept=application/json hidden><button id=pwa-backup>Crear respaldo</button></div>
 </section>
 <main><h1>Velocidad de la barra</h1><div class="row tabs" id=tabs role=group aria-label="Ejercicio"></div>
 <p id=notice role=status></p>
@@ -63,9 +63,11 @@
  <div class="row wrap"><button id=split>Dividir acá</button><button id=merge>Unir con siguiente</button><button id=closeRep>Cerrar</button></div>
  <small>Usá el deslizador para elegir el cuadro de división. Cada paso equivale a 1/30 s. Confirmá los cambios para incluirlos.</small>
 </div>
+<div id=frameActions>
+<button type=button class=plain id=detectDisc hidden>Detectar disco</button>
 <details id=trimming><summary>Recortar y previsualizar</summary><div id=trim class="row wrap"><button id=setStart>Marcar inicio</button><button id=setEnd>Marcar fin</button><button id=whole>Usar video completo</button><small id=range></small></div>
 
-<div class="row wrap"><button id=preview>Previsualizar 1 s</button></div><small id=timing>Máximo 90 s a velocidad normal.</small></details><div><button id=resume hidden>Remarcar centro y continuar</button></div>
+<div class="row wrap"><button id=preview>Previsualizar 1 s</button></div><small id=timing>Máximo 90 s a velocidad normal.</small></details></div><div><button id=resume hidden>Remarcar centro y continuar</button></div>
 <div class="row wrap" id=measure><label>Diámetro (cm)<input id=diam type=number value=45 min=5 max=100 step=any></label><label id=loadField>Carga (kg)<input type=number id=kg autocomplete=off min=1 max=1500 step=any placeholder="Opcional"></label></div>
 <div class="row wrap" id=analysisActions><button id=run class=primary>Analizar serie</button><button id=clear>Recalibrar</button></div>
 <canvas id=zoom width=320 height=110 hidden style="max-width:100%"></canvas></div>
@@ -184,4 +186,4 @@ document.addEventListener('keydown',event=>{
  if(event.key==='Escape' && !settingsPage.hidden && !document.querySelector('dialog[open]'))toggleSettings()
 })
 </script>
-<script src="backup.js"></script><script src="pwa-config.js"></script><script src="pwa.js"></script></html>
+<script src="backup.js"></script><script src="pwa-config.js"></script><script src="pwa.js"></script><script>$('appVersion').textContent='BARRA '+BARRA_PWA.APP_VERSION</script></html>

@@ -30,6 +30,7 @@ function selectLift(next,fromHevy=false){
   tab.setAttribute('aria-pressed',tab.dataset.lift===lift)
  }
  if(points.length>=2)calculate()
+ else if(!$('work').hidden&&!marks.length&&!disc?.active)suggestDisc()
 }
 ;['Sentadilla','Banca','Peso muerto'].forEach((n,i)=>{
  let b=document.createElement('button')
@@ -84,7 +85,7 @@ function setView(value){
  if(!$('work').hidden&&v.readyState>=2){
   if(example){loadVideo();return}
   let t=points.length?start:v.currentTime
-  resetMarks();scanOnSeek=true;v.currentTime=t
+  resetMarks();v.currentTime=t;suggestDisc()
  }
 }
 $('side').onclick=()=>setView(false)
@@ -105,39 +106,52 @@ function messageText(value){
  return value.split(' · ').map(part=>part.replace(/^(Vista previa|Analizando)( \d+ %)$/,(_,label,progress)=>tr(label)+progress)).map(tr).join(' · ')
 }
 function demoTitle(){return tr('Ejemplo simulado · ')+tr(viewName())+' · '+tr('2 repeticiones')}
-let scanOnSeek=false
+const detectButton=$('detectDisc')
+let pendingScan=false
 const disc=window.createDiscCalibration?.(canvas,()=>!busy&&!v.seeking&&!points.length,(next,count)=>{
  marks=next
- if(!count)manualPrompt()
+ if(!count)msg('No se detectó el disco. Tocá el borde superior.')
  else if(!marks.length)msg('Tocá el disco que querés seguir.')
  else{
   window.BARRA_ONPHASE?.('calibrating')
-  msg('Arrastrá el centro o el borde para ajustar.')
+  msg('Disco detectado. Arrastrá para ajustar.')
  }
- updateCalibrationButton()
  draw()
 })
 function manualPrompt(){
  msg(rearView?'Con la barra fuera del rack, tocá el borde superior del disco grande antes de bajar.':'Elegí el inicio y tocá el borde superior del disco.')
 }
 function updateCalibrationButton(){
+ if(detectButton){
+  detectButton.hidden=!disc||example||!!points.length
+  detectButton.disabled=busy||v.seeking
+ }
  $('clear').textContent=tr(disc?.active?'Marcar a mano':'Recalibrar')
 }
 function stopCalibration(){
- scanOnSeek=false
+ pendingScan=false
  disc?.reset()
  updateCalibrationButton()
 }
+// A local video can still be seeking when its first frame loads. Keep a
+// single request until that frame is readable, even after rapid scrubbing.
 function suggestDisc(){
- if(!disc||example||points.length||busy||marks.length||v.seeking)return
+ if(!disc||example||points.length||busy||marks.length)return
+ pendingScan=true
  msg('Buscando el disco')
+ scanReadyFrame()
+}
+function scanReadyFrame(){
+ if(!pendingScan||busy||v.seeking||v.readyState<2||marks.length||points.length)return
+ pendingScan=false
  disc.scan(()=>{
-  if(busy||marks.length||points.length||v.seeking)return null
-  if(v.readyState<2){manualPrompt();return null}
+  if(busy||marks.length||points.length)return null
+  if(v.seeking||v.readyState<2){pendingScan=true;return null}
   paint()
   return ctx.getImageData(0,0,canvas.width,canvas.height)
  },rearView)
 }
+v.oncanplay=scanReadyFrame
 let videoRequest=0,videoBlob=null,analysisSource=''
 async function loadVideo(f){
  if(busy)return
@@ -222,9 +236,19 @@ function resetMarks(){
  window.BARRA_INSIGHTS?.clear()
  closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];setResults(false);if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');manualPrompt();draw()
 }
+if(detectButton)detectButton.onclick=()=>{
+ if(busy||v.seeking||example||points.length)return
+ // An explicit retry on another frame overrides an earlier start marker.
+ // Automatic suggestions never move the user's trim boundaries.
+ if(trimStart!=null)trimStart=v.currentTime
+ resetMarks()
+ suggestDisc()
+}
 $('clear').onclick=()=>{
+ const manual=disc?.active
  const reviewing=$('seriesData')&&!$('out').hidden
  resetMarks()
+ if(!manual)suggestDisc()
  if(reviewing){
   $('seek').focus({preventScroll:true})
   $('work').scrollIntoView({block:'start'})
@@ -237,6 +261,7 @@ function draw(p,source=v){
  $('seek').value=clock;$('time').textContent=clock.toFixed(2)+' s'
  $('run').disabled=busy||marks.length!==requiredMarks()||!!points.length
  $('preview').disabled=$('run').disabled
+ if(!busy)updateCalibrationButton()
  showDiameter()
  $('trim').hidden=busy||!!points.length
  showRange()
@@ -263,6 +288,7 @@ canvas.onclick=e=>{
  let b=canvas.getBoundingClientRect()
  if(remark)return run(false,[(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height])
  if(disc?.active)return
+ pendingScan=false
  disc?.cancel()
  if(marks.length===requiredMarks())marks=[]
  marks.push([(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height])
@@ -285,8 +311,9 @@ canvas.onclick=e=>{
 }
 function move(t){
  playId++;remark=false
- if(!points.length){resetMarks();scanOnSeek=true}
+ if(!points.length)resetMarks()
  v.currentTime=Math.min(+$('seek').max,Math.max(0,t))
+ if(!points.length){updateCalibrationButton();suggestDisc()}
 }
 $('seek').oninput=e=>move(+e.target.value)
 $('back').onclick=()=>move(v.currentTime-1/30)
@@ -294,7 +321,7 @@ $('next').onclick=()=>move(v.currentTime+1/30)
 v.onseeked=()=>{
  if(busy)return
  draw()
- if(scanOnSeek){scanOnSeek=false;suggestDisc()}
+ scanReadyFrame()
 }
 function seek(t){return new Promise((ok,fail)=>{
  let done=()=>{clearTimeout(timer);ok()},timer=setTimeout(()=>{v.removeEventListener('seeked',done);fail()},6000)
@@ -426,7 +453,7 @@ async function run(preview=false,resumeAt=null){
  const [cx,cy,r]=center(),[x,y]=resumeAt||[cx,cy]
  if(!resumeAt){
   if(trimStart!=null&&Math.abs(trimStart-v.currentTime)>.001){
-   move(trimStart);return msg('Marcá el disco en el inicio elegido.')
+   move(trimStart);return
   }
   scale=+$('diam').value/200/r
   start=v.currentTime

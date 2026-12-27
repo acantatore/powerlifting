@@ -3,9 +3,11 @@
   'use strict'
   const english = {
     "Disco de la barra": "Barbell plate",
+    "Detectar disco": "Detect plate",
+    "No se detectó el disco. Tocá el borde superior.": "Plate not detected. Tap its top edge.",
     "Buscando el disco": "Finding the plate",
     "Tocá el disco que querés seguir.": "Tap the plate to track.",
-    "Arrastrá el centro o el borde para ajustar.": "Drag the center or edge to adjust.",
+    "Disco detectado. Arrastrá para ajustar.": "Plate detected. Drag to adjust.",
     "Marcar a mano": "Mark manually",
     "Ajustar video": "Adjust video",
     "Cómo se calcula": "How it’s calculated",
@@ -40,6 +42,9 @@
     "Cómo filmar": "Filming tips",
     "Instalar app": "Install app",
     "Actualizar": "Update",
+    "Para actualizar, guardá lo que necesites y tocá Cambiar video.": "Save your work and tap Change video before updating.",
+    "Terminá la operación en curso antes de actualizar.": "Finish the current operation before updating.",
+    "Actualización disponible": "Update available",
     "Restaurar respaldo": "Restore backup",
     "Crear respaldo": "Create backup",
     "Velocidad de la barra": "Bar speed",

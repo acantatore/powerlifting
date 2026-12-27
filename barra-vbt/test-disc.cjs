@@ -46,3 +46,51 @@ assert.deepEqual(detect(frame([[240,200,10]])),[])
 assert.deepEqual(detect(frame([[0,120,80]])),[])
 assert.deepEqual(detect({width,height,data:new Uint8Array(width*height*4)}),[])
 console.log('Plate calibration OK: squat, bench, deadlift, rear, multiple, noise, small and partial plates')
+
+// A dim, slightly blurred plate against a rack. Several bright lines
+// cross the background and the floor is almost as dark as the plate.
+function gym(plate=true){
+ const data=new Uint8ClampedArray(width*height*4)
+ let seed=57
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const i=(y*width+x)*4
+  let l=49+5*Math.cos(x/53)+3*Math.sin(y/33)
+  if(y<255&&(x%44<4||y%61<3))l=135
+  if(x%149<7)l=22
+  if(plate){
+   const d=Math.hypot(x-395,y-366)
+   if(d<64)l=26+Math.max(0,d-61)*(l-26)/3
+   if(d<12)l=104
+   if(y>360&&y<372&&x>395&&x<480)l=75
+  }
+  seed=seed*16807%2147483647
+  data[i]=data[i+1]=data[i+2]=l+(seed/2147483647-.5)*12
+ }
+ return {width,height,data}
+}
+assert.deepEqual(detect(gym(false)),[])
+const lowContrast=detect(gym())
+assert.equal(lowContrast.length,1)
+near(lowContrast[0].x,395)
+near(lowContrast[0].y,366)
+near(lowContrast[0].r,63)
+console.log('Low contrast and busy background OK')
+// A black plate against a dark floor. Bright equipment in the same frame
+// must not trick the detector into accepting an empty scene.
+function darkPlate(present){
+ const image=gym(false)
+ const {data}=image
+ for(let y=256;y<height;y++)for(let x=0;x<width;x++){
+  const i=(y*width+x)*4,d=Math.hypot(x-310,y-365)
+  const shade=(present?14+Math.max(0,Math.min(1,(d-58)/4))*13:27)
+  data.fill(shade+Math.sin(x/9)+2*Math.sin(y/13),i,i+3)
+ }
+ return image
+}
+assert.deepEqual(detect(darkPlate(false)),[])
+const dark=detect(darkPlate(true))
+assert.equal(dark.length,1)
+near(dark[0].x,310)
+near(dark[0].y,365)
+near(dark[0].r,60)
+console.log('Dark plate and floor OK')

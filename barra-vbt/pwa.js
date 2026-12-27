@@ -368,11 +368,21 @@
         /* Liberar una actualización en espera sólo con la app inerte, y siempre
            hacia reg.waiting (el controlador todavía es el worker viejo). */
         const release = () => {
-          if (hasUnsavedWork()) return;
+          if (hasUnsavedWork()) {
+            if (!document.hidden) setStatus($('v')?.hasAttribute?.('src')
+              ? 'Para actualizar, guardá lo que necesites y tocá Cambiar video.'
+              : 'Terminá la operación en curso antes de actualizar.', 'bad');
+            return;
+          }
+          // A different tab may already have activated the new worker.
+          if (pendingReload) { pendingReload = false; location.reload(); return; }
           const waiting = reg.waiting;
           if (waiting) waiting.postMessage({ type: 'SKIP_WAITING' });
         };
         if (updateBtn) updateBtn.addEventListener('click', release);
+        $('reset')?.addEventListener('click', () => {
+          if (!hasUnsavedWork() && updateBtn && !updateBtn.hidden) setStatus('Actualización disponible', '');
+        });
 
         /* Al volver a estar inerte: aplicar una recarga pendiente o liberar. */
         document.addEventListener('visibilitychange', () => {
