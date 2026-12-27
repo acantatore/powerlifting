@@ -1,4 +1,4 @@
-// Spanish is the default. Only translate UI labels, never stored data or API values.
+// English is the default. Only translate UI labels, never stored data or API values.
 (() => {
   'use strict'
   const english = {
@@ -527,8 +527,8 @@
   const manifest = document.querySelector('link[rel="manifest"]')
   const listeners = []
   const key = 'barra.language'
-  let lang = 'es'
-  try { if (localStorage.getItem(key) === 'en') lang = 'en' } catch {}
+  let lang = 'en'
+  try { if (localStorage.getItem(key) === 'es') lang = 'es' } catch {}
 
   const requested = new URL(window.location.href).searchParams.get('lang')
   if (requested === 'es' || requested === 'en') lang = requested

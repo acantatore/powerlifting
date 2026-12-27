@@ -66,6 +66,12 @@ async function run() {
 
     await page.goto('http://127.0.0.1:' + server.address().port + '/');
     await ready();
+    assert.equal(await page.inputValue('#language'), 'en');
+    assert.equal(await page.innerText('h1'), 'Bar speed');
+    await click('#openSettings');
+    await page.selectOption('#language','es');
+    await page.reload(); await ready();
+    assert.equal(await page.inputValue('#language'), 'es');
     await start('Día <1>');
     await click('#newSession');
     await click('#btnResume');
@@ -225,7 +231,7 @@ async function run() {
     assert.equal(await page.inputValue('#kg'),'180');
     await page.reload();
     await page.waitForFunction(() => typeof window.BARRA_EMBED_REAPPLY === 'function');
-    assert.equal(await page.inputValue('#language'),'es');
+    assert.equal(await page.inputValue('#language'),'en');
     assert.deepEqual(errors,[]);
     console.log('ok - sesiones, perfil, historial y edición en Chromium con IndexedDB');
   } finally {
