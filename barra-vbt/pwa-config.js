@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.19.4';
+  const APP_VERSION = '1.20.3';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
@@ -16,6 +16,9 @@
     './index.html',
     './i18n.js',
     './manifest-en.webmanifest',
+    './vendor/mp4box.min.js',
+    './webcodecs.js',
+    './sampling.js',
     './app.js',
     './hevy.js',
     './hevy.css',

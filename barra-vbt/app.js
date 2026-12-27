@@ -89,12 +89,12 @@ function setView(value){
 }
 $('side').onclick=()=>setView(false)
 $('rear').onclick=()=>setView(true)
-function paint(){
+function paint(source=v){
  let w=canvas.width,h=canvas.height
  if(example&&rearView){
   ctx.fillStyle='#171c1e';ctx.fillRect(0,0,w,h)
-  ctx.drawImage(v,w*.15,0,w*.70,h)
- }else ctx.drawImage(v,0,0,w,h)
+  ctx.drawImage(source,w*.15,0,w*.70,h)
+ }else ctx.drawImage(source,0,0,w,h)
 }
 let currentMessage=''
 function msg(value){
@@ -105,7 +105,7 @@ function messageText(value){
  return value.split(' · ').map(part=>part.replace(/^(Vista previa|Analizando)( \d+ %)$/,(_,label,progress)=>tr(label)+progress)).map(tr).join(' · ')
 }
 function demoTitle(){return tr('Ejemplo simulado · ')+tr(viewName())+' · '+tr('2 repeticiones')}
-let videoRequest=0
+let videoRequest=0,videoBlob=null,analysisSource=''
 async function loadVideo(f){
  if(busy)return
  window.BARRA_INSIGHTS?.clear()
@@ -131,6 +131,7 @@ async function loadVideo(f){
   }
   if(request!==videoRequest)return
  }
+ videoBlob=f||null
  v.src=f?(url=URL.createObjectURL(f)):path
  /* El embed re-aplica su configuración autoritativa tras limpiar kg/diam. */
  if(window.BARRA_ONWORK)window.BARRA_ONWORK()
@@ -162,6 +163,7 @@ v.onloadeddata=()=>{
 }
 function resetVideo(){
  videoRequest++
+ videoBlob=null
  window.BARRA_INSIGHTS?.clear()
  closeReview()
  hevyPanel?.update(null)
@@ -193,9 +195,10 @@ $('clear').onclick=()=>{
  }
 }
 function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)/2:Math.hypot(c-a,d-b)/2]}
-function draw(p){
- paint()
- $('seek').value=v.currentTime;$('time').textContent=v.currentTime.toFixed(2)+' s'
+function draw(p,source=v){
+ paint(source)
+ const clock=p?.t??v.currentTime
+ $('seek').value=clock;$('time').textContent=clock.toFixed(2)+' s'
  $('run').disabled=busy||marks.length!==requiredMarks()||!!points.length
  $('preview').disabled=$('run').disabled
  showDiameter()
@@ -206,7 +209,7 @@ function draw(p){
  ctx.lineWidth=2;ctx.strokeStyle=lime;ctx.fillStyle=lime
  if(marks.length===1){ctx.beginPath();ctx.arc(...marks[0],5,0,7);ctx.fill();return}
  let [x,y,r]=center()
- if(!p&&points.length)p=points.reduce((a,b)=>Math.abs(a.t-v.currentTime)<Math.abs(b.t-v.currentTime)?a:b)
+ if(!p&&points.length)p=points.reduce((a,b)=>Math.abs(a.t-clock)<Math.abs(b.t-clock)?a:b)
  if(p){x=p.x;y=p.y;ctx.beginPath();for(let a of points)if(a.t<=p.t)ctx.lineTo(a.x,a.y);ctx.stroke()}
  ctx.beginPath();if(rearView){
   if(marks.length===2){ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);ctx.moveTo(x-r,y);ctx.lineTo(x+r,y)}
@@ -214,8 +217,8 @@ function draw(p){
  }else ctx.arc(x,y,r,0,7)
  ctx.stroke();ctx.beginPath();ctx.moveTo(x-10,y);ctx.lineTo(x+10,y);ctx.moveTo(x,y-10);ctx.lineTo(x,y+10);ctx.stroke()
  if(!busy && !$('out').hidden){
-  window.BARRA_GHOST?.draw(ctx,v.currentTime)
-  window.BARRA_STICKING?.draw(ctx,v.currentTime)
+  window.BARRA_GHOST?.draw(ctx,clock)
+  window.BARRA_STICKING?.draw(ctx,clock)
  }
 }
 canvas.onclick=e=>{
@@ -281,8 +284,8 @@ function lock(on,preview=false){
  if(window.BARRA_ONPHASE)window.BARRA_ONPHASE(on?'analyzing':'phase-done')
 }
 $('stop').onclick=()=>halt=true
-function frame(){
- paint()
+function frame(source=v){
+ paint(source)
  return ctx.getImageData(0,0,canvas.width,canvas.height).data
 }
 let trimStart=null,trimEnd=null,recovery=null,remark=false
@@ -380,6 +383,7 @@ async function run(preview=false,resumeAt=null){
   }
   scale=+$('diam').value/200/r
   start=v.currentTime
+  analysisSource=''
   points=[]
  }
  const end=Math.min(start+(preview?1:90),trimEnd??+$('seek').max)
@@ -387,30 +391,73 @@ async function run(preview=false,resumeAt=null){
  lock(true,preview);halt=false;warning='';remark=false;recovery=null
  window.BARRA_INSIGHTS?.clear()
  $('resume').hidden=true;setResults(false)
+ const stats=window.BARRA_LAST_RUN={decoder:'video',tracker:'js',samples:0,decodeWaitMs:0,seekMs:0,pixelsMs:0,trackingMs:0,drawMs:0}
+ const began=performance.now()
+ let current=v.currentTime
  try{
   const track=tracker(frame(),x,y,r,lift==='Peso muerto'||lift==='Banca')
   points.push({t:start+points.length/30,x,y,lost:!!resumeAt})
-  for(let n=points.length;start+n/30<=end&&!halt;n++){
-   const t=start+n/30
-   await seek(t)
-   const p={t,...track(frame())}
-   points.push(p);draw(p)
-   updateProgress(Math.round(100*(t-start)/(end-start)))
-  }
+  stats.decoder=await BARRA_SAMPLING.sample({
+   blob:videoBlob,start,index:points.length,end,stop:()=>halt,
+   decode:window.BARRA_VIDEO?.decode && (async (blob,from,to,emit,stop)=>{
+    // Wall time outside sample processing, including demux and I/O. Not CPU time.
+    const before=performance.now()
+    let processing=0
+    try{
+     await BARRA_VIDEO.decode(blob,from,to,async (...args)=>{
+      const t=performance.now()
+      try{await emit(...args)}finally{processing+=performance.now()-t}
+     },stop)
+    }finally{stats.decodeWaitMs=performance.now()-before-processing}
+   }),
+   async take(source,t){
+    current=t
+    if(!source){
+     const before=performance.now()
+     await seek(t)
+     stats.seekMs+=performance.now()-before
+    if(halt)return
+    }
+    let now=performance.now()
+    const pixels=frame(source||v)
+    stats.pixelsMs+=performance.now()-now
+    now=performance.now()
+    const p={t,...track(pixels)}
+    stats.trackingMs+=performance.now()-now
+    const engine=source?'webcodecs':'video'
+    stats.decoder=stats.samples&&stats.decoder!==engine?'mixed':engine
+    analysisSource=!analysisSource||engine===analysisSource?engine:'mixed'
+    points.push(p);stats.samples++
+    now=performance.now()
+    draw(p,source||v)
+    stats.drawMs+=performance.now()-now
+    updateProgress(Math.round(100*(t-start)/(end-start)))
+   }
+  })
   if(halt)warning='Análisis detenido. Los datos son parciales.'
   else if(!preview&&end<(trimEnd??v.duration)-.02)warning='Se analizaron los primeros 90 segundos del tramo.'
  }catch(e){
-  warning=fmt(v.currentTime)+' s · '+(e?.message||'No se pudo leer un cuadro.')
-  if(!preview&&points.length){
+  warning=fmt(current)+' s · '+(e?.message||'No se pudo leer un cuadro.')
+  if(!halt&&!preview&&points.length){
    recovery=start+points.length/30
    points.at(-1).lost=true
    points.at(-1).lossTime=recovery
    $('resume').hidden=false
   }
  }
+ stats.elapsedMs=performance.now()-began
+ if(halt){
+  current=points.at(-1)?.t??start
+  if(points.length<2)points=[]
+  warning='Análisis detenido. Los datos son parciales.'
+ }
+ // Restore the review cursor just once instead of seeking for each sample.
+ if(!preview&&Math.abs(current-v.currentTime)>.001){
+  try{await seek(current)}catch{warning||='No se pudo leer el cuadro.'}
+ }
  if(preview){
   points=[]
-  try{await seek(start)}catch{warning='No se pudo volver al inicio.'}
+  try{if(Math.abs(v.currentTime-start)>.001)await seek(start)}catch{warning='No se pudo volver al inicio.'}
   msg(warning||'Vista previa lista. Revisá el diámetro.')
  }else msg(points.length>=2&&$('breakdown')?'':warning||'Análisis completo.')
  lock(false)
