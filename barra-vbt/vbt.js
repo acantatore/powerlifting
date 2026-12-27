@@ -101,7 +101,7 @@ function loadProfile(){
 function profile(){
  let {goal,limit,mvt}=targetValues()
  const context=ui(editorLift())
- $('badge').textContent=$('settings')?context:context+' · '+(goal?fmt(goal)+' m/s':ui('Sin objetivo'))+' · '+(limit?limit+ui(' % de pérdida'):ui('Sin límite'))
+ $('badge').textContent=$('settings')?context:context+' · '+(goal?fmt(goal)+' m/s':ui('Sin objetivo'))+' · '+(limit?measureText(limit)+ui(' % de pérdida'):ui('Sin límite'))
  for(const b of $('targets').children){
   b.classList.toggle('sel',+b.value===goal)
   b.setAttribute('aria-pressed',String(+b.value===goal))
@@ -115,7 +115,7 @@ function profile(){
  $('history').replaceChildren()
  entries.forEach((e,i)=>{
  let div=document.createElement('div');div.className='row wrap'
- div.textContent=(e.date?e.date+' · ':'')+e.kg+' kg · '+fmt(e.best)+' m/s'+(e.n?' · '+e.n+ui(' rep. · pérdida ')+fmt(e.loss)+' %':'')+(e.rpe?' · RPE '+e.rpe:'')
+ div.textContent=(e.date?(globalThis.BARRA_I18N?.profileDate(e.date)??e.date)+' · ':'')+measureText(e.kg)+' kg · '+fmt(e.best)+' m/s'+(e.n?' · '+e.n+ui(' rep. · pérdida ')+fmt(e.loss)+' %':'')+(e.rpe?' · RPE '+measureText(e.rpe):'')
  let b=document.createElement('button');b.textContent=ui('Quitar')
  b.onclick=async()=>{
   const pk=key()
@@ -199,7 +199,7 @@ function renderPendingReviews(){
  for(const snap of pending){
   const row=document.createElement('div');row.className='row wrap'
   const label=document.createElement('span')
-  label.textContent=ui(snap.lift)+(snap.variation?' · '+ui(snap.variation):'')+' · '+snap.loadKg+' kg · '+snap.n+' reps · '+(snap.sessionId||ui('Perfil de velocidad'))
+  label.textContent=ui(snap.lift)+(snap.variation?' · '+ui(snap.variation):'')+' · '+measureText(snap.loadKg)+' kg · '+snap.n+' reps · '+(snap.sessionId||ui('Perfil de velocidad'))
   const button=document.createElement('button');button.textContent=ui('Reintentar');button.dataset.pendingId=snap.id
   button.onclick=()=>retryLastSet(snap)
   row.append(label,button);list.append(row)
@@ -353,7 +353,7 @@ $('saveSet').onclick=async()=>{
   if(reviewSource===all&&lastSnap.id===snap.id){
    if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
    $('saved').textContent=ui('Serie guardada en ')+ui(snap.lift);$('saveSet').disabled=true
-  }else if($('sessionStatus'))showStatus($('sessionStatus'),'Serie guardada: ',ui(snap.lift)+' · '+snap.loadKg+' kg')
+  }else if($('sessionStatus'))showStatus($('sessionStatus'),'Serie guardada: ',ui(snap.lift)+' · '+measureText(snap.loadKg)+' kg')
  }catch(e){
   snap.pending=true /* revisión pendiente recuperable: el botón reintenta */
   if(!pendingQueue.includes(snap))pendingQueue.push(snap)
@@ -383,7 +383,7 @@ async function retryLastSet(snap){
    lastSnap.pending=false
    if(window.BARRA_MARK_SAVED)window.BARRA_MARK_SAVED()
    $('saved').textContent=ui('Serie guardada en ')+ui(snap.lift);$('saveSet').disabled=true
-  }else if($('sessionStatus'))showStatus($('sessionStatus'),'Guardado pendiente recuperado: ',ui(snap.lift)+' · '+snap.loadKg+' kg')
+  }else if($('sessionStatus'))showStatus($('sessionStatus'),'Guardado pendiente recuperado: ',ui(snap.lift)+' · '+measureText(snap.loadKg)+' kg')
   return true
  }catch(e){
   const status=(lastSnap&&lastSnap.id===snap.id&&reviewSource===all)?$('saved'):($('sessionStatus')||$('saved'))
@@ -468,10 +468,7 @@ function sessionTitle(s){
 function sessionLabel(s){
  const start=new Date(s.startedAt)
  if(!Number.isFinite(+start))return sessionTitle(s)
- const format={dateStyle:'short',timeStyle:'short',hourCycle:'h23'}
- let date
- try{date=start.toLocaleString(globalThis.BARRA_I18N?.locale??'es-AR',{...format,timeZone:s.timeZone||undefined})}
- catch{date=start.toLocaleString(globalThis.BARRA_I18N?.locale??'es-AR',format)}
+ const date=globalThis.BARRA_I18N?.displayDate(start,s.timeZone||undefined)??start.toLocaleString('es-AR')
  return sessionTitle(s)+' · '+date
 }
 function elapsed(s){
@@ -498,7 +495,7 @@ function renderBlockChoices(){
  const variation=$('variation').value||null
  for(const set of activeSets){
   if(set.analysisStatus==='legacy'||set.lift!==lift||(set.variation||null)!==variation||set.view!==viewName())continue
-  options.push(['replace:'+set.id,ui('Reemplazar · bloque ')+set.blockPosition+ui(', serie ')+set.position+' · '+set.loadKg+' kg'])
+  options.push(['replace:'+set.id,ui('Reemplazar · bloque ')+set.blockPosition+ui(', serie ')+set.position+' · '+measureText(set.loadKg)+' kg'])
  }
  choices(select,options,select.value)
 }
@@ -650,11 +647,11 @@ function setDetail(s,set,open){
  const sum=set.summary
  const legacy=set.analysisStatus==='legacy'
  const count=legacy&&set.n==null?'':(' × '+sum.includedReps)
- detail.append(node('summary',ui('Serie ')+(set.position??'—')+' · '+set.loadKg+' kg'+count+' · '+(ui(set.view)||ui('Sin vista'))+' · '+fmt(sum.bestMeanMs)+' m/s'))
+ detail.append(node('summary',ui('Serie ')+(set.position??'—')+' · '+measureText(set.loadKg)+' kg'+count+' · '+(ui(set.view)||ui('Sin vista'))+' · '+fmt(sum.bestMeanMs)+' m/s'))
  const hit=set.reps.filter(r=>r.included!==false&&r.meanMs>=set.targetVelocityMs).length
  const target=set.targetVelocityMs?fmt(set.targetVelocityMs)+' m/s ('+hit+ui(' de ')+sum.includedReps+')':'—'
- detail.append(node('p',ui('Objetivo ')+target+ui(' · Límite ')+fmt(set.lossLimitPct)+' % · 1RM '+fmt(set.ref1RM)+' kg · RPE '+(set.rpe??'—')+ui(' · Mejor ')+fmt(sum.bestMeanMs)+ui(' m/s · Pérdida ')+fmt(sum.finalLossPct)+' %'))
- detail.append(node('small',legacy?ui('Solo resumen · ')+(set.note||ui('Sin fecha original')):ui('Disco ')+(set.calibDiameterCm??'—')+ui(' cm · Algoritmo ')+(set.algorithmVersion||ui('desconocido'))+(set.includeInProfile===false?ui(' · Fuera del perfil'):'')))
+ detail.append(node('p',ui('Objetivo ')+target+ui(' · Límite ')+fmt(set.lossLimitPct)+' % · 1RM '+fmt(set.ref1RM)+' kg · RPE '+measureText(set.rpe)+ui(' · Mejor ')+fmt(sum.bestMeanMs)+ui(' m/s · Pérdida ')+fmt(sum.finalLossPct)+' %'))
+ detail.append(node('small',legacy?ui('Solo resumen · ')+(set.note||ui('Sin fecha original')):ui('Disco ')+measureText(set.calibDiameterCm)+ui(' cm · Algoritmo ')+(set.algorithmVersion||ui('desconocido'))+(set.includeInProfile===false?ui(' · Fuera del perfil'):'')))
  if(set.notes)detail.append(node('p',set.notes,'sessionNotes'))
  const actions=node('div',null,'row wrap')
  actions.append(actionButton('edit',ui('Editar serie'),s.id,set.id),actionButton('deleteSet',ui('Borrar serie'),s.id,set.id))
@@ -707,7 +704,7 @@ function legacyItem(legacy){
  for(const set of legacy){
   const row=node('div',null,'row wrap')
   const label=set.lift||set.legacyKey?.slice(8).replace(/\.rear$/,'')||ui('Ejercicio')
-  row.append(node('small',[ui(label),ui(set.view),set.note,set.loadKg+' kg',fmt(set.bestMeanMs)+' m/s',set.n!=null?quantity(set.n,'rep'):null,set.lossPct!=null?fmt(set.lossPct)+ui(' % de pérdida'):null,set.rpe?'RPE '+set.rpe:null].filter(Boolean).join(' · ')))
+  row.append(node('small',[ui(label),ui(set.view),set.note,measureText(set.loadKg)+' kg',fmt(set.bestMeanMs)+' m/s',set.n!=null?quantity(set.n,'rep'):null,set.lossPct!=null?fmt(set.lossPct)+ui(' % de pérdida'):null,set.rpe?'RPE '+measureText(set.rpe):null].filter(Boolean).join(' · ')))
   if(activeSession){
    const variation=$('variation').cloneNode(true)
    variation.removeAttribute('id')
@@ -868,7 +865,11 @@ async function compareHistory(adapter,s,hist){
  box.append(node('b',ui('Cambio de ')+label(s)+ui(' a ')+label(other)))
  if(result.algoMismatch)box.append(node('p',ui('Se usaron versiones distintas del algoritmo.'),'hot'))
  if(!result.matched.length)box.append(node('p',ui('No hay grupos con el mismo ejercicio, variación, vista y carga.')))
- const group=x=>x.key.split('|').map(ui).filter(Boolean).join(' · ')+' kg'
+ const group=x=>{
+  const fields=x.key.split('|')
+  const weight=measureText(fields.pop())
+  return [...fields.map(ui).filter(Boolean),weight+' kg'].join(' · ')
+ }
  for(const x of result.matched)box.append(node('p',group(x)+ui(' · cambio de mejor media ')+fmt(x.deltaBestMeanMs)+ui(' m/s · cambio de volumen ')+fmt(x.deltaVolumeKg)+' kg'))
  for(const x of result.unmatched)box.append(node('p',group(x)+ui(' · Solo en ')+label(x.side==='a'?s:other)))
  box.hidden=false
@@ -949,10 +950,18 @@ function showMetrics(m){
  more?.replaceChildren()
  $('stats').replaceChildren();$('bars').replaceChildren()
  $('saveSet').disabled=!!(usingHevy()||example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
- $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV excluye la carga y sus cálculos. Para guardar, desvinculá la serie e ingresá la carga.'):example?(more?'':ui('El ejemplo no se guarda en el perfil.')):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga para ver la potencia y guardar.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
+ const saved=$('saved')
+ if(usingHevy())saved.textContent=example
+  ?ui('El CSV excluye la carga de Hevy y sus cálculos.')
+  :ui('Comparación temporal. El CSV excluye la carga y sus cálculos. Para guardar, desvinculá la serie e ingresá la carga.')
+ else if(example)saved.textContent=more?'':ui('El ejemplo no se guarda en el perfil.')
+ else if(warning)saved.textContent=ui('Serie parcial.')
+ else if(!m.kg)saved.textContent=ui('Ingresá la carga para ver la potencia y guardar.')
+ else if(reviewSource===all&&lastSnap)saved.textContent=lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)
+ else saved.textContent=''
  if(!m.n){$('summary').textContent=ui('Sin repeticiones');return}
  let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui(more?'Pico':'Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
- if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui(more?'Potencia':'Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
+ if(m.kg)list.push([ui('Volumen'),fmt(m.volume)+' kg'],[ui(more?'Potencia':'Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
  if(m.intensity)list.push([ui('Carga / 1RM'),fmt(m.intensity)+' %'])
  const stat=([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>'
  if(more){
@@ -964,7 +973,7 @@ function showMetrics(m){
  }else $('stats').innerHTML=list.map(stat).join('')
  let max=Math.max(m.best,m.goal||0)*1.05
  reps.forEach((r,i)=>{
- let el=document.createElement(more?'button':'div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
+ let el=document.createElement(more?'button':'div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':r.mean===m.best?' fastest':'')
  el.innerHTML='<b>'+(more?icon(actionIcons.play):'')+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+fmt(m.loss[i])+' %</span>'
  if(more){
   el.setAttribute('aria-label',ui('Reproducir')+' · '+(i+1)+' · '+fmt(r.mean)+' m/s · '+fmt(m.loss[i])+' %')
@@ -976,14 +985,14 @@ function showMetrics(m){
   $('summary').textContent=''
   if(m.limit && m.first){
    const alert=document.createElement('strong')
-   alert.textContent=ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.'
+   alert.textContent=ui('Límite del ')+measureText(m.limit)+ui(' % alcanzado en la repetición ')+m.first+'.'
    $('summary').append(alert)
   }else if(m.limit){
-   $('summary').append(ui('No alcanzaste el límite del ')+m.limit+' %.')
+   $('summary').append(ui('No alcanzaste el límite del ')+measureText(m.limit)+' %.')
   }
   return
  }
- $('summary').textContent=(m.goal?m.hit+ui(' de ')+m.n+ui(m.hit===1?' alcanzó ':' alcanzaron ')+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.':ui('No alcanzaste el límite del ')+m.limit+' %.'):'')
+ $('summary').textContent=(m.goal?m.hit+ui(' de ')+m.n+ui(m.hit===1?' alcanzó ':' alcanzaron ')+fmt(m.goal)+' m/s. ':'')+(m.limit?(m.first?ui('Límite del ')+measureText(m.limit)+ui(' % alcanzado en la repetición ')+m.first+'.':ui('No alcanzaste el límite del ')+measureText(m.limit)+' %.'):'')
 }
 function exportData(){
  // También se excluyen potencia, volumen e intensidad, que revelarían la carga.

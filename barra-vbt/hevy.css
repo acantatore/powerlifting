@@ -10,23 +10,22 @@
 #hevy select:disabled { opacity: .6 }
 #hevy-status, #hevy-empty, #hevy-comparison { color: #e0e4d9 }
 #hevy-link { margin-top: 14px }
-#hevy dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 14px 0 0 }
-#hevy dl div { background: #222528; border-radius: 9px; padding: 12px }
+#hevy dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0 0 }
+#hevy dl div { padding: 6px 0 }
 #hevy dt { font-size: var(--type-small); color: #c5c9c8 }
 #hevy dd { margin: 6px 0 0; font-size: var(--type-title); font-weight: bold }
-#hevy-confirmed { color: var(--lime) }
-#hevy-doubtful { color: #ffbb78 }
+#hevy-comparison.hot,#linkedComparison.hot { color: #ffbb78 }
 @media (max-width: 780px) {
   #hevy .box { padding: 14px }
   #hevy-fields, #hevy-skeleton { grid-template-columns: minmax(0, 1fr) }
   #hevy-actions button, #hevy-link button { flex: auto }
   #hevy-pages { justify-content: space-between; gap: 6px }
   #hevy-pages button { padding: 9px 8px }
-  #hevy dl div { text-align: center; padding: 10px 2px }
+  #hevy dl div { text-align: center }
   #hevy dt, #hevy #hevy-pages small { font-size: var(--type-small) }
 }
 
-#linkedComparison { margin: 12px 0 6px; padding: 9px 12px; border-radius: 9px; background: #222528; color: #e0e4d9; font-size: var(--type-small) }
+#linkedComparison { margin: 0 0 12px; color: #c5c9c8; font-size: var(--type-small) }
 #out:has(#linkedComparison:not([hidden])) #effort > :not(#saved,#loadField) { display: none }
 #hevy-authorize { display: inline-flex; align-items: center; min-height: 44px; color: var(--lime); font-size: var(--type-small); text-underline-offset: 3px }
 
@@ -37,7 +36,7 @@
 #hevy-skeleton i::after { content:""; background:#282b2e; height:44px; border-radius:9px }
 #hevy .sr-only, #hevy:has(#hevy-skeleton:not([hidden])) #hevy-status { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
 #hevy #hevy-actions button { padding-inline:10px }
-#hevy-connect { background:var(--lime); color:#171a14 }
+
 #hevy #hevy-disconnect { background:none; border:0; color:#c5c9c8 }
 
 #hevy #hevy-actions { gap:8px; align-items:center }

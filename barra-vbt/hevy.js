@@ -27,8 +27,8 @@
   const demos = new Map([['bench','Banca'], ['squat','Sentadilla'], ['deadlift','Peso muerto']])
 
   const kgPerLb = 0.45359237
-  const number = () => new Intl.NumberFormat(i18n?.locale ?? 'es-AR', { maximumFractionDigits: 3 })
-  const date = () => new Intl.DateTimeFormat(i18n?.locale ?? 'es-AR', { dateStyle: 'medium', timeStyle: 'short' })
+  const number = () => new Intl.NumberFormat(i18n?.locale ?? 'es-AR', { maximumFractionDigits: 3, useGrouping: false })
+  const date = time => i18n?.displayDate(time) ?? new Date(time).toLocaleString('es-AR')
   const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null
   const list = value => Array.isArray(value) ? value : []
 
@@ -81,7 +81,7 @@
 
   function readWorkout(workout) {
     const time = Date.parse(workout.start_time)
-    const when = () => Number.isFinite(time) ? date().format(time) : t('Fecha no disponible')
+    const when = () => Number.isFinite(time) ? date(time) : t('Fecha no disponible')
     const exercises = []
     list(workout.exercises).forEach((ex, i) => {
       if (typeof ex?.title !== 'string') return
@@ -153,14 +153,14 @@
             <p id="hevy-comparison"></p>
           </div>
           <div class="row">
-            <button type="button" id="hevy-video" class="primary" hidden>Cargar video de prueba</button>
+            <button type="button" class="hevy-next" id="hevy-video" hidden>Cargar video de prueba</button>
             <button type="button" id="hevy-clear">Quitar vínculo</button>
           </div>
         </div>
         <div class="row" id="hevy-actions">
-          <button type="button" id="hevy-connect">Conectar Hevy</button>
+          <button type="button" class="hevy-next" id="hevy-connect">Conectar Hevy</button>
           <button type="button" id="hevy-try">Probar demo</button>
-          <button type="button" id="hevy-load" hidden>Cargar entrenamientos</button>
+          <button type="button" class="hevy-next" id="hevy-load" hidden>Cargar entrenamientos</button>
           <button type="button" id="hevy-disconnect" hidden>Desconectar</button>
           <a id="hevy-notice" href="./privacy.html" target="_blank" rel="noopener noreferrer">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>
@@ -211,7 +211,7 @@
       el('next').disabled = !!pending || page >= pages
       for (const select of [workouts, exercises, sets]) select.disabled = !!pending || select.options.length <= 1
       el('link').hidden = !linked
-      el('video').hidden = !isDemo()
+      el('video').hidden = !linked || !isDemo()
     }
 
     function update(result) {
@@ -222,6 +222,8 @@
       el('recorded').textContent = linked.reps ?? '—'
       el('confirmed').textContent = confirmed ?? '—'
       el('doubtful').textContent = doubtful ?? '—'
+      el('doubtful').className = doubtful > 0 ? 'hot' : ''
+      el('comparison').className = confirmed != null && (doubtful > 0 || (linked.reps != null && linked.reps !== confirmed)) ? 'hot' : ''
       el('comparison').textContent =
         confirmed == null || doubtful == null ? '' :
         linked.reps == null ? t('La serie no tiene repeticiones registradas.') :

@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id), canvas=$('screen'),ctx=canvas.getContext('2d',{willReadFrequently:true}),v=$('v'),lime='#c2fa51'
 const icon=d=>'<svg aria-hidden="true" viewBox="0 0 28 28"><path d="'+d+'"/></svg>'
 const actionIcons={
+ video:'M4 7h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm15 5 7-4v12l-7-4',
  chart:'M4 4v20h20M8 18l5-8 4 4 7-10',
  download:'M14 4v13m-6-6 6 6 6-6M5 18v5h18v-5',
  play:'M8 5v18l14-9z',close:'M7 7l14 14M7 21L21 7',
@@ -43,33 +44,6 @@ function selectLift(next,fromHevy=false){
 ;[['M3 7h15v14H3zM18 12l7-4v12l-7-4','Filmá de perfil','Cámara fija y disco completo a la vista.'],['M3 11V4h7m8 0h7v7M3 17v7h7m8 0h7v-7M14 8v12M8 14h12','Calibrá el disco','Ajustá el contorno y confirmá el diámetro.'],['M4 4v20h21M9 18v-5m6 5V7m6 11V10','Revisá la serie','Compará las subidas y exportá los datos.']].forEach(([d,a,b])=>$('tips').innerHTML+='<div class=row>'+icon(d)+'<div><b>'+a+'</b><small>'+b+'</small></div></div>')
 window.BARRA_I18N?.bind($('tabs'))
 window.BARRA_I18N?.bind($('tips'))
-// Shared flat artwork for the upload button and embedded analyzer.
-function barbell(){
- const parts=[]
- function plate(x,side,face,rim){
-  parts.push(`<path fill="${side}" d="M${x} -116a70 116 0 0 0 0 232h31v-232Z"/>
-   <ellipse cx="${x+31}" rx="70" ry="116" fill="${face}"/>
-   <ellipse cx="${x+31}" rx="61" ry="103" stroke="${rim}" stroke-width="3"/>
-   <ellipse cx="${x+31}" rx="42" ry="73" fill="${side}" stroke="${rim}" stroke-width="2"/>`)
- }
- plate(-90,'#363c42','#1a1d21','#69727b')
- plate(-52,'#434a50','#1a1d21','#879098')
- plate(-14,'#81ad30',lime,'#222b12')
- return `<g transform="translate(243 148) rotate(-19) scale(.94)" stroke="#101113" stroke-width="4">
-  <path fill="#a8b0b8" d="M-248 -9h210v18h-210Z"/>
-  ${parts.join('')}
-  <ellipse cx="17" rx="22" ry="37" fill="#262b2f"/>
-  <path fill="#b9c2ca" d="M17 -20a12 20 0 0 0 0 40h174v-40Z"/>
-  <path stroke="#647079" d="M28 10h156"/>
-  <ellipse cx="191" rx="12" ry="20" fill="#58616a"/>
-  <ellipse cx="191" rx="5" ry="10" fill="#191b1d" stroke="none"/>
- </g>
- <g stroke="${lime}" stroke-width="3">
-  <path d="M446 54v191" stroke-dasharray="4 10"/>
-  <path d="M436 64l10-10 10 10m-20 171 10 10 10-10"/>
- </g>`
-}
-$('art').innerHTML=barbell()
 let busy=false,halt=false,marks=[],points=[],reps=[],all=[],url,example=false,start=0,scale,warning='',unsaved=false
 let rearView=false
 const viewName=()=>rearView?'¾ trasero':'Perfil'
@@ -258,7 +232,7 @@ function center(){let [[a,b],[c,d]]=marks;return [(a+c)/2,(b+d)/2,rearView?(d-b)
 function draw(p,source=v){
  paint(source)
  const clock=p?.t??v.currentTime
- $('seek').value=clock;$('time').textContent=clock.toFixed(2)+' s'
+ $('seek').value=clock;$('time').textContent=fmt(clock)+' s'
  $('run').disabled=busy||marks.length!==requiredMarks()||!!points.length
  $('preview').disabled=$('run').disabled
  if(!busy)updateCalibrationButton()
@@ -334,13 +308,13 @@ function updateProgress(percent){
  if(!bar)return msg(progressLabel+' '+percent+' %')
  if(bar.value===percent && $('percent').textContent)return
  bar.value=percent
- $('percent').textContent=percent+'%'
+ $('percent').textContent=percent+' %'
 }
 function updateActiveLift(){
  const load=$('kg')
- const suffix=load.value&&load.checkValidity()?' · '+load.value+' kg':''
+ const suffix=load.value&&load.checkValidity()?' · '+measureText(load.value)+' kg':''
  $('activeLift').textContent=tr(lift)+(example?' · '+tr('Ejemplo'):suffix)
- $('activeAngle').textContent=tr(viewName())+' · '+$('diam').value+' cm'
+ $('activeAngle').textContent=tr(viewName())+' · '+measureText($('diam').value)+' cm'
  $('progressLabel').textContent=tr(progressLabel)
 }
 function lock(on,preview=false){
@@ -551,7 +525,7 @@ $('run').onclick=()=>run()
 // bloquear window.confirm, lo que impediría analizar cualquier video real.
 function showDiameter(){
  const d=$('diam')
- $('run').textContent=d.value&&d.checkValidity()?tr('Confirmar ')+d.value+tr(' cm y analizar'):tr('Analizar serie')
+ $('run').textContent=d.value&&d.checkValidity()?tr('Confirmar ')+measureText(d.value)+tr(' cm y analizar'):tr('Analizar serie')
 }
 $('diam').oninput=showDiameter
 $('diam').onchange=()=>{showDiameter();if(points.length>=2&&$('diam').checkValidity()&&+$('diam').value){scale=+$('diam').value/200/center()[2];calculate()}}
@@ -751,7 +725,7 @@ function closeReview(){
 }
 function tr(value){return globalThis.BARRA_I18N?.t(value)??value}
 function reasonText(reason){
- return reason.split(' · ').map(tr).join(' · ')
+ return reason.split(' · ').map(part=>/^\d+\.\d+ s$/.test(part)?measureText(part):tr(part)).join(' · ')
 }
 function showReview(){
  const r=selected,i=all.indexOf(r)
@@ -815,6 +789,10 @@ $('split').onclick=()=>{
  const r=selected,k=Math.round((v.currentTime-points[0].t)*30)
  if(k-r.a<3||r.b-k<3)return msg('Elegí un cuadro interior con al menos 0,1 s a cada lado.')
  replaceRep(r,[manual(r.a,k),manual(k,r.b)])
+}
+// Only localize displayed measurements. Input values and snapshots stay numeric.
+function measureText(value){
+ return value==null?'—':String(value).replace('.',globalThis.BARRA_I18N?.decimal??',')
 }
 function fmt(x){return x==null?'—':x.toFixed(2).replace('.',globalThis.BARRA_I18N?.decimal??',')}
 // Standalone review reuses the live canvas, timeline and load field. Keep the
@@ -935,10 +913,11 @@ function updateLinkedSet(){
  const confirmed=reps.length,doubtful=all.filter(r=>r.reason&&!r.excluded).length
  const recorded=linkedSet.reps
  const countLabel=(n,one,many)=>(n??'—')+' '+tr(n===1?one:many)
+ line.classList.toggle('hot',doubtful>0||recorded!=null&&confirmed!==recorded)
  line.textContent=[hevyPanel.isDemo()?tr('Prueba'):'Hevy',
   countLabel(recorded,'registrada','registradas'),
   countLabel(confirmed,'confirmada','confirmadas'),
-  countLabel(doubtful,'dudosa','dudosas')].join(' · ')
+  doubtful?countLabel(doubtful,'dudosa','dudosas'):null].filter(Boolean).join(' · ')
  hevyPanel.update({confirmed,doubtful})
 }
 if(window.BarraHevy&&$('hevy')){
@@ -990,7 +969,10 @@ window.BARRA_I18N?.onChange(()=>{
  if(busy && $('progress'))updateActiveLift()
  else msg(currentMessage)
  showDiameter()
- if(v.readyState)showRange()
+ if(v.readyState){
+  showRange()
+  $('time').textContent=fmt(+$('seek').value)+' s'
+ }
  if(!$('out').hidden)render(false)
  if(selected)showReview()
 })

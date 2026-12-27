@@ -28,10 +28,10 @@
 <label>Pérdida límite (%)<input id=limit type=number min=1 max=100 step=1></label>
 <label>1RM real (kg)<input id=rm type=number min=1 max=1500 step=any placeholder="Opcional"></label>
 </div>
-<small>La pérdida se mide desde la repetición más rápida. Los cambios se guardan por ejercicio.</small>
+<small>Los objetivos se guardan por ejercicio.</small>
 <details><summary>Perfil carga-velocidad e historial</summary>
-<p class=wrap>Usá series con la misma técnica y máxima intención de velocidad. Guardá la mejor repetición de cada carga. El historial queda en este navegador, separado por ejercicio.</p>
-<div class="row wrap" style="align-items:end"><label>Carga (kg)<input id=mass type=number min=1 max=1500 step=any></label><label>Media (m/s)<input id=speed type=number min=.01 max=3 step=any></label><button id=add>Agregar dato</button></div>
+<p class=wrap>Usá la misma técnica y máxima intención de velocidad.</p>
+<div class="row wrap" id=profileEntry><label>Carga (kg)<input id=mass type=number min=1 max=1500 step=any></label><label>Media (m/s)<input id=speed type=number min=.01 max=3 step=any></label><button id=add>Agregar dato</button></div>
 <label>Velocidad personal a 1RM (m/s)<input id=mvt type=number min=.01 max=2 step=any placeholder="Opcional"></label>
 <div id=fit></div><div id=history></div>
 <small>El ajuste lineal usa la mejor velocidad de cada carga. Se requieren al menos tres cargas distintas. El 1RM estimado extrapola la recta hasta tu velocidad a 1RM. Es orientativo y depende del rango de cargas y de la calidad de las mediciones.</small>
@@ -42,7 +42,11 @@
 <main><h1>Velocidad de la barra</h1><div class="row tabs" id=tabs role=group aria-label="Ejercicio"></div>
 <p id=notice role=status></p>
 
-<div id=drop><button id=pickVideo aria-labelledby=pickLabel aria-describedby=videoPrivacy onclick="file.click()"><svg id=art viewBox="0 0 500 300" aria-hidden=true></svg><span id=pickLabel class=primary><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Elegir video</span><small id=videoPrivacy>El video queda en tu dispositivo.</small></button><button id=demo class=menuRow data-icon=play>Analizar ejemplo</button></div><input hidden type=file accept="video/*" id=file>
+<div id=drop>
+ <button id=pickVideo data-icon=video aria-describedby=videoPrivacy onclick="file.click()">Elegir video</button>
+ <button id=demo data-icon=play>Analizar ejemplo</button>
+ <small id=videoPrivacy>El video queda en tu dispositivo.</small>
+</div><input hidden type=file accept="video/*" id=file>
 <p id=error role=alert></p>
 <section id=hevy aria-label="Series de Hevy"></section>
 <video id=v muted playsinline hidden preload=auto></video>
@@ -84,7 +88,7 @@
 <label id=setVariation hidden>Variación<select id=variation><option value="">—</option><option value=pausa>Pausa</option><option value=spoto>Spoto</option><option value=box>Box</option></select></label>
 <label id=setBlock hidden>Serie<select id=blockChoice></select></label>
 <label id=setNoteLabel hidden>Notas de la serie<input id=setNotes placeholder="Opcional"></label>
-<button id=saveSet>Guardar serie</button><button id=startFromResults class=plain>Crear sesión</button><small id=saved role=status></small>
+<button id=saveSet class=primary>Guardar serie</button><button id=startFromResults class=plain>Crear sesión</button><small id=saved role=status></small>
 </div>
 </div>
 <div id="insights">
