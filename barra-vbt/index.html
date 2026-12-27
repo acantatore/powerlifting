@@ -54,7 +54,7 @@
   <label for=progress id=progressLabel></label>
   <progress id=progress value=0 max=100></progress>
   <span id=percent aria-hidden=true></span>
-</div><div id=scene><canvas id=screen></canvas></div>
+</div><div id=scene><canvas id=screen aria-label="Disco de la barra" aria-describedby="msg"></canvas></div>
 <div class=row id=timeline><button id=stop hidden><svg viewBox="0 0 24 24" aria-hidden=true><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Detener</button><button id=back data-icon=back aria-label="Retroceder un cuadro"></button><input id=seek type=range min=0 step=.001 value=0 aria-label="Tiempo"><button id=next data-icon=next aria-label="Avanzar un cuadro"></button><small id=time></small></div>
 <div id=review hidden>
  <b id=interval></b><p id=reason></p>
@@ -140,12 +140,13 @@
 </section>
 </div></main>
 <dialog id=guide><h2>Cómo filmar tu serie</h2><div id=rearHelp hidden><svg viewBox="0 0 80 92" aria-hidden="true"><ellipse cx="39" cy="46" rx="25" ry="37"/><path d="M39 9v74M14 46h50" stroke-dasharray="3 5"/><g fill="currentColor"><circle cx="39" cy="9" r="4"/><circle cx="39" cy="83" r="4"/><circle cx="64" cy="46" r="4"/></g></svg>
-<small>Filmá en diagonal desde atrás. Con la barra fuera del rack, marcá arriba, abajo y un lado del mismo disco grande. Usá su diámetro real. La perspectiva puede alterar la velocidad.</small></div><div class=tip id=tips></div><ol><li>Fijá el celular a media altura, de frente al disco. Para sentadilla a ¾, filmá a 45° desde atrás, sin gran angular.</li><li>Usá buena luz y velocidad normal. Si podés, grabá a 60 fps, sin zoom ni cortes.</li><li>Mostrá todo el disco y medí su diámetro exterior.</li><li>Antes de la primera repetición, marcá arriba y abajo del disco. A ¾, sumá un lateral a media altura después de salir del rack. Hacé la bajada completa y comprobá que la cruz siga el centro.</li></ol><button class=primary onclick="guide.close()">Cerrar guía</button></dialog>
+<small>Filmá en diagonal desde atrás. Ya fuera del rack, ajustá el óvalo al disco grande antes de bajar. La perspectiva puede alterar la velocidad.</small></div><div class=tip id=tips></div><ol><li>Fijá el celular a media altura, de frente al disco. Para sentadilla a ¾, filmá a 45° desde atrás, sin gran angular.</li><li>Usá buena luz y velocidad normal. Si podés, grabá a 60 fps, sin zoom ni cortes.</li><li>Mostrá todo el disco y medí su diámetro exterior.</li><li>Antes de la primera repetición, revisá el contorno. Si hace falta, arrastrá el centro o el borde. Comprobá que la cruz siga el disco durante la subida.</li></ol><button class=primary onclick="guide.close()">Cerrar guía</button></dialog>
 <script src="i18n.js"></script>
 <script src="hevy.js"></script>
 <script src="vendor/mp4box.min.js"></script>
 <script src="webcodecs.js"></script>
 <script src="sampling.js"></script>
+<script src="disc-calibration.js"></script>
 <script src="app.js"></script><script src="sessions.js"></script><script src="idb.js"></script><script src="vbt.js"></script>
 <script src="ghost.js"></script>
 <script src="sticking.js"></script>
