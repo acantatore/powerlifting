@@ -108,7 +108,7 @@ function demoTitle(){return tr('Ejemplo simulado · ')+tr(viewName())+' · '+tr(
 let scanOnSeek=false
 const disc=window.createDiscCalibration?.(canvas,()=>!busy&&!v.seeking&&!points.length,(next,count)=>{
  marks=next
- if(!count)manualPrompt()
+ if(!count)msg('No se detectó el disco. Tocá el borde superior.')
  else if(!marks.length)msg('Tocá el disco que querés seguir.')
  else{
   window.BARRA_ONPHASE?.('calibrating')
@@ -121,7 +121,8 @@ function manualPrompt(){
  msg(rearView?'Con la barra fuera del rack, tocá el borde superior del disco grande antes de bajar.':'Elegí el inicio y tocá el borde superior del disco.')
 }
 function updateCalibrationButton(){
- $('clear').textContent=tr(disc?.active?'Marcar a mano':'Recalibrar')
+ const canScan=disc&&!example&&!marks.length&&!points.length
+ $('clear').textContent=tr(disc?.active?'Marcar a mano':canScan?'Detectar disco':'Recalibrar')
 }
 function stopCalibration(){
  scanOnSeek=false
@@ -223,6 +224,7 @@ function resetMarks(){
  closeReview();hevyPanel?.update(null);remark=false;recovery=null;$('resume').hidden=true;unsaved=true;marks=[];points=[];reps=[];all=[];setResults(false);if(window.BARRA_ONWORK)window.BARRA_ONWORK();if(window.BARRA_ONPHASE)window.BARRA_ONPHASE('idle');manualPrompt();draw()
 }
 $('clear').onclick=()=>{
+ if(disc&&!disc.active&&!example&&!marks.length&&!points.length)return suggestDisc()
  const reviewing=$('seriesData')&&!$('out').hidden
  resetMarks()
  if(reviewing){
@@ -237,6 +239,7 @@ function draw(p,source=v){
  $('seek').value=clock;$('time').textContent=clock.toFixed(2)+' s'
  $('run').disabled=busy||marks.length!==requiredMarks()||!!points.length
  $('preview').disabled=$('run').disabled
+ if(!busy)updateCalibrationButton()
  showDiameter()
  $('trim').hidden=busy||!!points.length
  showRange()

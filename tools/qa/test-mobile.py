@@ -672,10 +672,13 @@ def check_auto_disc(page, origin):
         assert page.evaluate("center()[2]") == r
         page.click("#clear")
         expect(run).to_be_disabled()
+        expect(manual).to_have_text("Detectar disco")
+        page.click("#clear")
+        expect(run).to_be_enabled()
         page.click("#reset")
         clip("drawbox=color=black:t=fill")
         page.click("#side")
-        expect(page.locator("#msg")).to_contain_text("borde superior")
+        expect(page.locator("#msg")).to_have_text("No se detectó el disco. Tocá el borde superior.")
         expect(run).to_be_disabled()
         rect = screen.bounding_box()
         for y in (0.3, 0.7):

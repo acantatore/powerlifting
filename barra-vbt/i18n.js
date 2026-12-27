@@ -3,6 +3,8 @@
   'use strict'
   const english = {
     "Disco de la barra": "Barbell plate",
+    "Detectar disco": "Detect plate",
+    "No se detectó el disco. Tocá el borde superior.": "Plate not detected. Tap its top edge.",
     "Buscando el disco": "Finding the plate",
     "Tocá el disco que querés seguir.": "Tap the plate to track.",
     "Arrastrá el centro o el borde para ajustar.": "Drag the center or edge to adjust.",

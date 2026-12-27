@@ -30,7 +30,7 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 
 La detección se hace en el dispositivo, antes de analizar. Solo estima el contorno en píxeles. Verificá el diámetro en centímetros, que empieza en 45 cm. Una escala incorrecta altera las velocidades. Si el disco está tapado, cortado o se confunde con otro objeto, elegí un cuadro más claro. Cada cambio de cuadro antes del análisis vuelve a buscar el disco.
 
-Si no aparece una sugerencia, tocá el borde superior y después el inferior del disco. También podés elegir **Marcar a mano** para descartar una sugerencia. En sentadilla a tres cuartos, marcá además un lateral a media altura.
+Si no aparece una sugerencia, probá otro cuadro o tocá el borde superior y después el inferior del disco. **Detectar disco** vuelve a buscar el contorno en el cuadro actual. También podés elegir **Marcar a mano** para descartar una sugerencia. En sentadilla a tres cuartos, marcá además un lateral a media altura.
 
 Con el video enfocado, Enter permite elegir entre candidatos. Usá las flechas para mover el centro y las teclas + y - para ajustar el tamaño. En la vista trasera, las teclas [ y ] cambian el ancho.
 
