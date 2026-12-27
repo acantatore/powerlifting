@@ -264,6 +264,11 @@ def check_oauth_preserves_work(page, origin):
     screen = page.locator("#screen")
     expect(screen).to_be_visible()
     size = screen.bounding_box()
+    expect(page.locator("#clear")).to_have_text("Marcar a mano")
+    expect(page.locator("#run")).to_be_enabled()
+    assert page.evaluate("Math.abs(center()[2]-90)<=2")
+    page.click("#clear")
+    expect(page.locator("#run")).to_be_disabled()
     start = page.locator("#run").bounding_box()["y"]
     for y in (16, 196):
         screen.tap(position={"x": size["width"]/2, "y": y*size["height"]/480})
@@ -395,9 +400,9 @@ def check_link(page, origin):
     expect(page.locator("#hevy-empty")).to_contain_text("No encontramos series compatibles")
     page.select_option("#hevy-workout", "0")
     expect(page.locator("#hevy-exercise option")).to_have_count(3)
-    for i, lift, kg, recorded, video, edges in [
-        ("0", "Sentadilla", "162.5", "2", "demo.mp4", (16, 196)),
-        ("1", "Peso muerto", "205", "1", "deadlift-demo.mp4", (270, 450)),
+    for i, lift, kg, recorded, video, center_y in [
+        ("0", "Sentadilla", "162.5", "2", "demo.mp4", 106),
+        ("1", "Peso muerto", "205", "1", "deadlift-demo.mp4", 360),
     ]:
         page.select_option("#hevy-exercise", i)
         expect(page.locator("#hevy-set")).to_have_value("")
@@ -409,9 +414,8 @@ def check_link(page, origin):
         screen = page.locator("#screen")
         expect(screen).to_be_visible()
         expect(page.locator("#kg")).to_have_value(kg)
-        size = screen.bounding_box()
-        for y in edges:
-            screen.tap(position={"x": size["width"]/2, "y": y*size["height"]/480})
+        expect(page.locator("#run")).to_be_enabled()
+        assert abs(page.evaluate("center()[1]") - center_y) <= 2
         page.click("#run")
         expect(page.locator("#hevy-confirmed")).to_have_text("2", timeout=30000)
         expect(page.locator("#hevy-doubtful")).to_have_text("0")
@@ -428,12 +432,14 @@ def check_link(page, origin):
     choose(page, "1")
     expect(page.locator("#hevy-recorded")).to_have_text("3")
     expect(page.locator("#kg")).to_have_value("137.5")
-    # El clip simula un archivo del dispositivo. Se calibra con dos toques.
+    # El clip simula un archivo del dispositivo. Probamos también la vía manual.
     page.set_input_files("#file", ROOT / "barra-vbt/bench-demo.mp4")
     screen = page.locator("#screen")
     expect(screen).to_be_visible()
     expect(page.locator("#kg")).to_have_value("137.5")
     page.fill("#kg", "137.25")
+    expect(page.locator("#clear")).to_have_text("Marcar a mano")
+    page.click("#clear")
     size = screen.bounding_box()
     for y in (68, 248):
         screen.tap(position={"x": 240*size["width"]/640, "y": y*size["height"]/480})
@@ -492,9 +498,8 @@ def check_ghost_history(page):
     page.set_input_files("#file", ROOT / "barra-vbt/bench-demo.mp4")
     screen = page.locator("#screen")
     expect(screen).to_be_visible()
-    size = screen.bounding_box()
-    for y in (68, 248):
-        screen.tap(position={"x": 240*size["width"]/640, "y": y*size["height"]/480})
+    expect(page.locator("#run")).to_be_enabled()
+    assert abs(page.evaluate("center()[0]") - 240) <= 2
     page.fill("#kg", "97.5")
     page.click("#run")
     reference = page.locator("#ghost-reference")
@@ -612,6 +617,75 @@ def check_offline(page, origin, output):
     print("Sentadilla y peso muerto con series y videos sin conexión OK")
 
 
+def check_auto_disc(page, origin):
+    # Correcciones sobre archivos locales, con la PWA ya sin conexión.
+    page.goto(origin)
+    screen = page.locator("#screen")
+    run = page.locator("#run")
+    manual = page.locator("#clear")
+
+    def drag(x, y, dx, dy):
+        rect = screen.bounding_box()
+        left, top = rect["x"], rect["y"]
+        sx, sy = rect["width"]/640, rect["height"]/480
+        page.mouse.move(left + sx*x, top + sy*y)
+        page.mouse.down()
+        page.mouse.move(left + sx*(x+dx), top + sy*(y+dy), steps=6)
+        page.mouse.up()
+
+    def clip(filters):
+        file = Path(tmp)/"clip.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", ROOT/"barra-vbt/demo.mp4",
+                        "-vf", filters, "-frames:v", "10", file], check=True)
+        page.set_input_files("#file", file)
+        expect(screen).to_be_visible()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        clip("split[a][b];[a][b]hstack,scale=640:240,pad=640:480:0:120")
+        expect(page.locator("#msg")).to_have_text("Tocá el disco que querés seguir.")
+        expect(run).to_be_disabled()
+        rect = screen.bounding_box()
+        for cx in (480, 160):
+            screen.tap(position={"x": rect["width"]*cx/640, "y": rect["height"]*173/480})
+            expect(run).to_be_enabled()
+            assert abs(page.evaluate("center()[0]") - cx) <= 2
+        drag(160, 173, 15, 20)
+        x, y, r = page.evaluate("center()")
+        assert abs(x-175) < 3 and abs(y-193) < 3
+        drag(x+r, y, 12, 0)
+        assert abs(page.evaluate("center()[2]") - r-12) < 2
+        page.click("#next")
+        expect(run).to_be_disabled()
+        expect(page.locator("#msg")).to_have_text("Tocá el disco que querés seguir.")
+        screen.press("Enter")
+        expect(run).to_be_enabled()
+        page.click("#reset")
+
+        clip("scale=448:480,pad=640:480:96:0")
+        page.click("#rear")
+        expect(run).to_be_enabled()
+        x, y, r = page.evaluate("center()")
+        assert abs(r-90) <= 2
+        side = page.evaluate("marks[2][0]")
+        drag(side, y, 8, 0)
+        assert abs(page.evaluate("marks[2][0]") - side-8) < 2
+        assert page.evaluate("center()[2]") == r
+        page.click("#clear")
+        expect(run).to_be_disabled()
+        page.click("#reset")
+        clip("drawbox=color=black:t=fill")
+        page.click("#side")
+        expect(page.locator("#msg")).to_contain_text("borde superior")
+        expect(run).to_be_disabled()
+        rect = screen.bounding_box()
+        for y in (0.3, 0.7):
+            screen.tap(position={"x": rect["width"]/2, "y": rect["height"]*y})
+        expect(run).to_be_enabled()
+        expect(manual).to_have_text("Recalibrar")
+        page.click("#reset")
+    print("Detección local, selección, arrastre, óvalo y marcado manual sin red OK")
+
+
 if __name__ == "__main__":
     with fixture() as (base, spki), sync_playwright() as pw:
         binary = os.getenv("CHROME_BIN")
@@ -640,6 +714,7 @@ if __name__ == "__main__":
             check_link(page, base)
             shots = os.getenv("BARRA_SHOTS")
             check_offline(page, base, Path(shots) if shots else None)
+            check_auto_disc(page, base)
             assert not errors, errors
         finally:
             if errors:

@@ -52,6 +52,8 @@ li{margin:15px 0;line-height:1.5}
 .tip .row{align-items:start}
 [hidden]{display:none!important}
 #screen{max-height:58vh;width:auto;max-width:100%;display:block;margin:auto;cursor:crosshair;touch-action:manipulation}
+#screen.adjustDisc{cursor:move;touch-action:pinch-zoom}
+#screen.adjustDisc:focus-visible{outline:2px solid var(--lime);outline-offset:-2px}
 #scene{background:#080909;margin:15px 0}
 #seek{flex:1;width:70px;padding:0;accent-color:var(--lime)}
 #msg{color:var(--lime);margin:15px 0}

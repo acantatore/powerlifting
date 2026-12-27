@@ -132,6 +132,7 @@ h3 { font-size:var(--type-body); margin:20px 0 12px }
 #measure input { display:block; width:100%; font-size:var(--type-body); color:white; margin-top:4px }
 #measure label { min-width:0 }
 #analysisActions button { flex:auto }
+main > #work #analysisActions { display:grid; grid-template-columns:minmax(0,1fr) minmax(8rem,35%); align-items:stretch }
 #adjustVideo,#out :is(#fileName,#run,#timing,#trimming),#out #msg:empty { display:none }
 #out #adjustVideo { display:flex; color:#c5c9c8; padding-inline:0 }
 #adjustVideo::after { content:''; width:7px; height:7px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin:0 4px 4px }

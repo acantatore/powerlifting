@@ -22,9 +22,19 @@ En Windows también podés usar `py` en lugar de `python`. Abrí [BARRA](http://
 
 1. Filmá de perfil con cámara fija, sin cámara lenta y con el disco entero visible.
 2. Elegí **Sentadilla**, **Banca** o **Peso muerto** y tocá **Elegir video**. Si querés probar sin filmar, tocá **Analizar ejemplo**.
-3. Para sentadilla, elegí el ángulo después de cargar el video. Buscá el cuadro previo a la primera repetición. Si necesitás acortar el clip, abrí **Recortar y previsualizar**. Marcá el borde superior y el inferior del disco. Indicá su diámetro real y la carga total de la barra.
+3. Para sentadilla, elegí el ángulo después de cargar el video. Buscá el cuadro previo a la primera repetición. Si necesitás acortar el clip, abrí **Recortar y previsualizar**. BARRA busca el disco en el cuadro elegido. Si señala varios, tocá el que vas a seguir. Arrastrá el centro para mover el contorno o el borde para cambiar su tamaño. Indicá el diámetro real y la carga total de la barra.
 4. Confirmá el diámetro para analizar. Tocá la fila de una repetición y comprobá que la cruz siga el centro del disco. **Recorrido y datos** muestra el gráfico, la tabla y las métricas adicionales. Si hay repeticiones dudosas, se abre automáticamente. Revisalas antes de guardar o exportar el CSV.
 5. Usá **Ajustar video** para corregir el diámetro o recalibrar. Para guardar un video propio sin vínculo con Hevy, revisá la carga, completá el RPE si querés y tocá **Guardar serie**. Con una sesión activa, **Guardar en** permite elegir el destino.
+
+### Corregir el disco
+
+La detección se hace en el dispositivo, antes de analizar. Solo estima el contorno en píxeles. Verificá el diámetro en centímetros, que empieza en 45 cm. Una escala incorrecta altera las velocidades. Si el disco está tapado, cortado o se confunde con otro objeto, elegí un cuadro más claro. Cada cambio de cuadro antes del análisis vuelve a buscar el disco.
+
+Si no aparece una sugerencia, tocá el borde superior y después el inferior del disco. También podés elegir **Marcar a mano** para descartar una sugerencia. En sentadilla a tres cuartos, marcá además un lateral a media altura.
+
+Con el video enfocado, Enter permite elegir entre candidatos. Usá las flechas para mover el centro y las teclas + y - para ajustar el tamaño. En la vista trasera, las teclas [ y ] cambian el ancho.
+
+**Analizar ejemplo** conserva la calibración predefinida. Para probar la detección, abrí uno de los MP4 de este directorio con **Elegir video**. Las pruebas automáticas usan clips sintéticos. Queda validar en teléfonos con videos reales, distintos fondos e iluminación.
 
 ## Objetivos por ejercicio
 
@@ -64,7 +74,7 @@ Pedí los entrenamientos y elegí el ejercicio y la serie. En una sesión mixta 
 
 - **Sentadilla** admite la barra libre, variantes con pausa, frontal, sumo y de arranque. Filmá de perfil o a ¾ trasero. Calibrá después de salir del rack.
 - **Banca** admite variantes como agarre cerrado, inclinada y Spoto. Calibrá de perfil.
-- **Peso muerto** incluye convencional y sumo. Filmá de perfil y marcá el disco con la barra en el piso. El detector necesita que cada tirón parta del suelo.
+- **Peso muerto** incluye convencional y sumo. Filmá de perfil y revisá el contorno del disco con la barra en el piso. El detector necesita que cada tirón parta del suelo.
 
 El selector usa identificadores de Hevy y nombres en español e inglés. Para variantes que no aparecen podés ingresar la carga a mano. Se excluyen variantes como peso muerto rumano, ejercicios con mancuernas y máquinas.
 
@@ -74,7 +84,7 @@ La carga sugerida en kg se puede editar. Se muestran por separado las repeticion
 
 Elegí **Sentadilla → ¾ trasero**. Filmá en diagonal desde atrás, de cualquiera de los dos lados, con la cámara fija y nivelada a media altura del recorrido. Evitá la vista totalmente posterior. Calibrá cuando ya saliste del rack, justo antes de bajar. Usá un disco grande de diámetro conocido, incluso si tiene otro más chico delante.
 
-Marcá el punto más alto y el más bajo de esa cara, y luego el borde izquierdo o derecho a media altura. El diámetro vertical da la escala y el tercer punto determina el ancho de la región elíptica de seguimiento. Revisá que el óvalo acompañe al disco durante toda la serie. El ejemplo simula el acortamiento horizontal del disco.
+Para calibrar a mano, marcá el punto más alto y el más bajo de esa cara, y luego el borde izquierdo o derecho a media altura. El diámetro vertical da la escala y el tercer punto determina el ancho de la región elíptica de seguimiento. Revisá que el óvalo acompañe al disco durante toda la serie. El ejemplo simula el acortamiento horizontal del disco.
 
 El seguimiento combina la imagen anterior con referencias tomadas a distintas alturas. Para excluir la salida del rack se requiere una bajada previa. El análisis busca el primer máximo local cercano al bloqueo para excluir pequeños rebotes.
 
@@ -153,6 +163,7 @@ Desde `barra-vbt/` usá Node.js 22 o más reciente. Las pruebas de video requier
 - `node test-ghost.cjs`, `node test-sticking.cjs` y `node test-coach.cjs` cubren las tres herramientas de revisión. La prueba móvil también verifica el historial local, la descarga de PNG y la navegación al punto de desaceleración sin conexión.
 - `node test-sessions.cjs` cubre operaciones, migraciones y respaldos. Para probar la interfaz con IndexedDB real, ejecutá `node test-session-ui.cjs` con Playwright disponible para Node y Chromium instalado. La variable `CHROME_PATH` permite indicar el ejecutable.
 - `node test-bench.cjs` y `node test-bench-demo.cjs` cubren la segmentación y el seguimiento sobre píxeles.
+- `node test-disc.cjs` verifica la calibración de los tres ejercicios, la vista trasera, dos discos, ruido y cuadros sin disco. Requiere FFmpeg.
 - `node test-deadlift.cjs` prueba el seguimiento del disco, el despegue, las pausas, la vuelta al piso y los motivos de revisión.
 - `node test-hevy.cjs` verifica el selector sin servidor ni cuenta. La [prueba móvil](../docs/hevy-labs/README.md#prueba-automatizada-en-chrome) incluye el servidor y un proveedor simulado.
 - `node test-embed.cjs` y `node test-release.cjs` verifican el flujo integrado y la versión de la PWA.
@@ -162,7 +173,7 @@ Desde `barra-vbt/` usá Node.js 22 o más reciente. Las pruebas de video requier
 
 ## Peso muerto de perfil
 
-Elegí **Peso muerto** antes de analizar. Filmá de costado con la cámara fija. Marcá los bordes del disco con la barra apoyada en el piso y confirmá el diámetro. Si cambiaste de ejercicio, volvé a analizar para aplicar el seguimiento correspondiente.
+Elegí **Peso muerto** antes de analizar. Filmá de costado con la cámara fija. Revisá el contorno del disco con la barra apoyada en el piso y confirmá el diámetro. Si cambiaste de ejercicio, volvé a analizar para aplicar el seguimiento correspondiente.
 
 El seguimiento usa una referencia del disco por altura. El movimiento horizontal previo al despegue queda fuera del tiempo de subida. La app agrupa las pausas hasta que el disco vuelve al piso y mide desde el despegue hasta el punto más alto. El recorrido mínimo es de 14 cm.
 
@@ -170,7 +181,7 @@ Revisá los tramos naranjas antes de confirmarlos. La app pide revisión si pier
 
 ## Banca de perfil y revisión
 
-Marcá el inicio y después el fin para acotar la serie. Al volver al inicio, marcá ambos bordes del disco, comprobá la ampliación y usá **Previsualizar 1 s**. Comprobá el diámetro real en cm en el botón de análisis. Al tocarlo confirmás esa escala. Si el seguimiento se pierde, usá **Remarcar centro y continuar** y tocá el centro en el cuadro indicado.
+Marcá el inicio y después el fin para acotar la serie. Al volver al inicio, revisá el contorno del disco y usá **Previsualizar 1 s**. Comprobá el diámetro real en cm en el botón de análisis. Al tocarlo confirmás esa escala. Si el seguimiento se pierde, usá **Remarcar centro y continuar** y tocá el centro en el cuadro indicado.
 
 La detección busca un descenso, una pausa opcional y una subida de al menos 8 cm hasta el primer bloqueo. Una subida sin descenso visible, una reversión, una pérdida de seguimiento o un final sin bloqueo requieren revisión. Los tramos naranjas quedan fuera de las métricas, del historial y de ambos CSV hasta confirmarlos. Solo las repeticiones válidas que excluiste se pueden recuperar desde el historial.
 

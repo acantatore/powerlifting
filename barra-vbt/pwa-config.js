@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const APP_VERSION = '1.20.3';
+  const APP_VERSION = '1.21.0';
   const CACHE_PREFIX = 'barra';
   const CACHE_NAME = CACHE_PREFIX + '-v' + APP_VERSION;
 
@@ -19,6 +19,8 @@
     './vendor/mp4box.min.js',
     './webcodecs.js',
     './sampling.js',
+    './disc-calibration.js',
+    './disc-detector.js',
     './app.js',
     './hevy.js',
     './hevy.css',
