@@ -571,8 +571,90 @@ function buildDoc(spec) {
     sb.reps = Array.from({ length: n }, (_, i) => ({ mean, peak: mean + 0.1, t: i, dist: 0.4, duration: 1.2 }));
     sb.all = sb.reps.slice();
     /* la carga real la lee el analizador del input kg (metrics spreads config). */
-    els.kg.value = String(kg); els.rpe.value = '7';
+    sb.$('kg').value = String(kg); sb.$('rpe').value = '7';
   };
+
+  await test('Sentadilla: ambos ángulos comparten objetivos y conservan los historiales por separado', async () => {
+    const {sb, els, ls} = loadVbt();
+    await settle();
+    const side = 'barra.2.Sentadilla', rear = side + '.rear';
+    ls.setItem(rear, JSON.stringify({goal:.48, limit:12, rm:220, mvt:.19, entries:[{kg:170,best:.52}]}));
+    const targets = () => ['goal','limit','rm','mvt'].map(id => els[id].value);
+    sb.loadProfile();
+    assert.deepEqual(targets(), [.48,12,220,.19]);
+    ls.setItem(side, JSON.stringify({goal:.43,limit:null,rm:230,entries:[{kg:180,best:.46}]}));
+    sb.rearView=true;
+    sb.loadProfile();
+    assert.equal(els.targetLift.value,'Sentadilla');
+    assert.deepEqual(targets(), [.43,12,230,.19]);
+    assert.match(els.history.children[0].textContent,/170 kg/);
+    els.goal.value='0.50';
+    els.limit.value='';
+    els.rm.value='235';
+    els.mvt.value='0.2';
+    els.goal.oninput();
+    els.mass.value='150';
+    els.speed.value='0.6';
+    els.add.onclick();
+    sb.rearView=false;
+    sb.loadProfile();
+    assert.deepEqual(targets(), [.5,'',235,.2]);
+    assert.equal(els.history.children.length,1);
+    assert.match(els.history.children[0].textContent,/180 kg/);
+    els.goal.value='0.44';
+    els.goal.oninput();
+    const backup = JSON.parse(sb.VBT.exportBackup());
+    const restored = mkLS();
+    for(const [id,value] of Object.entries(backup.entries))restored.setItem(id,value);
+    const next = loadVbt({ls:restored});
+    await settle();
+    next.sb.rearView=true;
+    next.sb.loadProfile();
+    assert.equal(next.els.goal.value,.44);
+    assert.equal(next.els.limit.value,'');
+    assert.equal(next.els.history.children.length,2);
+  });
+
+  await test('Objetivos: editar otro ejercicio conserva el historial, el respaldo y la serie activa', async () => {
+    const {sb, els, ls, adapter} = loadVbt();
+    await settle();
+    await els.newSession.onclick();
+    const select = lift => {
+      els.targetLift.value = lift;
+      els.targetLift.onchange();
+    };
+    els.goal.value = '0.51';
+    els.goal.oninput();
+    select('Banca');
+    els.goal.value = '0.42';
+    els.mvt.value = '0.18';
+    els.mass.value = '100';
+    els.speed.value = '0.46';
+    els.add.onclick();
+    els.limit.value = '12';
+    els.limit.oninput();
+    const backup = JSON.parse(sb.VBT.exportBackup());
+    const bench = JSON.parse(backup.entries['barra.2.Banca']);
+    assert.equal(bench.entries[0].kg, 100);
+    assert.equal(bench.mvt, 0.18);
+    assert.equal(bench.limit, 12);
+    assert.equal(bench.goal, 0.42);
+    assert.equal(JSON.parse(backup.entries['barra.2.Sentadilla']).entries.length, 0);
+    series(els, sb, 2, 0.5, 190);
+    await els.saveSet.onclick();
+    const [set] = await adapter.all('sets');
+    assert.equal(set.targetVelocityMs, 0.51);
+    assert.equal(set.lossLimitPct, null);
+    assert.equal(ls.getItem('barra.2.Banca'), backup.entries['barra.2.Banca']);
+    assert.equal(JSON.parse(ls.getItem('barra.2.Sentadilla')).entries[0].kg, 190);
+    select('Peso muerto');
+    assert.equal(els.history.children.length, 0);
+    select('Banca');
+    assert.equal(els.history.children.length, 1);
+    els.goal.value = '';
+    els.goal.oninput();
+    assert.equal(JSON.parse(ls.getItem('barra.2.Banca')).goal, null);
+  });
 
   await test('QA 6382990229-1: dos lifts en la misma sesión resuelven su propio bloque', async () => {
     const { sb, els, adapter } = loadVbt();

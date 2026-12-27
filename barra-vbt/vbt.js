@@ -38,26 +38,69 @@ function model(data,v){
  return {n,slope,intercept,r2,max,min,estimate:v&&r2>=.8&&estimate>=max&&estimate<=max*1.5&&min<=.85*max?estimate:null}
 }
 const num=id=>$(id).value&&$(id).checkValidity()?Number($(id).value):null
-const configValues=()=>Object.fromEntries(['goal','limit','kg','rm','rpe','mvt'].map(k=>[k,num(k)]))
+const targetIds=['goal','limit','rm','mvt']
+const targetLift=$('targetLift')
+const activeProfile=()=>lift+(rearView?'.rear':'')
+// Targets belong to a lift. Recorded measurements still belong to a camera angle.
+let editingLift=null
+const editorLift=()=>editingLift||lift
+const key=(id=editorLift()===lift?activeProfile():editorLift())=>'barra.2.'+id
+function readProfile(id){
+ try{return JSON.parse(localStorage.getItem(id))||{}}catch{return {}}
+}
+function readTargets(exercise){
+ const primary=readProfile(key(exercise))
+ // Use legacy rear values only to fill gaps. After the first edit a blank is intentional.
+ const legacy=exercise==='Sentadilla'&&!primary.sharedTargets?readProfile(key('Sentadilla.rear')):{}
+ return Object.fromEntries(targetIds.map(id=>{
+  const value=primary[id]??legacy[id]
+  return [id,Number.isFinite(value)?value:null]
+ }))
+}
+const targetValues=()=>Object.fromEntries(targetIds.map(id=>[id,num(id)]))
+function configValues(){
+ const targets=editorLift()===lift?targetValues():readTargets(lift)
+ return {...targets,kg:num('kg'),rpe:num('rpe')}
+}
 let entries=[]
-const key=()=>'barra.2.'+lift+(rearView?'.rear':'')
-function persist(){
- const {goal,limit,rm,mvt}=configValues()
- try{localStorage.setItem(key(),JSON.stringify({entries,goal,limit,rm,mvt}));return true}
- catch{showStatus($('notice'),'No hay almacenamiento local disponible. Descargá el CSV antes de salir.');return false}
+function persist(id=key(),changes={entries}){
+ try{
+  const existing=JSON.parse(localStorage.getItem(id))||{entries:[]}
+  localStorage.setItem(id,JSON.stringify({...existing,...changes}))
+  showStatus($('targetError'),'')
+  return true
+ }catch{
+  if(targetLift)showStatus($('targetError'),'No se pudieron guardar los objetivos en este dispositivo.')
+  else showStatus($('notice'),'No hay almacenamiento local disponible. Descargá el CSV antes de salir.')
+  return false
+ }
+}
+function loadTargetEditor(){
+ const targets=readTargets(editorLift())
+ if(targetLift)targetLift.value=editorLift()
+ entries=readProfile(key()).entries||[]
+ for(const id of targetIds)$(id).value=targets[id]??''
+ $('mass').value=$('speed').value=''
+ showStatus($('targetError'),'')
+ profile()
+}
+if(targetLift)targetLift.onchange=()=>{
+ editingLift=targetLift.value
+ loadTargetEditor()
+}
+function resetTargetEditor(){
+ if(!editingLift)return
+ editingLift=null
+ loadTargetEditor()
 }
 function loadProfile(){
- let d={}
- try{d=JSON.parse(localStorage.getItem(key()))||d}catch{}
- entries=d.entries||[]
- for(let id of ['goal','limit','rm','mvt'])$(id).value=d[id]??''
+ loadTargetEditor()
  $('saved').textContent=''
- profile()
  if($('blockChoice'))renderBlockChoices()
 }
 function profile(){
- let {goal,limit,mvt}=configValues()
- const context=ui(lift)+(rearView?' ¾':'')
+ let {goal,limit,mvt}=targetValues()
+ const context=ui(editorLift())
  $('badge').textContent=$('settings')?context:context+' · '+(goal?fmt(goal)+' m/s':ui('Sin objetivo'))+' · '+(limit?limit+ui(' % de pérdida'):ui('Sin límite'))
  for(const b of $('targets').children){
   b.classList.toggle('sel',+b.value===goal)
@@ -104,10 +147,17 @@ for(let v of [.32,.42,.51,.59]){
  b.onclick=()=>{$('goal').value=v;refresh()};$('targets').append(b)
 }
 function refresh(){
- try{const d=JSON.parse(localStorage.getItem(key()));if(d&&Array.isArray(d.entries))entries=d.entries}catch{}
- persist();profile();if(points.length&&!busy)render()
+ const d=readProfile(key())
+ if(Array.isArray(d.entries))entries=d.entries
+ const targets=targetValues()
+ if(editorLift()==='Sentadilla')targets.sharedTargets=true
+ persist(key(editorLift()),targets)
+ profile()
+ // The full app redraws once when Settings closes, including edits to the active lift.
+ if(points.length&&!busy&&(!targetLift||$('settings').hidden))render()
 }
-for(let id of ['goal','limit','rm','mvt','kg'])$(id).oninput=refresh
+for(const id of targetIds)$(id).oninput=refresh
+$('kg').oninput=()=>{if(points.length&&!busy)render()}
 $('edit').onclick=()=>{
  if($('settings')?.hidden)$('openSettings').click()
  $('config').open=true
@@ -198,7 +248,7 @@ function clearPendingOp(id){
    tiene otro id, que se usa sólo para reintentos y recuperación. */
 function ensureProfileContribution(snap){
  if(snap.includeInProfile===false)return true
- const pk=snap.profileKey||key()
+ const pk=snap.profileKey||key(activeProfile())
  const revId=snap.replaceSetId||snap.id
  let d
  try{d=JSON.parse(localStorage.getItem(pk))||{}}catch{return false}
@@ -266,12 +316,12 @@ $('saveSet').onclick=async()=>{
   loadKg:m.kg, rpe:m.rpe,
   bestMeanMs:m.best, n:m.n, lossPct:m.loss.at(-1),
   lift, variation:($('variation')&&$('variation').value)||(activeSession&&activeSession.variation)||null,
-  profileKey:key(), /* destino de perfil capturado ANTES de escribir */
+  profileKey:key(activeProfile()), /* destino de perfil capturado ANTES de escribir */
   calibDiameterCm:Number($('diam').value)||null,
   analysisStatus:example?'simulated':warning?'partial':'complete',
   algorithmVersion:(lift==='Banca'?'bench-4':lift==='Peso muerto'?'deadlift-2':(self.BARRA_ALGO_VERSION||'legacy-desconocida'))+
    (typeof analysisSource==='string'&&analysisSource&&analysisSource!=='video'?'-'+analysisSource:''),
-  targetVelocityMs:num('goal'), lossLimitPct:num('limit'), ref1RM:num('rm'),
+  targetVelocityMs:m.goal, lossLimitPct:m.limit, ref1RM:m.rm,
   sessionId:session?.id||null,blockId:session?.blockId||null,
   trainingDate:session?.localDate?new Date(session.localDate+'T12:00').toLocaleDateString('es-AR'):null,
   newBlock:choice==='new',replaceSetId,
@@ -899,10 +949,10 @@ function showMetrics(m){
  more?.replaceChildren()
  $('stats').replaceChildren();$('bars').replaceChildren()
  $('saveSet').disabled=!!(usingHevy()||example||warning||!m.kg||!m.n||(reviewSource===all&&lastSnap&&!lastSnap.pending))
- $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV omite la carga y sus cálculos. Para guardar un video propio, quitá el vínculo y usá una carga manual.'):example?(more?'':ui('El ejemplo no se guarda en el perfil.')):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga total para ver potencia y guardar la serie.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
+ $('saved').textContent=usingHevy()?ui('Comparación temporal. El CSV excluye la carga y sus cálculos. Para guardar, desvinculá la serie e ingresá la carga.'):example?(more?'':ui('El ejemplo no se guarda en el perfil.')):warning?ui('Serie parcial.'):!m.kg?ui('Ingresá la carga para ver la potencia y guardar.'):reviewSource===all&&lastSnap?(lastSnap.pending?ui('Serie pendiente. Usá Reintentar.'):ui('Serie guardada en ')+ui(lastSnap.lift)):''
  if(!m.n){$('summary').textContent=ui('Sin repeticiones');return}
- let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui('Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
- if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui('Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
+ let list=[[ui('Mejor media'),fmt(m.best)+' m/s'],[ui('Media de la serie'),fmt(m.mean)+' m/s'],[ui(more?'Pico':'Pico máximo'),fmt(m.peak)+' m/s'],[ui('Pérdida final'),m.n>1?fmt(m.loss.at(-1))+' %':'—']]
+ if(m.kg)list.push([ui('Volumen'),+m.volume.toFixed(2)+' kg'],[ui(more?'Potencia':'Potencia media'),Math.round(m.kg*9.81*m.mean)+' W'])
  if(m.intensity)list.push([ui('Carga / 1RM'),fmt(m.intensity)+' %'])
  const stat=([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>'
  if(more){
@@ -915,7 +965,7 @@ function showMetrics(m){
  let max=Math.max(m.best,m.goal||0)*1.05
  reps.forEach((r,i)=>{
  let el=document.createElement(more?'button':'div');el.className='speed'+(m.limit&&m.loss[i]+1e-8>=m.limit?' hot':'')
- el.innerHTML='<b>'+(more?icon(actionIcons.play):'')+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+m.loss[i].toFixed(1).replace('.',globalThis.BARRA_I18N?.decimal??',')+' %</span>'
+ el.innerHTML='<b>'+(more?icon(actionIcons.play):'')+(i+1)+'</b><div><i style="width:'+100*r.mean/max+'%"></i>'+(m.goal?'<em style="left:'+100*m.goal/max+'%"></em>':'')+'</div><b>'+fmt(r.mean)+'</b><span>'+fmt(m.loss[i])+' %</span>'
  if(more){
   el.setAttribute('aria-label',ui('Reproducir')+' · '+(i+1)+' · '+fmt(r.mean)+' m/s · '+fmt(m.loss[i])+' %')
   el.onclick=()=>playRep(r)
@@ -923,14 +973,13 @@ function showMetrics(m){
  $('bars').append(el)
  })
  if(more){
-  const hits=m.goal?m.hit+ui(' de ')+m.n+ui(m.hit===1?' llegó al objetivo.':' llegaron al objetivo.'):''
-  $('summary').textContent=hits
+  $('summary').textContent=''
   if(m.limit && m.first){
    const alert=document.createElement('strong')
    alert.textContent=ui('Límite del ')+m.limit+ui(' % alcanzado en la repetición ')+m.first+'.'
    $('summary').append(alert)
   }else if(m.limit){
-   $('summary').append((hits?' ':'')+ui('No alcanzaste el límite del ')+m.limit+' %.')
+   $('summary').append(ui('No alcanzaste el límite del ')+m.limit+' %.')
   }
   return
  }
